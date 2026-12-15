@@ -3,6 +3,8 @@ mod builds;
 mod commands;
 mod device;
 mod export;
+mod flasher;
+mod library;
 mod i18n;
 mod linux_setup;
 mod mifare;
