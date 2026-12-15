@@ -1,0 +1,39 @@
+[[1;32musb[0m|[32mscript[0m] pm3 --> hw version
+
+ [ [36mProxmark3[0m ]
+
+ [ [33mClient[0m ]
+  Iceman/master/v4.21611-636-gda509461b-suspect 2026-08-02 01:15:35 567cf9c5f
+  Compiler.................. MinGW-w64 16.1.0
+  Platform.................. Windows (64b) / x86_64
+  Readline support.......... [32mpresent[0m
+  QT GUI support............ [32mpresent[0m
+  Native BT support......... [33mabsent[0m
+  Python script support..... [33mabsent[0m
+  Python SWIG support....... [33mabsent[0m
+  Lua script support........ [32mpresent[0m ( [33m5.4.7[0m )
+  Lua SWIG support.......... [32mpresent[0m
+
+ [ [33mModel[0m ]
+  Firmware.................. [33mPM3 GENERIC[0m
+
+ [ [33mARM[0m ]
+  Bootrom.... Iceman/master/v4.21611-636-gda509461b-suspect 2026-08-02 01:13:23 567cf9c5f
+  OS......... Iceman/master/v4.21611-636-gda509461b-suspect 2026-08-02 01:13:45 567cf9c5f
+  Compiler... GCC 13.3.0
+
+ [ [33mFPGA[0m ] 
+ fpga_pm3_hf.ncd image 2s30vq100 31-05-2026 08:54:23
+ fpga_pm3_lf.ncd image 2s30vq100 31-05-2026 08:54:23
+ fpga_pm3_felica.ncd image 2s30vq100 31-05-2026 08:54:23
+ fpga_pm3_hf_15.ncd image 2s30vq100 31-05-2026 08:54:23
+
+ [ [33mHardware[0m ]
+  --= uC: [33mAT91SAM7S512 Rev B[0m
+  --= Embedded Processor: ARM7TDMI
+  --= Internal SRAM size: 64K bytes
+  --= Architecture identifier: AT91SAM7Sxx Series
+  --= Embedded flash memory [33m512K[0m bytes ( [33m74%[0m used )
+
+[[1;32musb[0m|[32mscript[0m] pm3 --> rem DONE_0
+[[32m+[0m] 2026-12-15T23:19:35Z remark: DONE_0

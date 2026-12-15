@@ -1,0 +1,36 @@
+[[1;32musb[0m|[32mscript[0m] pm3 --> hw tune
+
+[[33m=[0m] -------- [36mReminder[0m ----------------------------
+[[33m=[0m] `[33mhw tune[0m` doesn't actively tune your antennas.
+[[33m=[0m] It's only informative.
+[[33m=[0m] Measuring antenna characteristics...
+[33m[\][0m 20[33m[|][0m 19[33m[/][0m 18[33m[-][0m 17[33m[\][0m 16[33m[|][0m 15[33m[/][0m 14[33m[-][0m 13[33m[\][0m 12[33m[|][0m 11[33m[/][0m 10[33m[-][0m  9
+
+[[33m=[0m] -------- [36mLF Antenna[0m ----------
+[[32m+[0m] 125.00 kHz ........... [33m40.98[0m V
+[[32m+[0m] 134.83 kHz ........... [33m32.78[0m V
+[[32m+[0m] 125.00 kHz optimal.... [42m40.98[0m V
+[[32m+[0m] 
+[[32m+[0m] Approx. Q factor measurement
+[[32m+[0m] Frequency bandwidth... [33m6.3[0m
+[[32m+[0m] Peak voltage.......... [33m11.9[0m
+[[36m![0m] Contradicting measures seem to indicate you're running a [33mPM3GENERIC firmware on a RDV4[0m
+[[36m![0m] False positives is possible but please check your setup
+[[32m+[0m] LF antenna............ [32mok[0m
+
+[[33m=[0m] -------- [36mHF Antenna[0m ----------
+[[32m+[0m] 13.56 MHz............. [42m32.30[0m V
+[[32m+[0m] 
+[[32m+[0m] Approx. Q factor measurement
+[[32m+[0m] Peak voltage.......... [33m9.4[0m
+[[32m+[0m] HF antenna ( [32mok[0m )
+
+[[33m=[0m] -------- [36mLF tuning graph[0m ------------
+[[32m+[0m] Orange line - divisor 95 / 125.00 kHz
+[[32m+[0m] Blue line - divisor   88 / 134.83 kHz
+
+
+[[33m=[0m] Q factor must be measured without tag on the antenna
+
+[[1;32musb[0m|[32mscript[0m] pm3 --> rem DONE_1
+[[32m+[0m] 2026-12-15T23:19:44Z remark: DONE_1

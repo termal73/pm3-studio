@@ -1,0 +1,76 @@
+[+] loaded `C:\Tools\proxmark3\rrg_other\client\/.proxmark3/preferences.json`
+[+] execute command from commandline: hw version; hw tune
+
+[+] Using UART port COM6
+[+] Communicating with PM3 over USB-CDC
+[usb|script] pm3 --> hw version
+
+ [ Proxmark3 ]
+
+ [ Client ]
+  Iceman/master/v4.21611-636-gda509461b-suspect 2026-08-02 01:15:35 567cf9c5f
+  Compiler.................. MinGW-w64 16.1.0
+  Platform.................. Windows (64b) / x86_64
+  Readline support.......... present
+  QT GUI support............ present
+  Native BT support......... absent
+  Python script support..... absent
+  Python SWIG support....... absent
+  Lua script support........ present ( 5.4.7 )
+  Lua SWIG support.......... present
+
+ [ Model ]
+  Firmware.................. PM3 GENERIC
+
+ [ ARM ]
+  Bootrom.... Iceman/master/v4.21611-636-gda509461b-suspect 2026-08-02 01:13:23 567cf9c5f
+  OS......... Iceman/master/v4.21611-636-gda509461b-suspect 2026-08-02 01:13:45 567cf9c5f
+  Compiler... GCC 13.3.0
+
+ [ FPGA ] 
+ fpga_pm3_hf.ncd image 2s30vq100 31-05-2026 08:54:23
+ fpga_pm3_lf.ncd image 2s30vq100 31-05-2026 08:54:23
+ fpga_pm3_felica.ncd image 2s30vq100 31-05-2026 08:54:23
+ fpga_pm3_hf_15.ncd image 2s30vq100 31-05-2026 08:54:23
+
+ [ Hardware ]
+  --= uC: AT91SAM7S512 Rev B
+  --= Embedded Processor: ARM7TDMI
+  --= Internal SRAM size: 64K bytes
+  --= Architecture identifier: AT91SAM7Sxx Series
+  --= Embedded flash memory 512K bytes ( 74% used )
+
+[usb|script] pm3 --> hw tune
+
+[=] -------- Reminder ----------------------------
+[=] `hw tune` doesn't actively tune your antennas.
+[=] It's only informative.
+[=] Measuring antenna characteristics...
+
+
+[=] -------- LF Antenna ----------
+[+] 125.00 kHz ........... 40.87 V
+[+] 134.83 kHz ........... 32.72 V
+[+] 126.32 kHz optimal.... 41.28 V
+[+] 
+[+] Approx. Q factor measurement
+[+] Frequency bandwidth... 6.5
+[+] Peak voltage.......... 12.0
+[!] Contradicting measures seem to indicate you're running a PM3GENERIC firmware on a RDV4
+[!] False positives is possible but please check your setup
+[+] LF antenna............ ok
+
+[=] -------- HF Antenna ----------
+[+] 13.56 MHz............. 32.30 V
+[+] 
+[+] Approx. Q factor measurement
+[+] Peak voltage.......... 9.4
+[+] HF antenna ( ok )
+
+[=] -------- LF tuning graph ------------
+[+] Orange line - divisor 95 / 125.00 kHz
+[+] Blue line - divisor   88 / 134.83 kHz
+
+
+[=] Q factor must be measured without tag on the antenna
+

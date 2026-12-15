@@ -1,0 +1,29 @@
+
+---------------------------------------------------------------------------------------
+lf em 410x clone         
+available offline: no
+
+clone a EM410x ID to a T55x7, Q5/T5555, EM4305/4469, Hitag S/8211/8268/8310 or Hitag æ/8265 tag.
+
+usage:
+    lf em 410x clone [-h] [--clk <dec>] --id <hex> [--q5] [--em] [--hts] [--htu] [--electra]
+
+options:
+    -h, --help                     This help
+    --clk <dec>                    <16|32|40|64> clock (default 64)
+    --id <hex>                     EM Tag ID number (5 hex bytes)
+    --q5                           optional - specify writing to Q5/T5555 tag
+    --em                           optional - specify writing to EM4305/4469 tag
+    --hts                          optional - specify writing to Hitag S/8211/8268/8310 tag
+    --htu                          optional - specify writing to Hitag æ/8265 tag
+    --electra                      optional - add Electra blocks to tag
+
+examples/notes:
+    lf em 410x clone --id 0F0368568B             -> encode for T55x7 tag
+    lf em 410x clone --id 0F0368568B --q5        -> encode for Q5/T5555 tag
+    lf em 410x clone --id 0F0368568B --em        -> encode for EM4305/4469
+    lf em 410x clone --id 0F0368568B --hts       -> encode for Hitag S/8211/8268/8310
+    lf em 410x clone --id 0F0368568B --htu       -> encode for Hitag æ/8265 tag
+
+
+
