@@ -224,14 +224,30 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     let mut action: Option<(usize, &'static str)> = None;
     egui::Grid::new("flpitems").num_columns(4).striped(true).spacing([16.0, 5.0]).show(ui, |ui| {
-        for h in [tr!("flp-col-file"), tr!("flp-col-content"), String::new(), tr!("flp-col-result")] {
+        for h in [tr!("flp-col-file"), tr!("flp-col-result"), tr!("flp-col-content"), String::new()] {
             ui.label(RichText::new(h).small().color(t.muted));
         }
         ui.end_row();
         for (i, it) in items.iter().enumerate() {
             let name = it.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             ui.label(RichText::new(name).monospace().color(t.text)).on_hover_text(it.path.to_string_lossy());
-            ui.label(RichText::new(&it.summary).monospace().color(t.secondary));
+            let (txt, col, why) = match &it.status {
+                Status::Ok => (tr!("flp-ok"), t.success, None),
+                Status::Partial(r) => (tr!("flp-partial"), t.warning, Some(r)),
+                Status::Unsupported(r) => (tr!("flp-unsupported"), t.danger, Some(r)),
+            };
+            let r = ui.label(RichText::new(txt).color(col));
+            if !it.detail.is_empty() {
+                r.on_hover_text(&it.detail);
+            }
+            ui.vertical(|ui| {
+                if !it.summary.is_empty() {
+                    ui.add(egui::Label::new(RichText::new(&it.summary).monospace().color(t.secondary)).extend());
+                }
+                if let Some(w) = why {
+                    ui.add(egui::Label::new(RichText::new(w).small().color(t.muted)).extend());
+                }
+            });
             ui.horizontal(|ui| match &it.payload {
                 Payload::Lf { .. } => {
                     for (k, a) in [("flp-act-write", "write"), ("flp-act-sim", "sim"), ("flp-act-export", "export")] {
@@ -254,15 +270,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 _ => {}
             });
-            let (txt, col) = match &it.status {
-                Status::Ok => (tr!("flp-ok"), t.success),
-                Status::Partial(r) => (tr!("flp-partial", why = r.clone()), t.warning),
-                Status::Unsupported(r) => (tr!("flp-unsupported", why = r.clone()), t.danger),
-            };
-            let r = ui.label(RichText::new(txt).color(col));
-            if !it.detail.is_empty() {
-                r.on_hover_text(&it.detail);
-            }
             ui.end_row();
         }
     });
