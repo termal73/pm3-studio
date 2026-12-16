@@ -5,7 +5,8 @@
 //! tamaño, claves encontradas o la clave escrita arriba) y conserva sus
 //! confirmaciones (escritura, IRREVERSIBLE, "He guardado la clave").
 //!
-//! API para otros paneles (también el de LF, paquete B):
+//! Lo usan HF (prefijos `hf …`, `emv`, `magic`) y LF (prefijos `lf …`, con
+//! los valores decodificados por `lf search` como relleno):
 //! `context::panel(app, ui, prefix, export)`; `export` pinta la pestaña
 //! Exportar (o `None` si la familia no exporta nada propio).
 
@@ -13,8 +14,8 @@ use std::collections::HashMap;
 
 use eframe::egui::{self, RichText};
 
-use super::view;
-use crate::hf::actions::{Kind, panel_actions};
+use super::hf::view;
+use crate::hf::actions::{Kind, in_family, panel_actions};
 use crate::tr;
 use crate::ui::App;
 
@@ -109,6 +110,25 @@ pub fn known_keys(app: &App) -> Vec<String> {
 
 /// Rellena UID y clave en los campos vacíos que los aceptan.
 pub fn prefill(app: &App, cmd: &crate::commands::Command, st: &mut crate::commands::FormState) {
+    // LF: los campos leídos por `lf search` rellenan las opciones con el mismo
+    // nombre (`--fc`, `--cn`, `--raw`…) de las órdenes de ese protocolo.
+    if cmd.name.starts_with("lf ")
+        && let Some((p, d)) = &app.lf.hit
+        && in_family(&cmd.name, p)
+    {
+        let flags: std::collections::HashMap<&str, &str> = crate::lf::by_prefix(p).map(|q| q.fields().iter().map(|f| (f.flag, f.id)).collect()).unwrap_or_default();
+        for (i, o) in cmd.options.iter().enumerate() {
+            let Some(long) = o.long.as_deref() else { continue };
+            let id = flags.get(long).copied().unwrap_or(long.trim_start_matches('-'));
+            if let Some(v) = d.values.get(id).filter(|v| !v.is_empty())
+                && o.placeholder.is_some()
+                && st.values.get(i).is_some_and(|x| x.is_empty())
+            {
+                st.values[i] = v.clone();
+            }
+        }
+        return;
+    }
     let uid = card_uid(app, crate::hf::subtree(&cmd.name).as_deref().unwrap_or(""));
     // Los ataques de diccionario y autopwn prueban sus propias listas: una
     // clave rellenada cambiaría su comportamiento, así que no se toca.
@@ -149,13 +169,16 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui, prefix: &str, export: Option<fn(&
     if std::mem::take(&mut app.hf.e2e_focus) {
         ui.scroll_to_cursor(Some(egui::Align::TOP));
     }
+    let lf = prefix.starts_with("lf ");
     crate::theme::card(ui, &t, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr!("hf-ctx-title")).size(16.0).strong().color(t.text));
             ui.add_space(12.0);
             for (i, items) in &groups {
-                let label = if items.is_empty() { tr!(i.key()) } else { format!("{}  {}", tr!(i.key()), items.len()) };
+                // En LF los ataques son pruebas de lectores (`brute`), no recuperación de claves.
+                let name = if lf && *i == Intent::Keys { tr!("lf-int-reader") } else { tr!(i.key()) };
+                let label = if items.is_empty() { name } else { format!("{name}  {}", items.len()) };
                 if ui.selectable_label(tab == *i, label).clicked() && tab != *i {
                     tab = *i;
                     open = None;
@@ -163,18 +186,21 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui, prefix: &str, export: Option<fn(&
             }
         });
         let uid = card_uid(app, prefix);
+        // LF: la ficha de arriba ya muestra lo leído y no hay claves de sector.
         ui.horizontal(|ui| {
-            ui.label(RichText::new("UID").small().color(t.muted)); // i18n-ok: término técnico
-            ui.label(RichText::new(uid.as_deref().unwrap_or("-")).monospace().color(t.text));
-            ui.add_space(16.0);
-            ui.label(RichText::new(tr!("hf-ctx-key")).small().color(t.muted));
-            ui.add(egui::TextEdit::singleline(&mut app.hf.ctx.key).font(egui::TextStyle::Monospace).hint_text(tr!("hf-ctx-key-hint")).desired_width(200.0));
-            let n = known_keys(app).len();
-            if n > 0 {
-                ui.label(RichText::new(tr!("hf-ctx-keys-known", n = n)).small().color(t.secondary));
+            if !lf {
+                ui.label(RichText::new("UID").small().color(t.muted)); // i18n-ok: término técnico
+                ui.label(RichText::new(uid.as_deref().unwrap_or("-")).monospace().color(t.text));
+                ui.add_space(16.0);
+                ui.label(RichText::new(tr!("hf-ctx-key")).small().color(t.muted));
+                ui.add(egui::TextEdit::singleline(&mut app.hf.ctx.key).font(egui::TextStyle::Monospace).hint_text(tr!("hf-ctx-key-hint")).desired_width(200.0));
+                let n = known_keys(app).len();
+                if n > 0 {
+                    ui.label(RichText::new(tr!("hf-ctx-keys-known", n = n)).small().color(t.secondary));
+                }
             }
             if ui.small_button(tr!("hf-ctx-refill")).on_hover_text(tr!("hf-ctx-refill-tip")).clicked() {
-                let names: Vec<String> = app.hf.forms.keys().filter(|k| crate::hf::subtree(k).as_deref() == Some(if prefix == "magic" { "hf mf" } else { prefix })).cloned().collect();
+                let names: Vec<String> = app.hf.forms.keys().filter(|k| in_family(k, prefix)).cloned().collect();
                 for k in names {
                     app.hf.forms.remove(&k);
                 }

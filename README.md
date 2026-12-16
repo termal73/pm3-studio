@@ -82,8 +82,6 @@ Cada familia HF tiene su panel con la ficha de la tarjeta decodificada, el mapa 
 
 ## Límites
 
-- Flipper: se importa/exporta MIFARE Classic (`.nfc`); `.rfid`, `.picopass` y Ultralight/NTAG no se importan todavía.
-- Sin decodificadores de tarjetas de transporte.
 - Python no funciona en el build de Windows de proxmarkbuilds.
 
 <!-- [B] -->

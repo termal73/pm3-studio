@@ -4,7 +4,7 @@
 
 use super::super::widgets as w;
 use super::super::{App, Job, Section, ToastKind};
-use super::{LfState, Verify, allcmds, dlg};
+use super::{LfState, Verify, allcmds};
 use crate::icons as ic;
 use crate::lf::t55xx::{self, Detect};
 use crate::lf::{Decoded, Field, FieldKind, LfJob, LfProtocol, Modulation, Values};
@@ -603,13 +603,13 @@ fn flipper_tab(app: &mut App, ui: &mut egui::Ui, p: &'static dyn LfProtocol) {
     ui.horizontal(|ui| {
         if ui.button(format!("{}  {}", ic::FLOPPY_DISK, tr!("flp-save"))).clicked() {
             let name = format!("{}.rfid", p.name().replace([' ', '/'], "_"));
-            dlg::open(ui.ctx(), &key, dlg::Pick::Save, rfd::FileDialog::new().add_filter("Flipper RFID", &["rfid"]).set_file_name(name));
+            crate::filedlg::open_keyed(ui.ctx(), &key, crate::filedlg::Pick::Save, rfd::FileDialog::new().add_filter("Flipper RFID", &["rfid"]).set_file_name(name));
         }
         if ui.button(format!("{}  {}", ic::FOLDER_OPEN, tr!("flp-load"))).clicked() {
-            dlg::open(ui.ctx(), &format!("flp-load|{prefix}"), dlg::Pick::Open, rfd::FileDialog::new().add_filter("Flipper RFID", &["rfid"]));
+            crate::filedlg::open_keyed(ui.ctx(), &format!("flp-load|{prefix}"), crate::filedlg::Pick::Open, rfd::FileDialog::new().add_filter("Flipper RFID", &["rfid"]));
         }
     });
-    if let Some(paths) = dlg::take(&key)
+    if let Some(paths) = crate::filedlg::take_keyed(&key)
         && let Some(path) = paths.first()
     {
         match std::fs::write(path, &text) {
@@ -617,7 +617,7 @@ fn flipper_tab(app: &mut App, ui: &mut egui::Ui, p: &'static dyn LfProtocol) {
             Err(e) => app.toast(e.to_string(), ToastKind::Error),
         }
     }
-    if let Some(paths) = dlg::take(&format!("flp-load|{prefix}"))
+    if let Some(paths) = crate::filedlg::take_keyed(&format!("flp-load|{prefix}"))
         && let Some(path) = paths.first()
     {
         let res = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| crate::flipper::rfid::parse(&s));

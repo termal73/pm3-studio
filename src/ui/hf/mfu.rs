@@ -69,11 +69,12 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
         crate::theme::card(ui, &t, |ui| {
             ui.set_width(ui.available_width());
             w::subheading(ui, &t, "NDEF");
+            view::ndef_block(ui, &t, &l);
             view::raw(ui, &t, &l, "mfundef");
         });
         ui.add_space(8.0);
     }
-    super::context::panel(app, ui, "hf mfu", None);
+    crate::ui::context::panel(app, ui, "hf mfu", None);
     super::verify_card(app, ui, "hf mfu");
     dump_card(app, ui);
     pwd_card(app, ui);
@@ -116,6 +117,9 @@ fn dump_card(app: &mut App, ui: &mut egui::Ui) {
         view::mem_view(ui, &t, &d.mem(), "mfu", 0);
         if let Some(n) = d.ndef_message() {
             ui.label(RichText::new(tr!("hf-ndef-bytes", n = n.len())).color(t.secondary));
+            if let Ok(records) = crate::ndef::parse_message(&n) {
+                crate::ui::ndef::show(ui, &t, &records);
+            }
         }
     });
     ui.add_space(8.0);

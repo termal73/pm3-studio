@@ -292,6 +292,16 @@ pub fn enrich(app: &mut App, fam: &str, step: &str, lines: &[String], c: &mut Ca
             }
             "read" => {
                 // El fichero NDEF suele ser libre: si contiene una URL, se ofrece para verificar.
+                // Primero con el analizador NDEF (registro URI); si no, buscando la URL en el texto.
+                if let Some(url) = crate::hf::ndef_records(lines).and_then(|r| {
+                    r.iter().find_map(|x| match x.decode() {
+                        crate::ndef::Decoded::Uri(u) => Some(u),
+                        _ => None,
+                    })
+                }) {
+                    app.hf.fam.n424.url = url;
+                    return;
+                }
                 let bytes: Vec<u8> = lines.iter().flat_map(|l| crate::hf::leading_hex(crate::ansi::strip_level(l).split('|').next().unwrap_or(""))).collect();
                 let text = String::from_utf8_lossy(&bytes).to_string();
                 if let Some(i) = text.find("http").or_else(|| text.find("?e=")) {

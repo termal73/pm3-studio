@@ -12,6 +12,8 @@ mod settings;
 mod setup;
 mod simulate;
 mod widgets;
+/// Panel contextual de acciones compartido por HF y LF.
+pub mod context;
 // [B]
 pub mod batch;
 pub mod keystore;

@@ -51,6 +51,28 @@ pub fn unhex(s: &str) -> Option<Vec<u8>> {
     (0..c.len()).step_by(2).map(|i| u8::from_str_radix(&c[i..i + 2], 16).ok()).collect()
 }
 
+/// Mensaje NDEF en la salida del cliente (`hf mfu ndefread`, `nfc … read`,
+/// `hf ntag424 read`…): junta los bytes de las filas del volcado hex
+/// (`  0/0x00 | 03 0F D1 … | ascii`) y los pasa por `crate::ndef::parse_any`.
+/// `None` si no hay volcado o no contiene un mensaje NDEF válido.
+pub fn ndef_records(lines: &[String]) -> Option<Vec<crate::ndef::Record>> {
+    let mut bytes = Vec::new();
+    for l in lines {
+        let plain = crate::ansi::strip_level(l);
+        let row = plain.split('|').find(|seg| {
+            let toks: Vec<&str> = seg.split_whitespace().collect();
+            !toks.is_empty() && toks.iter().all(|t| t.len() == 2 && t.chars().all(|c| c.is_ascii_hexdigit()))
+        });
+        if let Some(seg) = row {
+            bytes.extend(leading_hex(seg));
+        }
+    }
+    if bytes.is_empty() {
+        return None;
+    }
+    crate::ndef::parse_any(&bytes).ok().filter(|r| !r.is_empty())
+}
+
 /// Bytes hex al principio de un texto (`04 A1 B2 | ...`), con espacios o seguidos.
 pub fn leading_hex(s: &str) -> Vec<u8> {
     let mut out = Vec::new();
@@ -551,6 +573,16 @@ pub fn route_search(s: &crate::parse::hf::HfSearch, lines: &[String]) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ndef_records_from_client_hexdump() {
+        // TLV NDEF con un registro URI "https://www." + "x.es", como lo vuelca el cliente.
+        let lines: Vec<String> = ["[=] --- NDEF raw", "[=]   0/0x00 | 03 09 D1 01 05 55 02 78 | .....U.x", "[=]   8/0x08 | 2E 65 73 FE | .es.", "[=] --- NDEF parsing"].iter().map(|s| s.to_string()).collect();
+        let r = ndef_records(&lines).expect("ndef");
+        assert_eq!(r.len(), 1);
+        assert!(matches!(r[0].decode(), crate::ndef::Decoded::Uri(ref u) if u == "https://www.x.es"), "{:?}", r[0].decode());
+        assert!(ndef_records(&["[+] UID: 04 A1 B2".to_string()]).is_none());
+    }
     use crate::commands::Catalog;
 
     /// Cada subárbol `hf *` (y `emv`, `nfc`, `smart`) del catálogo tiene entrada

@@ -199,6 +199,14 @@ pub fn raw(ui: &mut egui::Ui, t: &Tokens, lines: &[String], id: &str) {
     egui::CollapsingHeader::new(tr!("raw-output")).id_salt(("hfraw", id)).show(ui, |ui| w::mono_block(ui, t, &lines.join("\n")));
 }
 
+/// Registros NDEF decodificados (`crate::ui::ndef::show`) si la salida del
+/// cliente contiene un mensaje NDEF. Devuelve `true` si lo pintó.
+pub fn ndef_block(ui: &mut egui::Ui, t: &Tokens, lines: &[String]) -> bool {
+    let Some(records) = crate::hf::ndef_records(lines) else { return false };
+    crate::ui::ndef::show(ui, t, &records);
+    true
+}
+
 /// Banner de límites honestos.
 pub fn limits(ui: &mut egui::Ui, t: &Tokens, key: &str) {
     w::banner(ui, t, t.warning, ic::LOCK, &tr!("limits-title"), &tr!(key), |_| {});
@@ -244,7 +252,7 @@ pub fn form_body(app: &mut App, ui: &mut egui::Ui, cmd: &crate::commands::Comman
     if !app.hf.forms.contains_key(&name) {
         let mut st = crate::commands::FormState::for_command(cmd);
         prefill(app, cmd, &mut st);
-        super::context::prefill(app, cmd, &mut st);
+        crate::ui::context::prefill(app, cmd, &mut st);
         app.hf.forms.insert(name.clone(), st);
     }
     let st = app.hf.forms.get_mut(&name).expect("form");

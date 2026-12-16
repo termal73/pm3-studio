@@ -108,7 +108,7 @@ impl Library {
             for f in rd.flatten() {
                 let p = f.path();
                 let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-                if !["bin", "eml", "json", "nfc", "mct", "dic", "trace" /* [C] */].contains(&ext.as_str()) || self.entries.iter().any(|e| e.path == p) {
+                if !["bin", "eml", "json", "nfc", "mct", "dic", "trace" /* [C] */, "picopass"].contains(&ext.as_str()) || self.entries.iter().any(|e| e.path == p) {
                     continue;
                 }
                 // Los ficheros de claves que genera autopwn acompañan al volcado.

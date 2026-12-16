@@ -263,13 +263,23 @@ pub fn classify(name: &str) -> Kind {
     Kind::Read
 }
 
+/// ¿Pertenece la orden `name` a la familia `prefix`? HF usa el subárbol del
+/// cliente (`hf mf`, `emv`…); LF, el prefijo de protocolo (`lf hid`).
+pub fn in_family(name: &str, prefix: &str) -> bool {
+    let p = if prefix == "magic" { "hf mf" } else { prefix };
+    if p.starts_with("lf ") {
+        return name.rsplit_once(' ').is_some_and(|(head, _)| head == p);
+    }
+    crate::hf::subtree(name).as_deref() == Some(p)
+}
+
 /// Todas las órdenes que el panel de la familia ofrece, con su tipo.
 pub fn panel_actions(cat: &Catalog, prefix: &str) -> Vec<(String, Kind)> {
     let p = if prefix == "magic" { "hf mf" } else { prefix };
     let mut v: Vec<(String, Kind)> = cat
         .commands
         .keys()
-        .filter(|n| n.starts_with(&format!("{p} ")) && !n.ends_with(" help") && crate::hf::subtree(n).as_deref() == Some(p))
+        .filter(|n| n.starts_with(&format!("{p} ")) && !n.ends_with(" help") && in_family(n, p))
         .filter(|n| only_console(n).is_none())
         .map(|n| (n.clone(), classify(n)))
         .collect();

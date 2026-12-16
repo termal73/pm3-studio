@@ -165,7 +165,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(8.0);
     info_card(app, ui);
     autopwn_card(app, ui);
-    super::context::panel(app, ui, "hf mf", Some(export_tab));
+    crate::ui::context::panel(app, ui, "hf mf", Some(export_tab));
     view::verify_card_for(app, ui, "hf mf");
     ui.add_space(4.0);
     ui.horizontal(|ui| {
@@ -848,7 +848,7 @@ pub fn magic_panel(app: &mut App, ui: &mut egui::Ui) {
         });
     }
     ui.add_space(8.0);
-    super::context::panel(app, ui, "magic", None);
+    crate::ui::context::panel(app, ui, "magic", None);
     view::verify_card_for(app, ui, "hf mf");
 }
 

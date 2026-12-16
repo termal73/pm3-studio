@@ -5,7 +5,7 @@
 
 use super::super::widgets as w;
 use super::super::{App, Section, ToastKind};
-use super::{Tab, dlg};
+use super::Tab;
 use crate::flipper::{self, FileKind};
 use crate::icons as ic;
 use crate::keystore::Family;
@@ -193,16 +193,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.label(RichText::new(tr!("flp-sub")).color(t.muted));
     ui.add_space(10.0);
     ui.horizontal(|ui| {
-        if w::primary(ui, &t, &format!("{}  {}", ic::FOLDER_OPEN, tr!("flp-pick-folder")), !dlg::is_open("flpdir")).clicked() {
-            dlg::open(ui.ctx(), "flpdir", dlg::Pick::Folder, rfd::FileDialog::new());
+        if w::primary(ui, &t, &format!("{}  {}", ic::FOLDER_OPEN, tr!("flp-pick-folder")), !crate::filedlg::is_open_keyed("flpdir")).clicked() {
+            crate::filedlg::open_keyed(ui.ctx(), "flpdir", crate::filedlg::Pick::Folder, rfd::FileDialog::new());
         }
-        if ui.add_enabled(!dlg::is_open("flpfiles"), egui::Button::new(tr!("flp-pick-files"))).clicked() {
-            dlg::open(ui.ctx(), "flpfiles", dlg::Pick::OpenMany, rfd::FileDialog::new().add_filter("Flipper", &["rfid", "nfc", "picopass", "dic", "txt"]));
+        if ui.add_enabled(!crate::filedlg::is_open_keyed("flpfiles"), egui::Button::new(tr!("flp-pick-files"))).clicked() {
+            crate::filedlg::open_keyed(ui.ctx(), "flpfiles", crate::filedlg::Pick::OpenMany, rfd::FileDialog::new().add_filter("Flipper", &["rfid", "nfc", "picopass", "dic", "txt"]));
         }
         ui.label(RichText::new(tr!("flp-drop")).color(t.muted));
     });
     for key in ["flpdir", "flpfiles"] {
-        if let Some(p) = dlg::take(key)
+        if let Some(p) = crate::filedlg::take_keyed(key)
             && !p.is_empty()
         {
             import(app, p);

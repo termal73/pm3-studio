@@ -5,7 +5,7 @@
 
 use super::super::widgets as w;
 use super::super::{App, Job, ToastKind};
-use super::{allcmds, dlg};
+use super::allcmds;
 use crate::icons as ic;
 use crate::keystore::{Family, KeyEntry};
 use crate::lf::LfJob;
@@ -346,14 +346,14 @@ fn blocks_tab(app: &mut App, ui: &mut egui::Ui) {
         ui.label(RichText::new(&dump_line).monospace().color(t.muted));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button(format!("{}  {}", ic::FOLDER_OPEN, tr!("lf-t55-import"))).clicked() {
-                dlg::open(ui.ctx(), "t55-import", dlg::Pick::Open, rfd::FileDialog::new().add_filter("T55xx", &["bin", "json"]).set_directory(crate::platform::dumps_dir()));
+                crate::filedlg::open_keyed(ui.ctx(), "t55-import", crate::filedlg::Pick::Open, rfd::FileDialog::new().add_filter("T55xx", &["bin", "json"]).set_directory(crate::platform::dumps_dir()));
             }
             let has = !app.lf.t55.rows.is_empty();
             if ui.add_enabled(has, egui::Button::new(format!("{}  .json", ic::EXPORT))).clicked() {
-                dlg::open(ui.ctx(), "t55-json", dlg::Pick::Save, rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("lf-t55xx-dump.json").set_directory(crate::platform::dumps_dir()));
+                crate::filedlg::open_keyed(ui.ctx(), "t55-json", crate::filedlg::Pick::Save, rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("lf-t55xx-dump.json").set_directory(crate::platform::dumps_dir()));
             }
             if ui.add_enabled(has, egui::Button::new(format!("{}  .bin", ic::EXPORT))).clicked() {
-                dlg::open(ui.ctx(), "t55-bin", dlg::Pick::Save, rfd::FileDialog::new().add_filter("BIN", &["bin"]).set_file_name("lf-t55xx-dump.bin").set_directory(crate::platform::dumps_dir()));
+                crate::filedlg::open_keyed(ui.ctx(), "t55-bin", crate::filedlg::Pick::Save, rfd::FileDialog::new().add_filter("BIN", &["bin"]).set_file_name("lf-t55xx-dump.bin").set_directory(crate::platform::dumps_dir()));
             }
         });
     });
@@ -413,7 +413,7 @@ fn blocks_tab(app: &mut App, ui: &mut egui::Ui) {
 /// Resultados de los diálogos de exportar/importar (cancelar = nada).
 fn file_results(app: &mut App) {
     for (key, json) in [("t55-json", true), ("t55-bin", false)] {
-        if let Some(p) = dlg::take(key).and_then(|v| v.into_iter().next()) {
+        if let Some(p) = crate::filedlg::take_keyed(key).and_then(|v| v.into_iter().next()) {
             let d = app.lf.t55.dump();
             let r = if json { std::fs::write(&p, d.to_json()) } else { std::fs::write(&p, d.to_bin()) };
             match r {
@@ -422,7 +422,7 @@ fn file_results(app: &mut App) {
             }
         }
     }
-    if let Some(p) = dlg::take("t55-import").and_then(|v| v.into_iter().next()) {
+    if let Some(p) = crate::filedlg::take_keyed("t55-import").and_then(|v| v.into_iter().next()) {
         let r = if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
             std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|s| Dump::from_json(&s))
         } else {
@@ -678,14 +678,14 @@ fn recover_tab(app: &mut App, ui: &mut egui::Ui) {
         ui.label(RichText::new(tr!("lf-t55-dict")).color(t.muted));
         ui.add(egui::TextEdit::singleline(&mut app.lf.t55.dict).desired_width(280.0).hint_text(tr!("lf-t55-dict-default")));
         if ui.button(ic::FOLDER_OPEN).clicked() {
-            dlg::open(ui.ctx(), "t55-dict", dlg::Pick::Open, rfd::FileDialog::new().add_filter("dic", &["dic", "txt"]));
+            crate::filedlg::open_keyed(ui.ctx(), "t55-dict", crate::filedlg::Pick::Open, rfd::FileDialog::new().add_filter("dic", &["dic", "txt"]));
         }
         if !app.keys.list(Family::T55xx).is_empty() && ui.button(tr!("lf-t55-dict-store")).clicked()
             && let Some(p) = app.keys.dic_file(Family::T55xx) {
                 app.lf.t55.dict = p.to_string_lossy().to_string();
             }
     });
-    if let Some(p) = dlg::take("t55-dict").and_then(|v| v.into_iter().next()) {
+    if let Some(p) = crate::filedlg::take_keyed("t55-dict").and_then(|v| v.into_iter().next()) {
         app.lf.t55.dict = p.to_string_lossy().to_string();
     }
     ui.horizontal(|ui| {

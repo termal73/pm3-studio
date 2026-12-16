@@ -198,6 +198,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             app.hf.set_dump(d, Some(e.path.clone()));
                             app.set_section(Section::Hf);
                         }
+                    // Las trazas se abren en el visor de traza (`trace load`).
+                    if e.kind == Kind::Trace && ui.add_enabled(app.connected() && !app.busy(), egui::Button::new(tr!("open"))).on_hover_text("trace load").clicked() {
+                        super::trace::load_file(app, &e.path);
+                    }
                     if e.kind == Kind::MifareClassic && ui.button(tr!("emulate")).on_hover_text("hf mf eload + hf mf sim").clicked() {
                         let size = crate::mifare::Dump::load(&e.path).map(|d| d.size.flag()).unwrap_or("--1k");
                         let load = format!("hf mf eload {size} -f \"{}\"", e.path.display());

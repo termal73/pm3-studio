@@ -427,6 +427,11 @@ impl E2e {
             }
             steps.push((Section::Hf, ThemePref::Dark, LangPref::En, st));
         }
+        // Regresión v1: Identificar → MIFARE Classic → "Recuperar claves y
+        // volcar" → "Abrir volcado" → Cancelar; la app debe seguir pintando.
+        for st in ["hf-mfc-autopwn", "hf-mfc-open-cancel", "hf-mfc-after-cancel"] {
+            steps.push((Section::Hf, ThemePref::Dark, LangPref::Es, st));
+        }
         // [/A]
         steps.push((Section::Lf, ThemePref::Dark, LangPref::Es, "confirm"));
         steps.push((Section::Firmware, ThemePref::Dark, LangPref::Es, "flash"));

@@ -222,17 +222,24 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui, t: &Tokens) {
         {
             fetch(app);
         }
+        // Diálogo no bloqueante (crate::filedlg): cancelar no hace nada.
         if ui
             .add_enabled(
-                app.connected() && !app.busy(),
+                app.connected() && !app.busy() && !crate::filedlg::is_open_keyed("trace-open"),
                 egui::Button::new(format!("{}  {}", ic::FOLDER_OPEN, tr!("trace-open"))),
             )
             .clicked()
-            && let Some(p) = rfd::FileDialog::new()
-                .set_directory(crate::platform::dumps_dir())
-                .add_filter(FILTER_NAME, &["trace"])
-                .pick_file()
         {
+            crate::filedlg::open_keyed(
+                ui.ctx(),
+                "trace-open",
+                crate::filedlg::Pick::Open,
+                rfd::FileDialog::new()
+                    .set_directory(crate::platform::dumps_dir())
+                    .add_filter(FILTER_NAME, &["trace"]),
+            );
+        }
+        if let Some(p) = crate::filedlg::take_keyed("trace-open").and_then(|v| v.into_iter().next()) {
             load_file(app, &p);
         }
         ui.separator();

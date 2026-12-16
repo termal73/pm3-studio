@@ -195,11 +195,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let ikey = format!("kst-import-{}", fam.slug());
-            if ui.add_enabled(!super::lf::dlg::is_open(&ikey), egui::Button::new(format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("kst-import")))).on_hover_text(tr!("kst-import-tip")).clicked() {
-                super::lf::dlg::open(ui.ctx(), &ikey, super::lf::dlg::Pick::OpenMany, rfd::FileDialog::new().add_filter(tr!("kst-filter"), &["dic", "nfc", "txt", "keys"]));
+            if ui.add_enabled(!crate::filedlg::is_open_keyed(&ikey), egui::Button::new(format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("kst-import")))).on_hover_text(tr!("kst-import-tip")).clicked() {
+                crate::filedlg::open_keyed(ui.ctx(), &ikey, crate::filedlg::Pick::OpenMany, rfd::FileDialog::new().add_filter(tr!("kst-filter"), &["dic", "nfc", "txt", "keys"]));
             }
             // Cancelar el diálogo devuelve una lista vacía: no hace nada.
-            if let Some(ps) = super::lf::dlg::take(&ikey).filter(|p| !p.is_empty()) {
+            if let Some(ps) = crate::filedlg::take_keyed(&ikey).filter(|p| !p.is_empty()) {
                 let mut added = 0;
                 let mut skipped = 0;
                 for p in ps {
@@ -213,10 +213,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             }
             ui.checkbox(&mut app.kst.export_ack, tr!("kst-export-ack"));
             let ekey = format!("kst-export-{}", fam.slug());
-            if ui.add_enabled(app.kst.export_ack && !entries.is_empty() && !super::lf::dlg::is_open(&ekey), egui::Button::new(format!("{}  {}", ic::EXPORT, tr!("kst-export")))).clicked() {
-                super::lf::dlg::open(ui.ctx(), &ekey, super::lf::dlg::Pick::Save, rfd::FileDialog::new().set_file_name(format!("{}.dic", fam.slug())));
+            if ui.add_enabled(app.kst.export_ack && !entries.is_empty() && !crate::filedlg::is_open_keyed(&ekey), egui::Button::new(format!("{}  {}", ic::EXPORT, tr!("kst-export")))).clicked() {
+                crate::filedlg::open_keyed(ui.ctx(), &ekey, crate::filedlg::Pick::Save, rfd::FileDialog::new().set_file_name(format!("{}.dic", fam.slug())));
             }
-            if let Some(p) = super::lf::dlg::take(&ekey).and_then(|v| v.into_iter().next()) {
+            if let Some(p) = crate::filedlg::take_keyed(&ekey).and_then(|v| v.into_iter().next()) {
                 match std::fs::write(&p, app.keys.export_dic(fam.clone())) {
                     Ok(()) => app.toast(tr!("saved", file = p.to_string_lossy().to_string()), ToastKind::Ok),
                     Err(e) => app.toast(e.to_string(), ToastKind::Error),

@@ -4,12 +4,12 @@
 
 mod apdu;
 mod batch;
-mod context;
+use super::context;
 mod emv;
 mod fam;
 mod mfc;
 mod mfu;
-mod view;
+pub(crate) mod view;
 
 use crate::ui::widgets as w;
 use super::{App, Job, Section, ToastKind};
@@ -75,6 +75,22 @@ pub struct HfState {
 pub fn e2e_prepare(app: &mut App, state: &str) -> bool {
     app.hf.e2e_focus = false;
     match state {
+        "hf-mfc-autopwn" => {
+            // "Recuperar claves y volcar" ya terminado, con la salida simulada
+            // de `hf mf autopwn` pasada por los mismos manejadores que la sesión.
+            app.hf.family = Some("hf mf".into());
+            app.hf.autopwn = Autopwn { running: true, started: Some(std::time::Instant::now()), ..Default::default() };
+            let (out, _) = crate::mock::respond("hf mf autopwn --1k");
+            app.hf.on_autopwn_chunk(&out);
+            let _ = mfc::on_autopwn_done(&mut app.hf, &crate::ansi::to_plain_lines(&out));
+        }
+        "hf-mfc-open-cancel" => {
+            // "Abrir volcado" y el usuario cancela el diálogo: el hilo del
+            // diálogo devuelve una lista vacía (sin abrir un diálogo real).
+            app.hf.family = Some("hf mf".into());
+            app.hf.dlg.inject("mf-open", Vec::new());
+        }
+        "hf-mfc-after-cancel" => app.hf.family = Some("hf mf".into()),
         "hf-actions" => {
             app.hf.load_demo();
             app.hf.e2e_focus = true;
@@ -504,6 +520,11 @@ pub fn family_panel_head(app: &mut App, ui: &mut egui::Ui, f: &Family) -> bool {
     }
     fam::extra(app, ui, &prefix);
     let last: Vec<String> = app.hf.out.iter().filter(|(k, _)| k.starts_with(&format!("{prefix}|"))).flat_map(|(_, v)| v.clone()).collect();
+    // Lecturas NDEF (`ndefread`, `nfc … read`): registros decodificados encima de la salida.
+    let ndef: Vec<String> = app.hf.out.iter().filter(|(k, _)| k.starts_with(&format!("{prefix}|")) && (k.contains("ndef") || prefix == "nfc")).flat_map(|(_, v)| v.clone()).collect();
+    if !ndef.is_empty() {
+        view::ndef_block(ui, &t, &ndef);
+    }
     view::raw(ui, &t, &last, &prefix);
     ui.add_space(8.0);
     true

@@ -84,7 +84,6 @@ impl FileDlg {
     }
 
     /// Simula el cierre de un diálogo (pruebas y modo e2e).
-    #[cfg(test)]
     pub fn inject(&mut self, id: &str, paths: Vec<PathBuf>) {
         self.pending = None;
         self.done = Some((id.to_string(), paths));
@@ -112,6 +111,13 @@ pub fn take_keyed(key: &str) -> Option<Vec<PathBuf>> {
     r
 }
 
+/// Simula el cierre del diálogo `key` (pruebas).
+#[cfg(test)]
+pub fn inject_keyed(key: &str, paths: Vec<PathBuf>) {
+    let mut g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    g.get_or_insert_with(Default::default).entry(key.to_string()).or_default().inject(key, paths);
+}
+
 pub fn is_open_keyed(key: &str) -> bool {
     GLOBAL.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|m| m.get(key).is_some_and(FileDlg::is_open))
 }
@@ -135,6 +141,15 @@ mod tests {
     fn keyed_unknown_is_none() {
         assert!(take_keyed("nada").is_none());
         assert!(!is_open_keyed("nada"));
+    }
+
+    #[test]
+    fn keyed_cancel_is_a_no_op_and_consumed_once() {
+        assert!(take_keyed("dlg-test").is_none());
+        inject_keyed("dlg-test", vec![]);
+        assert_eq!(take_keyed("dlg-test"), Some(vec![]));
+        assert!(take_keyed("dlg-test").is_none());
+        assert!(!is_open_keyed("dlg-test"));
     }
 
     #[test]

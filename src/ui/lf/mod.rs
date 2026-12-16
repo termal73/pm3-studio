@@ -5,8 +5,6 @@
 
 pub mod allcmds;
 mod chips;
-mod context;
-pub mod dlg;
 mod flipper;
 pub mod proto;
 mod t55;
@@ -313,7 +311,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(12.0);
     } else if app.lf.search.is_some() && (app.lf.proto.is_none() || app.lf.proto == app.lf.hit.as_ref().map(|h| h.0.clone())) {
         // Las acciones de la última detección, solo mientras se mira esa tarjeta.
-        context::show(app, ui);
+        identified(app, ui);
         ui.add_space(12.0);
     }
 
@@ -365,51 +363,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Action {
-    Sim,
-}
-
-/// Formulario de una orden con su botón de emular. Lo usan otros paneles
-/// (HF) para sus órdenes `sim`.
-pub fn form_card(app: &mut App, ui: &mut egui::Ui, name: &str, title: &str, hint: &str, action: Action) {
-    let t = app.t.clone();
-    let Some(cmd) = app.catalog.get(name).cloned() else { return };
-    crate::theme::card(ui, &t, |ui| {
-        ui.set_width(ui.available_width());
-        w::subheading(ui, &t, title);
-        if !hint.is_empty() {
-            ui.label(RichText::new(hint).color(t.muted));
-            ui.add_space(6.0);
-        }
-        let st = app.lf.forms.entry(name.to_string()).or_insert_with(|| FormState::for_command(&cmd));
-        let line = w::command_form(ui, &t, &cmd, st, name);
-        ui.add_space(8.0);
-        match line {
-            Ok(l) => {
-                ui.label(RichText::new(format!("pm3 --> {l}")).monospace().color(t.secondary));
-                ui.add_space(6.0);
-                let ok = app.connected() && !app.busy();
-                match action {
-                    Action::Sim => {
-                        if w::primary(ui, &t, &format!("{}  {}", ic::BROADCAST, tr!("start-sim")), ok).clicked() {
-                            app.sim.start(l.clone(), cmd.name.clone());
-                            app.run(&l, Job::Sim);
-                            app.set_section(super::Section::Simulate);
-                        }
-                    }
-                }
-            }
-            Err(errs) => {
-                for (i, e) in errs {
-                    let n = cmd.options.get(i).map(|o| o.display_name()).unwrap_or_default();
-                    ui.label(RichText::new(format!("{n}: {e}")).small().color(t.danger));
-                }
-            }
-        }
-    });
-}
-
 /// Línea de salida de la última orden del panel `owner`, plegable.
 pub fn last_output(app: &mut App, ui: &mut egui::Ui, owner: &str) {
     let t = app.t.clone();
@@ -431,6 +384,23 @@ pub fn last_output(app: &mut App, ui: &mut egui::Ui, owner: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_context_panel_covers_lf_protocols() {
+        let cat = crate::commands::Catalog::bundled();
+        let acts = crate::hf::actions::panel_actions(&cat, "lf hid");
+        assert!(acts.iter().any(|(n, _)| n == "lf hid reader") && acts.iter().any(|(n, _)| n == "lf hid clone"), "{acts:?}");
+        assert!(acts.iter().all(|(n, _)| crate::hf::actions::in_family(n, "lf hid")));
+        assert!(!crate::hf::actions::in_family("lf hid clone", "lf em"));
+        assert!(crate::hf::actions::in_family("lf em 410x reader", "lf em 410x"));
+        // Los atajos llevan lo decodificado a la orden de clonado.
+        let p = crate::lf::by_prefix("lf hid").unwrap();
+        let (out, _) = crate::lf::mock::respond("lf hid reader", "lf hid reader").unwrap();
+        let d = p.parse(&crate::ansi::to_plain_lines(&out)).unwrap();
+        assert!(!d.values.is_empty());
+        let line = proto::clone_line(p, &d.values, proto::Target::Em4305);
+        assert!(line.starts_with("lf hid clone ") && line.ends_with("--em"), "{line}");
+    }
 
     /// Claves que se pasan por variable (etiquetas de campo, descripciones,
     /// notas, formatos impresos, roles…): todas existen en los dos idiomas.
@@ -487,4 +457,116 @@ mod tests {
         let p = crate::lf::by_prefix("lf gproxii").unwrap();
         assert!(p.aliases().iter().any(|a| a.contains("Guardall")));
     }
+}
+
+/// Qué hace un atajo de la pestaña "Atajos" del panel contextual.
+#[derive(Clone, Debug, PartialEq)]
+enum Effect {
+    /// Abre el panel del protocolo en una pestaña (con el destino de clonado).
+    Open { prefix: String, tab: Tab, target: Option<proto::Target> },
+    /// Lanza una orden de lectura sin confirmación.
+    Run { line: String, prefix: String },
+}
+
+/// Atajos que llevan lo decodificado al panel del protocolo: (etiqueta, orden, efecto).
+fn shortcuts(app: &App, p: &dyn crate::lf::LfProtocol, d: &Decoded, chipset: Option<&str>) -> Vec<(String, String, Effect)> {
+    let prefix = p.prefix().to_string();
+    let open = |tab: Tab, target: Option<proto::Target>| Effect::Open { prefix: prefix.clone(), tab, target };
+    let has = |last: &str| app.catalog.get(&format!("{prefix} {last}")).is_some();
+    let mut v = vec![(tr!("lf-ctx-read"), format!("{prefix} reader"), Effect::Run { line: format!("{prefix} reader"), prefix: prefix.clone() })];
+    if chipset.is_some_and(|c| c.to_lowercase().contains("t55")) {
+        v.push((tr!("lf-ctx-t55-dump"), "lf t55xx dump".into(), Effect::Open { prefix: "lf t55xx".into(), tab: Tab::Read, target: None }));
+    }
+    if has("clone") && !p.fields().is_empty() {
+        for t in proto::targets(app, p) {
+            v.push((tr!("lf-ctx-clone", target = t.label()), proto::clone_line(p, &d.values, t), open(Tab::Clone, Some(t))));
+        }
+    }
+    if has("sim") && !p.fields().is_empty() {
+        v.push((tr!("lf-ctx-sim"), format!("{prefix} sim {}", p.sim_args(&d.values)).trim().to_string(), open(Tab::Emulate, None)));
+    }
+    if has("brute") {
+        v.push((tr!("lf-ctx-brute"), format!("{prefix} brute"), open(Tab::Reader, None)));
+    }
+    v.push((tr!("lf-ctx-batch"), format!("{prefix} reader"), open(Tab::Batch, None)));
+    if p.flipper().is_some() {
+        v.push((tr!("lf-ctx-flipper"), String::new(), open(Tab::Flipper, None)));
+    }
+    v.push((tr!("lf-ctx-all"), String::new(), open(Tab::All, None)));
+    v
+}
+
+fn apply(app: &mut App, e: &Effect, d: &Decoded) {
+    match e {
+        Effect::Open { prefix, tab, target } => {
+            if prefix != "lf t55xx" {
+                app.lf.enc.insert(prefix.clone(), d.values.clone());
+                app.lf.decoded.insert(prefix.clone(), d.clone());
+            }
+            if let Some(t) = target {
+                app.lf.target.insert(prefix.clone(), *t);
+                app.lf.clone_check.remove(prefix);
+            }
+            app.lf.tab.insert(prefix.clone(), *tab);
+            app.lf.proto = Some(prefix.clone());
+        }
+        Effect::Run { line, prefix } => {
+            app.lf.proto = Some(prefix.clone());
+            app.lf.tab.insert(prefix.clone(), Tab::Read);
+            app.lf.reading = Some(prefix.clone());
+            app.run(line, Job::LfRead(prefix.clone()));
+        }
+    }
+}
+
+/// Pestaña "Exportar" del panel contextual LF: atajos al panel del protocolo
+/// con lo leído (clonar a T5577/Q5/EM4305, emular, lote, Flipper).
+fn shortcuts_tab(app: &mut App, ui: &mut egui::Ui) {
+    let Some((p, d)) = app.lf.hit.clone().and_then(|(p, d)| crate::lf::by_prefix(&p).map(|q| (q, d))) else { return };
+    let chipset = app.lf.search.as_ref().and_then(|s| s.chipset.clone());
+    let mut clicked = None;
+    ui.horizontal_wrapped(|ui| {
+        for (label, cmd, e) in shortcuts(app, p, &d, chipset.as_deref()) {
+            let mut b = ui.add_enabled(app.connected() || !matches!(e, Effect::Run { .. }), egui::Button::new(label));
+            if !cmd.is_empty() {
+                b = b.on_hover_text(RichText::new(cmd).monospace());
+            }
+            if b.clicked() {
+                clicked = Some(e);
+            }
+        }
+    });
+    if let Some(e) = clicked {
+        apply(app, &e, &d);
+    }
+}
+
+/// Tras "Auto-detectar": ficha de la etiqueta identificada y el panel
+/// contextual compartido con HF (`crate::ui::context::panel`), con las
+/// órdenes del protocolo rellenadas con lo leído.
+fn identified(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    let Some(s) = app.lf.search.clone() else { return };
+    let hit = app.lf.hit.clone().and_then(|(p, d)| crate::lf::by_prefix(&p).map(|q| (q, d)));
+    let Some((p, d)) = hit else {
+        let col = if s.tags.is_empty() { t.muted } else { t.success };
+        w::banner(ui, &t, col, ic::WAVE_SINE, &s.summary_es(), &s.chipset.clone().map(|c| tr!("chipset", chip = c)).unwrap_or_default(), |_| {});
+        if s.tags.is_empty() {
+            ui.label(RichText::new(tr!("lf-search-none")).color(t.muted));
+        }
+        return;
+    };
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(p.name()).strong().color(t.text));
+        ui.label(RichText::new(&d.id).monospace().size(18.0).color(t.text));
+        if let Some(c) = &s.chipset {
+            ui.label(RichText::new(tr!("chipset", chip = c.clone())).color(t.muted));
+        }
+    });
+    let fields: Vec<String> = d.fields.iter().take(4).map(|(k, v)| format!("{} {v}", proto::label(k))).collect();
+    if !fields.is_empty() {
+        ui.label(RichText::new(fields.join("   ")).monospace().color(t.muted));
+    }
+    ui.add_space(6.0);
+    crate::ui::context::panel(app, ui, p.prefix(), Some(shortcuts_tab));
 }
