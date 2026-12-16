@@ -136,7 +136,7 @@ impl LfProtocol for Securakey {
         Some(d)
     }
     fn flipper(&self) -> Option<&'static str> {
-        Some("Securakey")
+        Some("Radio Key")
     }
     fn to_flipper(&self, v: &Values) -> Option<Vec<u8>> {
         flipper_of(&hexv(v, "raw"))

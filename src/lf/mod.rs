@@ -365,6 +365,17 @@ pub fn identify(lines: &[String]) -> Option<(&'static dyn LfProtocol, Decoded)> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Los nombres de `Key type` son los del firmware oficial de Flipper.
+    #[test]
+    fn flipper_names_are_official() {
+        for p in all() {
+            if let Some(n) = p.flipper() {
+                assert!(crate::flipper::rfid::canonical(n) == Some(n), "{}: {n}", p.prefix());
+                assert!(by_flipper(n).is_some_and(|q| q.prefix() == p.prefix()), "{n}");
+            }
+        }
+    }
     use crate::commands::Catalog;
 
     /// Cobertura: todo subárbol LF con `reader`/`demod`/`detect`/`info` tiene
