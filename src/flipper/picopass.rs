@@ -14,7 +14,7 @@
 //! (bettse/picopass `picopass_device.c`, `unknown_block`). El número de bloques
 //! lo marca el primer byte del bloque 1 (límite de aplicación).
 
-use super::{parse_hex_tokens, spaced_hex};
+use super::parse_hex_tokens;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PicopassFile {
@@ -24,44 +24,11 @@ pub struct PicopassFile {
     pub blocks: Vec<Option<[u8; 8]>>,
 }
 
-#[allow(dead_code)] // API de contrato para A/C
-const UNKNOWN: &str = "?? ?? ?? ?? ?? ?? ?? ??";
-
-#[allow(dead_code)] // API de contrato para A/C
 impl PicopassFile {
     /// CSN (bloque 0).
     pub fn csn(&self) -> Option<[u8; 8]> {
         self.blocks.first().copied().flatten()
     }
-
-    /// Bloque de configuración (1): el byte 0 es el límite de aplicación.
-    pub fn app_limit(&self) -> Option<u8> {
-        self.blocks.get(1).copied().flatten().map(|b| b[0])
-    }
-
-    /// Tarjeta "legacy": AIA del bloque 5 todo FF (misma regla que la app).
-    pub fn is_legacy(&self) -> bool {
-        self.blocks.get(5).copied().flatten() == Some([0xFF; 8])
-    }
-
-    /// Tarjeta SE: AIA `FF FF FF 00 06 FF FF FF`.
-    pub fn is_se(&self) -> bool {
-        self.blocks.get(5).copied().flatten() == Some([0xFF, 0xFF, 0xFF, 0x00, 0x06, 0xFF, 0xFF, 0xFF])
-    }
-}
-
-#[allow(dead_code)] // API de contrato para A/C
-pub fn to_string(f: &PicopassFile) -> String {
-    let mut s = format!("Filetype: Flipper Picopass device\nVersion: {}\n", f.version);
-    s += &format!("Credential: {}\n", spaced_hex(&f.credential.unwrap_or([0; 8])));
-    s += "# Picopass blocks\n";
-    for (i, b) in f.blocks.iter().enumerate() {
-        match b {
-            Some(b) => s += &format!("Block {i}: {}\n", spaced_hex(b)),
-            None => s += &format!("Block {i}: {UNKNOWN}\n"),
-        }
-    }
-    s
 }
 
 pub fn parse(text: &str) -> Result<PicopassFile, String> {
@@ -120,12 +87,8 @@ mod tests {
     #[test]
     fn roundtrip_and_fields() {
         let f = parse(SAMPLE).unwrap();
-        assert_eq!(to_string(&f), SAMPLE.replace("\r\n", "\n"));
         assert_eq!(f.version, 1);
-        assert_eq!(f.app_limit(), Some(0x12));
         assert_eq!(f.blocks.len(), 0x12);
-        assert!(f.is_legacy());
-        assert!(!f.is_se());
         assert_eq!(f.csn().unwrap()[7], 0xE0);
         assert_eq!(f.credential.unwrap()[7], 0x52);
         // Bloque 2 (e-purse) sin leer.

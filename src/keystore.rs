@@ -204,12 +204,6 @@ impl Store {
         s
     }
 
-    /// Almacén solo en memoria (pruebas, vista previa).
-    #[allow(dead_code)] // API de contrato para A/C
-    pub fn in_memory() -> Store {
-        Store::default()
-    }
-
     pub fn list(&self, f: Family) -> &[KeyEntry] {
         self.families.get(&f.slug()).map(|(_, v)| v.as_slice()).unwrap_or(EMPTY)
     }
@@ -250,17 +244,6 @@ impl Store {
             v.retain(|e| e.id != id);
         }
         let _ = self.save_family(&f);
-    }
-
-    /// Cambia etiqueta, sitio o notas de una entrada existente.
-    #[allow(dead_code)] // API de contrato para A/C
-    pub fn update(&mut self, f: Family, e: KeyEntry) -> Result<(), String> {
-        if let Some((_, v)) = self.families.get_mut(&f.slug())
-            && let Some(x) = v.iter_mut().find(|x| x.id == e.id)
-        {
-            *x = e;
-        }
-        self.save_family(&f)
     }
 
     fn save_family(&self, f: &Family) -> Result<(), String> {
@@ -361,7 +344,7 @@ mod tests {
 
     #[test]
     fn import_flipper_and_dic_lists() {
-        let mut s = Store::in_memory();
+        let mut s = Store::default();
         // Formato de mf_classic_dict.nfc (NfcFileFormats.md, "Mifare Classic Dictionary").
         let flipper = "# Key dictionary from https://github.com/ikarus23/MifareClassicTool.git\n\n# Standard keys\nFFFFFFFFFFFF\nA0A1A2A3A4A5\nD3F7D3F7D3F7\n000000000000\nFFFFFFFFFFFF\nnot-a-key\n";
         assert_eq!(s.import_list(Family::MfClassic, flipper, "Flipper"), (4, 1));
@@ -373,7 +356,7 @@ mod tests {
         assert_eq!(s.list(Family::Desfire)[0].kind, "DES");
         let dic = s.export_dic(Family::MfClassic);
         assert!(dic.contains("# Flipper\nFFFFFFFFFFFF\n"));
-        let mut t = Store::in_memory();
+        let mut t = Store::default();
         assert_eq!(t.import_list(Family::MfClassic, &dic, "x").0, 4);
         assert_eq!(s.count(), 7);
         assert_eq!(s.families().len(), 3);

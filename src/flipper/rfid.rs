@@ -65,11 +65,6 @@ impl RfidFile {
         RfidFile { key_type: key_type.to_string(), data: data.to_vec() }
     }
 
-    /// `true` si el tipo es del firmware oficial y el tamaño cuadra.
-    #[allow(dead_code)] // API de contrato para A/C
-    pub fn is_official(&self) -> bool {
-        data_size(&self.key_type) == Some(self.data.len())
-    }
 }
 
 pub fn to_string(f: &RfidFile) -> String {
@@ -168,7 +163,7 @@ mod tests {
         let src = "Filetype: Flipper RFID key\nVersion: 1\nKey type: EM4100\nData: 01 23 45 67 89\n";
         let f = parse(src).unwrap();
         assert_eq!(f, RfidFile::new("EM4100", &[0x01, 0x23, 0x45, 0x67, 0x89]));
-        assert!(f.is_official());
+        assert_eq!(data_size(&f.key_type), Some(f.data.len()));
         assert_eq!(to_string(&f), src);
         // Nombre con otra capitalización → canónico.
         let f = parse("Filetype: Flipper RFID key\nVersion: 1\nKey type: ioproxxsf\nData: 65 01 05 39\n").unwrap();
@@ -177,7 +172,7 @@ mod tests {
         assert!(parse("Filetype: Flipper RFID key\nVersion: 1\nKey type: H10301\nData: 01 02\n").is_err());
         // Tipo no oficial: se conserva.
         let f = parse("Filetype: Flipper RFID key\nVersion: 1\nKey type: Hitag1\nData: 11 22 33 44\n").unwrap();
-        assert!(!f.is_official());
+        assert_ne!(data_size(&f.key_type), Some(f.data.len()));
         assert!(parse("Filetype: Flipper NFC device\nVersion: 1\n").is_err());
         assert!(parse("Filetype: Flipper RFID key\nVersion: 2\nKey type: EM4100\nData: 01 23 45 67 89\n").is_err());
     }

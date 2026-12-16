@@ -56,13 +56,6 @@ impl Batch {
         true
     }
 
-    #[allow(dead_code)] // API de contrato para A/C
-    pub fn set_note(&mut self, row: usize, text: &str) {
-        if let Some(r) = self.rows.get_mut(row) {
-            r.note = text.to_string();
-        }
-    }
-
     pub fn clear(&mut self) {
         self.rows.clear();
     }
@@ -127,8 +120,7 @@ mod tests {
         // La misma tarjeta sigue en la antena: no se repite.
         assert!(!b.push_at(1_785_628_801, vec!["0F0368568B".into(), "0057169547".into()]));
         assert!(b.push_at(1_785_628_802, vec!["0102030405".into()]));
-        b.set_note(0, "Puerta, \"norte\"");
-        b.set_note(9, "no existe");
+        b.rows[0].note = "Puerta, \"norte\"".into();
         let csv = b.to_csv();
         assert_eq!(
             csv,

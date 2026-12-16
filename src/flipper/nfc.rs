@@ -72,43 +72,9 @@ fn std_comment(after: &str) -> Option<&'static str> {
     }
 }
 
-#[allow(dead_code)] // API de contrato para A/C
 impl NfcFile {
-    /// Fichero mínimo (versión 4) con las líneas de comentario estándar.
-    pub fn new(device_type: &str, uid: &[u8]) -> NfcFile {
-        NfcFile { version: 4, device_type: device_type.to_string(), uid: uid.to_vec(), fields: Vec::new(), pages: Vec::new(), blocks: Vec::new() }
-    }
-
     pub fn field(&self, key: &str) -> Option<&str> {
         self.fields.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
-    }
-
-    /// Cambia (o añade al final) un campo de la cabecera.
-    pub fn set_field(&mut self, key: &str, value: &str) {
-        if let Some(f) = self.fields.iter_mut().find(|(k, _)| k == key) {
-            f.1 = value.to_string();
-        } else {
-            self.fields.push((key.to_string(), value.to_string()));
-        }
-    }
-
-    fn hex_field(&self, key: &str) -> Option<Vec<u8>> {
-        parse_hex_tokens(self.field(key)?).ok()?.into_iter().collect()
-    }
-
-    /// ATQA en orden MSB (la versión 2 lo guardaba al revés).
-    pub fn atqa(&self) -> Option<[u8; 2]> {
-        let v = self.hex_field("ATQA")?;
-        let a: [u8; 2] = v.try_into().ok()?;
-        Some(if self.version <= 2 { [a[1], a[0]] } else { a })
-    }
-
-    pub fn sak(&self) -> Option<u8> {
-        self.hex_field("SAK")?.first().copied()
-    }
-
-    pub fn ats(&self) -> Option<Vec<u8>> {
-        self.hex_field("ATS")
     }
 
     /// Tipo concreto de Ultralight/NTAG (en v1 iba en `Device type`).
@@ -135,16 +101,6 @@ impl NfcFile {
             t if UL_TYPES.contains(&t) || t.starts_with("NTAG") || t.starts_with("Mifare Ultralight") => DeviceKind::NtagUltralight,
             t => DeviceKind::Other(t.to_string()),
         }
-    }
-
-    /// Bloque con máscara de bytes desconocidos (`??` sueltos incluidos).
-    pub fn block_with_unknown(&self, n: usize) -> Option<(Vec<u8>, Vec<bool>)> {
-        if let Some(Some(b)) = self.blocks.get(n) {
-            return Some((b.clone(), vec![false; b.len()]));
-        }
-        let raw = self.field(&format!("@block {n}"))?;
-        let toks = parse_hex_tokens(raw).ok()?;
-        Some((toks.iter().map(|x| x.unwrap_or(0)).collect(), toks.iter().map(|x| x.is_none()).collect()))
     }
 
     fn render(&self) -> String {
@@ -338,18 +294,13 @@ mod tests {
         assert_eq!(f.version, 4);
         assert_eq!(f.kind(), DeviceKind::MifareClassic);
         assert_eq!(f.uid, vec![0xBA, 0xE2, 0x7C, 0x9D]);
-        assert_eq!(f.atqa(), Some([0x00, 0x04]));
-        assert_eq!(f.sak(), Some(0x08));
         assert_eq!(f.field("Mifare Classic type"), Some("1K"));
         assert_eq!(f.blocks.len(), 64);
         assert_eq!(f.blocks[3].as_ref().unwrap()[6..10], [0xFF, 0x07, 0x80, 0x69]);
         // Bloque 7 con la clave B desconocida.
         assert!(f.blocks[7].is_none());
-        let (b, u) = f.block_with_unknown(7).unwrap();
-        assert_eq!(&b[..6], &[0xFF; 6]);
-        assert_eq!(u.iter().filter(|x| **x).count(), 6);
         // Sector 15 entero sin leer.
-        assert!(f.block_with_unknown(60).is_none());
+        assert!(f.blocks[60].is_none());
     }
 
     #[test]
@@ -364,7 +315,6 @@ mod tests {
         // v2: ATQA guardado LSB primero.
         let v2 = parse(UL_V2).unwrap();
         assert_eq!(v2.version, 2);
-        assert_eq!(v2.atqa(), Some([0x00, 0x44]));
         assert_eq!(v2.ultralight_type().as_deref(), Some("Mifare Ultralight 11"));
     }
 
@@ -374,19 +324,13 @@ mod tests {
         assert_eq!(d.kind(), DeviceKind::Desfire);
         assert!(d.kind().info_only());
         assert_eq!(d.field("PICC Free Memory"), Some("7520"));
-        assert_eq!(d.ats(), Some(vec![0x06, 0x75, 0x77, 0x81, 0x02, 0x80]));
         let a = parse(ISO3A).unwrap();
         assert_eq!(a.kind(), DeviceKind::Iso14443_3a);
         assert!(!a.kind().info_only());
     }
 
     #[test]
-    fn build_new_file() {
-        let mut f = NfcFile::new("ISO14443-3A", &[0x34, 0x19, 0x6D, 0x41, 0x14, 0x56, 0xE6]);
-        f.fields.push(("#".into(), "ISO14443-3A specific data".into()));
-        f.set_field("ATQA", "00 44");
-        f.set_field("SAK", "00");
-        assert_eq!(f.to_string(), ISO3A.replace("\r\n", "\n"));
+    fn rejects_wrong_header() {
         assert!(parse("Filetype: Flipper RFID key\nVersion: 1\n").is_err());
         assert!(parse("Filetype: Flipper NFC device\nDevice type: UID\n").is_err());
     }
