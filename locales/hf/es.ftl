@@ -136,8 +136,7 @@ hf-ev1 = EV1
 hf-ev1-note = EV1: PRNG endurecido y firma NXP en el sector 17 (bloque 69), de solo lectura. Los sectores ocultos 16/17 los ve el cliente.
 hf-fm08s-note = FM11RF08S: tiene una clave de fábrica que abre todos los sectores; autopwn la usa sola (hf mf sen).
 hf-plan-title = Camino recomendado
-hf-plan-autopwn = Autopwn elige este ataque solo; usa el botón de abajo.
-hf-eta = Estimado: { $min } – { $max }
+hf-eta = Estimado: { $min } a { $max }
 hf-eta-left = Quedan ≈ { $t }
 hf-needs-key = Hace falta al menos una clave conocida: primero el diccionario.
 hf-atk-dict = Diccionario (fchk)
@@ -465,7 +464,7 @@ hf-iclass-bad-size = El fichero no tiene tamaño de volcado iCLASS (múltiplo de
 hf-iclass-bad-json = El JSON no es un volcado iCLASS.
 hf-key-found = Clave encontrada
 hf-f-sio = SIO
-hf-sio-blocks = bloques { $from }–{ $to }
+hf-sio-blocks = bloques { $from }-{ $to }
 
 ## FeliCa / LEGIC / 14443-B
 hf-report-txt = Guardar informe

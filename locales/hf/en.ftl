@@ -136,8 +136,7 @@ hf-ev1 = EV1
 hf-ev1-note = EV1: hardened PRNG and NXP signature in sector 17 (block 69), read-only. The client sees hidden sectors 16/17.
 hf-fm08s-note = FM11RF08S: has a factory key that opens every sector; autopwn uses it on its own (hf mf sen).
 hf-plan-title = Recommended path
-hf-plan-autopwn = Autopwn picks this attack itself; use the button below.
-hf-eta = Estimate: { $min } – { $max }
+hf-eta = Estimate: { $min } to { $max }
 hf-eta-left = ≈ { $t } left
 hf-needs-key = Needs at least one known key: run the dictionary first.
 hf-atk-dict = Dictionary (fchk)
@@ -465,7 +464,7 @@ hf-iclass-bad-size = File is not an iCLASS dump size (multiple of 8, at least 6 
 hf-iclass-bad-json = This JSON is not an iCLASS dump.
 hf-key-found = Key found
 hf-f-sio = SIO
-hf-sio-blocks = blocks { $from }–{ $to }
+hf-sio-blocks = blocks { $from }-{ $to }
 
 ## FeliCa / LEGIC / 14443-B
 hf-report-txt = Save report
