@@ -84,6 +84,18 @@ pub fn e2e_prepare(app: &mut App, state: &str) -> bool {
             let lines = crate::ansi::to_plain_lines(crate::hf::mfu::INFO_NTAG215);
             app.hf.mfu.info = Some(crate::hf::mfu::parse_info(&lines));
         }
+        "hf-mfdes" => {
+            app.hf.family = Some("hf mfdes".into());
+            let to = |t: &str| t.lines().map(String::from).collect::<Vec<_>>();
+            generic_result(app, "hf mfdes", "info", &to(crate::hf::desfire::DEMO_INFO));
+            generic_result(app, "hf mfdes", "lsapp", &to(crate::hf::desfire::DEMO_LSAPP));
+            app.hf.fam.e2e_extra = true;
+        }
+        "hf-thinfilm" => {
+            app.hf.family = Some("hf thinfilm".into());
+            app.hf.fam.tf_url = "https://proxmark.com".into(); // i18n-ok: ejemplo
+            app.hf.fam.e2e_extra = true;
+        }
         _ => return false,
     }
     true

@@ -36,6 +36,7 @@ pub struct FamUi {
     pub lto: Vec<(usize, Vec<u8>)>,
     pub gallagher: Vec<crate::hf::small::Gallagher>,
     pub tf_url: String,
+    pub e2e_extra: bool,
 }
 
 pub struct N424Ui {
@@ -170,6 +171,18 @@ pub fn enrich(app: &mut App, fam: &str, step: &str, lines: &[String], c: &mut Ca
                 app.hf.fam.des = Some(i);
             }
         }
+        ("hf mfdes", "lsapp" | "getfilesettings") if app.hf.cards.contains_key(fam) => {
+            // La ficha sigue siendo la de `info`; la salida va al explorador.
+            *c = app.hf.cards[fam].clone();
+            if step == "lsapp" {
+                let a = crate::hf::desfire::parse_lsapp(lines);
+                if !a.is_empty() {
+                    app.hf.fam.des_apps = a;
+                }
+            } else {
+                app.hf.fam.des_fs = crate::hf::desfire::parse_filesettings(lines);
+            }
+        }
         ("hf mfdes", "lsapp") => {
             let a = crate::hf::desfire::parse_lsapp(lines);
             if !a.is_empty() {
@@ -293,6 +306,10 @@ pub fn enrich(app: &mut App, fam: &str, step: &str, lines: &[String], c: &mut Ca
 
 /// Herramientas propias de la familia, debajo de la ficha.
 pub fn extra(app: &mut App, ui: &mut egui::Ui, prefix: &str) {
+    // Modo e2e: las capturas enfocan las herramientas de la familia.
+    if std::mem::take(&mut app.hf.fam.e2e_extra) {
+        ui.scroll_to_cursor(Some(egui::Align::TOP));
+    }
     match prefix {
         "hf ntag424" => ntag424(app, ui),
         "hf 15" | "hf iclass" | "hf legic" | "hf 14b" => dump_bar(app, ui, prefix),
@@ -551,44 +568,63 @@ fn desfire(app: &mut App, ui: &mut egui::Ui) {
             w::subheading(ui, &t, &tr!("hf-des-apps"));
             for a in &apps {
                 let name = names.get(&a.aid).cloned().unwrap_or_default();
-                egui::CollapsingHeader::new(RichText::new(format!("{}  {name}", a.aid)).monospace()).id_salt(("desapp", &a.aid)).default_open(apps.len() <= 3).show(ui, |ui| {
+                let short: String = if name.chars().count() > 64 { format!("{}…", name.chars().take(63).collect::<String>()) } else { name.clone() };
+                let mut head = egui::text::LayoutJob::default();
+                head.append(&a.aid, 0.0, egui::TextFormat { font_id: egui::FontId::monospace(13.0), color: t.text, ..Default::default() });
+                head.append(&format!("   {short}"), 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: t.muted, ..Default::default() });
+                egui::CollapsingHeader::new(head).id_salt(("desapp", &a.aid)).default_open(apps.len() <= 3).show(ui, |ui| {
+                    if short != name {
+                        ui.label(RichText::new(&name).small().color(t.muted));
+                    }
+                    let mut rows: Vec<(String, String)> = Vec::new();
                     if let Some(k) = a.key_cnt {
-                        w::kv(ui, &t, &tr!("hf-f-keycnt"), &k.to_string(), false);
+                        rows.push((tr!("hf-f-keycnt"), k.to_string()));
                     }
                     if let Some(v) = &a.iso {
-                        w::kv(ui, &t, "ISO ID", v, true); // i18n-ok: término técnico
+                        rows.push(("ISO ID".into(), v.clone())); // i18n-ok: término técnico
                     }
                     if let Some(v) = a.df_name.as_ref().filter(|v| !v.trim_matches(|c| c == '(' || c == ')' || c == ' ').is_empty()) {
-                        w::kv(ui, &t, "DF name", v, true); // i18n-ok: término técnico
+                        rows.push(("DF name".into(), v.clone())); // i18n-ok: término técnico
                     }
-                    for (k, v) in &a.rights {
-                        w::kv(ui, &t, k, v, false);
-                    }
+                    rows.extend(a.rights.iter().cloned());
+                    egui::Grid::new(("desappkv", &a.aid)).num_columns(2).spacing([14.0, 3.0]).show(ui, |ui| {
+                        for (k, v) in &rows {
+                            ui.label(RichText::new(k).color(t.muted));
+                            ui.label(v);
+                            ui.end_row();
+                        }
+                    });
+                    ui.add_space(6.0);
                     if a.files.is_empty() {
                         ui.label(RichText::new(tr!("hf-des-nofiles")).small().color(t.muted));
                         return;
                     }
                     egui::Grid::new(("desfiles", &a.aid)).num_columns(4).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
-                        for h in ["hf-des-col-file", "hf-des-col-type", "hf-des-col-comm", "hf-des-col-rights"] {
+                        for h in ["hf-des-col-file", "hf-des-col-type", "hf-des-col-comm", "hf-des-col-r", "hf-des-col-w", "hf-des-col-rw", "hf-des-col-ch"] {
                             ui.label(RichText::new(tr!(h)).small().color(t.muted));
                         }
                         ui.end_row();
                         for f in &a.files {
                             ui.label(RichText::new(format!("{:02X}", f.id)).monospace());
-                            let size = f.extra.first().map(|(_, v)| format!(" · {v}")).unwrap_or_default();
+                            let size = f.extra.iter().find(|(k, _)| k.starts_with("File size")).and_then(|(_, v)| v.split_whitespace().next()).map(|n| format!(" · {n} B")).unwrap_or_default(); // i18n-ok: unidad
                             ui.label(format!("{}{size}", f.ftype));
                             ui.label(&f.comm);
-                            match f.access {
-                                Some(v) => {
-                                    let free_read = matches!(d::rights(v)[0], 0xE) || matches!(d::rights(v)[2], 0xE);
-                                    let icon = if free_read { ic::LOCK_SIMPLE_OPEN } else { ic::LOCK_SIMPLE };
-                                    let r = ui.label(RichText::new(format!("{icon}  {}", d::rights_text(v))).color(if free_read { t.text } else { t.warning }));
-                                    if !free_read {
-                                        r.on_hover_text(tr!("hf-des-needkey"));
-                                    }
-                                }
-                                None => {
+                            let rights = f.access.map(d::rights);
+                            for (i, n) in rights.unwrap_or([0xF; 4]).into_iter().enumerate() {
+                                if rights.is_none() {
                                     ui.label("");
+                                    continue;
+                                }
+                                // Leer (0) y leer/escribir (2) libres hacen el fichero legible sin clave.
+                                let col = match n {
+                                    0xE => t.success,
+                                    0xF => t.muted,
+                                    _ if i == 0 || i == 2 => t.warning,
+                                    _ => t.text,
+                                };
+                                let r = ui.label(RichText::new(d::right(n)).color(col));
+                                if (0..=0xD).contains(&n) && (i == 0 || i == 2) {
+                                    r.on_hover_text(tr!("hf-des-needkey"));
                                 }
                             }
                             ui.end_row();
@@ -684,7 +720,9 @@ fn thinfilm(app: &mut App, ui: &mut egui::Ui) {
         match s::encode_url(&url) {
             Ok(d) => {
                 let full = s::with_crc(&d);
-                view::card_view(ui, &t, &s::thinfilm_card(&full), "tf-preview");
+                ui.add_space(4.0);
+                view::card_body(ui, &t, &s::thinfilm_card(&full), "tf-preview");
+                ui.add_space(4.0);
                 let line = format!("hf thinfilm sim -d {}", hex(&d));
                 ui.label(RichText::new(format!("pm3 --> {line}")).monospace().small().color(t.muted));
                 let ok = app.connected() && !app.busy();

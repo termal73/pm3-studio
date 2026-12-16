@@ -46,6 +46,13 @@ pub fn title(ui: &mut egui::Ui, t: &Tokens, label: &str, prefix: &str) {
 pub fn card_view(ui: &mut egui::Ui, t: &Tokens, c: &Card, id: &str) {
     crate::theme::card(ui, t, |ui| {
         ui.set_width(ui.available_width());
+        card_body(ui, t, c, id);
+    });
+}
+
+/// Contenido de la ficha sin marco (para incrustarla en otra tarjeta).
+pub fn card_body(ui: &mut egui::Ui, t: &Tokens, c: &Card, id: &str) {
+    {
         ui.horizontal_wrapped(|ui| {
             let title = c.title.clone().unwrap_or_else(|| tr!("card"));
             ui.label(RichText::new(title).size(17.0).strong().color(t.text));
@@ -69,7 +76,7 @@ pub fn card_view(ui: &mut egui::Ui, t: &Tokens, c: &Card, id: &str) {
             ui.add_space(4.0);
             ui.label(RichText::new(format!("{}  {}", ic::INFO, tr!(n))).color(t.muted));
         }
-    });
+    }
 }
 
 /// Visor de bloques/páginas con roles, bloqueos y columna ASCII. Usa

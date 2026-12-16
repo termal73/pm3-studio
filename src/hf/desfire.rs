@@ -271,7 +271,6 @@ impl Info {
         if let Some(r) = self.redirect {
             c.notes.push(if r == "hf mfp" { "hf-des-is-mfp" } else { "hf-des-is-424" });
         }
-        c.notes.push("hf-des-limits");
         c
     }
 }
@@ -569,16 +568,8 @@ impl Plus {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn lines(s: &str) -> Vec<String> {
-        s.lines().map(String::from).collect()
-    }
-
-    /// Formato de `hf mfdes info` (da509461b) para una EV2; UID inventado.
-    const INFO_EV2: &str = "\n[=] ---------------------------------- Tag Information ----------------------------------\n\
+/// Formato de `hf mfdes info` (da509461b) para una EV2; UID inventado.
+pub const DEMO_INFO: &str = "\n[=] ---------------------------------- Tag Information ----------------------------------\n\
 [+]               UID: 04 2A 3B 4C 5D 6E 80\n\
 [+]      Batch number: B9 5A 1C 23 50\n\
 [+]   Production date: week 33 / 2021\n\
@@ -611,27 +602,8 @@ mod tests {
 [=] --- Free memory\n\
 [+]    Available free memory on card... 7456 bytes\n";
 
-    #[test]
-    fn info_ev2() {
-        let i = parse_info(&lines(INFO_EV2));
-        assert_eq!(i.version.product(), Product::Ev2);
-        assert_eq!(storage(i.version.hw[5]), "8 KB");
-        assert_eq!(i.date, Some(("33".into(), "2021".into())));
-        assert_eq!(i.aids, vec![("F48120".into(), "Gallagher Card Application Directory".into())]);
-        assert_eq!(i.free_mem, Some(7456));
-        assert_eq!(i.picc_rights.len(), 2);
-        assert_eq!(i.signature_ok, Some(true));
-        assert!(i.caps.as_deref().unwrap().starts_with("2.0"));
-        assert_eq!(card_type(0x08, 0x30, 0x00), Product::Light);
-        assert_eq!(card_type(0x01, 0x33, 0x00), Product::Ev3);
-        assert_eq!(storage(0x19), "> 4 KB");
-        assert!(hidden_on_light("hf mfdes createapp") && !hidden_on_light("hf mfdes read"));
-    }
-
-    #[test]
-    fn lsapp_and_rights() {
-        let a = parse_lsapp(&lines(
-            "[=] --------------------------------- Applications list ---------------------------------\n\
+/// Formato de `hf mfdes lsapp --files` (da509461b); datos inventados.
+pub const DEMO_LSAPP: &str = "[=] --------------------------------- Applications list ---------------------------------\n\
 [+] Application ID....... 0x2081F4\n\
 [+]    ISO id............ 0x0000\n\
 [+]    DF name...........  (  )\n\
@@ -650,8 +622,36 @@ mod tests {
 [+] File type       : Value  [0x02]\n\
 [+] Comm mode       : Full\n\
 [+] Lower limit     : 0 [0x0]\n\
-[+] Access rights   : 1230\n",
-        ));
+[+] Access rights   : 1230\n";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(s: &str) -> Vec<String> {
+        s.lines().map(String::from).collect()
+    }
+
+    #[test]
+    fn info_ev2() {
+        let i = parse_info(&lines(DEMO_INFO));
+        assert_eq!(i.version.product(), Product::Ev2);
+        assert_eq!(storage(i.version.hw[5]), "8 KB");
+        assert_eq!(i.date, Some(("33".into(), "2021".into())));
+        assert_eq!(i.aids, vec![("F48120".into(), "Gallagher Card Application Directory".into())]);
+        assert_eq!(i.free_mem, Some(7456));
+        assert_eq!(i.picc_rights.len(), 2);
+        assert_eq!(i.signature_ok, Some(true));
+        assert!(i.caps.as_deref().unwrap().starts_with("2.0"));
+        assert_eq!(card_type(0x08, 0x30, 0x00), Product::Light);
+        assert_eq!(card_type(0x01, 0x33, 0x00), Product::Ev3);
+        assert_eq!(storage(0x19), "> 4 KB");
+        assert!(hidden_on_light("hf mfdes createapp") && !hidden_on_light("hf mfdes read"));
+    }
+
+    #[test]
+    fn lsapp_and_rights() {
+        let a = parse_lsapp(&lines(DEMO_LSAPP));
         assert_eq!(a.len(), 1);
         assert_eq!(a[0].aid, "2081F4");
         assert_eq!(a[0].key_cnt, Some(3));
@@ -672,7 +672,7 @@ mod tests {
         ));
         assert_eq!(p.version.product(), Product::PlusEv1);
         assert_eq!((p.sl, p.variant()), (Some(3), Some("EV1")));
-        let r = Report::new(parse_info(&lines(INFO_EV2)), Vec::new());
+        let r = Report::new(parse_info(&lines(DEMO_INFO)), Vec::new());
         assert_eq!(Report::from_json(&r.to_json()).unwrap(), r);
         assert!(r.to_txt(&HashMap::new()).starts_with("MIFARE DESFire EV2\nUID: 04 2A"));
         let dir = std::env::temp_dir().join("pm3gui-aidtest");

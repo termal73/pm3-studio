@@ -419,7 +419,7 @@ impl E2e {
         }
         steps.push((Section::Hf, ThemePref::Dark, LangPref::En, "hf-dump"));
         // [A] estados del área HF (paquete A)
-        for st in ["hf-actions", "hf-mfu"] {
+        for st in ["hf-actions", "hf-mfu", "hf-mfdes", "hf-thinfilm"] {
             for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
                 steps.push((Section::Hf, theme, LangPref::Es, st));
             }
