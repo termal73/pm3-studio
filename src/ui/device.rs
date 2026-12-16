@@ -12,29 +12,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         w::header(ui, &t, &tr!("nav-device"), &tr!("device-sub"));
-        // Puerto
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(tr!("port")).color(t.muted));
-            let cur = app.port.clone().unwrap_or_else(|| tr!("no-port"));
-            let mut chosen = None;
-            egui::ComboBox::from_id_salt("port").selected_text(RichText::new(cur).monospace()).show_ui(ui, |ui| {
-                for p in &app.ports {
-                    let label = format!("{}  ·  {}  ·  {:04X}:{:04X}", p.name, p.kind.label(), p.vid, p.pid);
-                    if ui.selectable_label(app.port.as_ref() == Some(&p.name), label).clicked() {
-                        chosen = Some(p.name.clone());
-                    }
-                }
-            });
-            if let Some(c) = chosen {
-                app.port = Some(c.clone());
-                app.settings.preferred_port = Some(c);
-                app.settings.save();
-                app.restart_session();
-            }
-            if ui.button(format!("{}  {}", ic::ARROW_CLOCKWISE, tr!("reconnect"))).clicked() {
-                app.restart_session();
-            }
-        });
+        port_row(app, ui);
         ui.add_space(14.0);
 
         if app.client().is_none() {
@@ -234,5 +212,74 @@ fn linux_fix(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         ui.add_space(8.0);
+    }
+}
+
+/// Puerto: texto de estado con un equipo; selector con nombres legibles solo
+/// si hay más de uno. La elección se recuerda por número de serie.
+fn port_row(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    // Revisión del chip del equipo conectado, para nombrarlo si no tiene serie.
+    if let (Some(cur), Some(rev)) = (app.ports.iter().find(|p| Some(&p.name) == app.port.as_ref()), app.device.version.as_ref().and_then(|v| v.chip.as_deref()).and_then(crate::device::chip_rev)) {
+        app.device.revs.insert(crate::device::stable_id(cur), rev);
+    }
+    let labels: Vec<String> = app.ports.iter().map(|p| crate::device::friendly_label(p, app.device.revs.get(&crate::device::stable_id(p)).map(String::as_str))).collect();
+    ui.horizontal(|ui| {
+        let status = match (&app.port, app.connected()) {
+            (Some(p), true) => tr!("port-connected", port = p.clone()),
+            (Some(p), false) => tr!("port-connecting", port = p.clone()),
+            (None, _) => tr!("no-port"),
+        };
+        ui.label(RichText::new(status).color(if app.connected() { t.text } else { t.muted }));
+        if app.settings.port_override_on {
+            ui.label(RichText::new(tr!("port-override-active")).small().color(t.warning));
+        }
+        if let Some(by) = app.ports.iter().find(|p| Some(&p.name) == app.port.as_ref()).and_then(|p| p.by_id.clone()) {
+            ui.label(RichText::new(by).small().monospace().color(t.muted));
+        }
+        if ui.button(format!("{}  {}", ic::ARROW_CLOCKWISE, tr!("reconnect"))).clicked() {
+            app.restart_session();
+        }
+    });
+    if app.ports.len() > 1 {
+        ui.add_space(6.0);
+        let cur = app.ports.iter().position(|p| Some(&p.name) == app.port.as_ref()).map(|i| labels[i].clone()).unwrap_or_else(|| tr!("no-port"));
+        let mut chosen = None;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(tr!("port-several", n = app.ports.len())).color(t.muted));
+            egui::ComboBox::from_id_salt("port").width(300.0).selected_text(cur).show_ui(ui, |ui| {
+                for (p, l) in app.ports.iter().zip(&labels) {
+                    let r = ui.selectable_label(app.port.as_ref() == Some(&p.name), l);
+                    if r.on_hover_text(RichText::new(format!("{}  {:04X}:{:04X}  {}", p.name, p.vid, p.pid, p.kind.label())).monospace()).clicked() {
+                        chosen = Some(p.clone());
+                    }
+                }
+            });
+        });
+        if let Some(c) = chosen {
+            app.port = Some(c.name.clone());
+            app.settings.preferred_port = Some(crate::device::stable_id(&c));
+            app.settings.save();
+            app.restart_session();
+        }
+    }
+}
+
+/// Ajustes: forzar un puerto concreto (desactivado por defecto).
+pub fn override_settings(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    ui.add_space(10.0);
+    let mut changed = ui.checkbox(&mut app.settings.port_override_on, tr!("port-override")).changed();
+    if app.settings.port_override_on {
+        ui.horizontal(|ui| {
+            let hint = if cfg!(windows) { "COM6" } else { "/dev/ttyACM0" };
+            changed |= ui.add(egui::TextEdit::singleline(&mut app.settings.port_override).font(egui::TextStyle::Monospace).desired_width(220.0).hint_text(hint)).lost_focus();
+        });
+    }
+    ui.label(RichText::new(tr!("port-override-hint")).small().color(t.muted));
+    if changed {
+        app.settings.save();
+        app.port = None;
+        app.last_scan = std::time::Instant::now() - std::time::Duration::from_secs(10);
     }
 }

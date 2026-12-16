@@ -12,6 +12,10 @@ mod settings;
 mod setup;
 mod simulate;
 mod widgets;
+// [B]
+pub mod batch;
+pub mod keystore;
+// [/B]
 
 use crate::ansi::{Line, Terminal};
 use crate::builds::{BuildRef, UpdateState};
@@ -108,6 +112,10 @@ pub enum Job {
     /// Trabajo de un panel HF: familia y paso (`crate::hf::HfJob`).
     HfX(crate::hf::HfJob),
     // [/A]
+    // [B]
+    /// Órdenes de los paneles LF (protocolos, chips, T5577).
+    LfX(crate::lf::LfJob),
+    // [/B]
 }
 
 pub struct Confirm {
@@ -142,6 +150,10 @@ pub struct DeviceState {
     pub error: Option<String>,
     /// Problemas de permisos/udev detectados en Linux (vacío en Windows).
     pub linux_issues: Vec<crate::device::LinuxIssue>,
+    // [B]
+    /// Revisión del chip ("Rev B") de cada equipo, por identificador estable.
+    pub revs: HashMap<String, String>,
+    // [/B]
 }
 
 pub struct UpdateInfo {
@@ -192,6 +204,10 @@ pub struct App {
     pub bg_tx: Sender<BgMsg>,
     bg_rx: Receiver<BgMsg>,
     pub e2e: Option<chrome::E2e>,
+    // [B]
+    pub keys: crate::keystore::Store,
+    pub kst: keystore::KeystoreUi,
+    // [/B]
     pub repaint: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -247,6 +263,10 @@ impl App {
             bg_tx,
             bg_rx,
             e2e,
+            // [B]
+            keys: crate::keystore::Store::load(),
+            kst: keystore::KeystoreUi::default(),
+            // [/B]
             repaint,
             settings,
         };
@@ -437,6 +457,9 @@ impl App {
                             hf::on_chunk(self, &j, &text);
                         }
                         // [/A]
+                        // [B]
+                        Some(Job::LfX(j)) => lf::on_chunk(&mut self.lf, j, &text),
+                        // [/B]
                         _ => {}
                     }
                 }
@@ -506,6 +529,9 @@ impl App {
             // [A]
             Job::HfX(j) => hf::on_job(self, j, lines),
             // [/A]
+            // [B]
+            Job::LfX(j) => lf::on_done(self, j, &lines),
+            // [/B]
         }
     }
 
@@ -530,17 +556,22 @@ impl App {
         }
         self.last_scan = Instant::now();
         let ports = if self.settings.backend == Backend::Mock {
-            vec![PortInfo { name: "COM6".into(), kind: crate::device::DeviceKind::Iceman, vid: 0x9AC4, pid: 0x4B8F, serial: Some("ICEMAN".into()), product: None }]
+            vec![PortInfo { name: "COM6".into(), kind: crate::device::DeviceKind::Iceman, vid: 0x9AC4, pid: 0x4B8F, serial: Some("ICEMAN".into()), product: None, by_id: None /* [B] */ }]
         } else {
             crate::device::scan()
         };
+        // [B] Forzado manual del puerto (Ajustes, desactivado por defecto).
+        let ports = crate::device::apply_override(ports, self.settings.port_override_on.then_some(self.settings.port_override.as_str()));
+        // [/B]
         let had = self.port.clone();
         if cfg!(target_os = "linux") && self.settings.backend != Backend::Mock {
             let facts = crate::device::gather_linux_facts(ports.first().map(|p| p.name.as_str()));
             self.device.linux_issues = crate::device::diagnose(&facts);
         }
+        // [B] Sigue al mismo equipo (serie USB) si cambia el número de puerto.
+        self.port = crate::device::pick_port_tracking(&self.ports, &ports, had.as_deref(), self.settings.preferred_port.as_deref());
         self.ports = ports;
-        self.port = crate::device::pick_port(&self.ports, had.as_deref(), self.settings.preferred_port.as_deref());
+        // [/B]
         if self.port != had || (self.session.is_none() && self.session_error.is_none() && (self.port.is_some() || self.settings.backend == Backend::Mock)) {
             self.restart_session();
             if self.port.is_some() && had.is_none() && self.e2e.is_none() {

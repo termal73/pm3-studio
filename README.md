@@ -85,3 +85,22 @@ Cada familia HF tiene su panel con la ficha de la tarjeta decodificada, el mapa 
 - Flipper: se importa/exporta MIFARE Classic (`.nfc`); `.rfid`, `.picopass` y Ultralight/NTAG no se importan todavía.
 - Sin decodificadores de tarjetas de transporte.
 - Python no funciona en el build de Windows de proxmarkbuilds.
+
+<!-- [B] -->
+## LF, Flipper, modo lote, claves y puerto
+
+- **Paneles LF por protocolo** (HID, EM4100, Indala, AWID, FDX-B, ioProx, Paradox, Viking, Keri, Gallagher, NexWatch, PAC, Securakey, Noralsy, Jablotron, Presco, Visa2000, Motorola, Cotag, IDTECK, Nedap, G-Prox II, Destron, Pyramid, TI, Trovan): campos decodificados y números impresos, codificador validado, clonado a T5577/Q5/EM4305 en tres pasos (detectar, escribir, comprobar leyendo), emulación, prueba de lectores con salvaguardas, lote y `.rfid` de Flipper. Cada panel tiene también "Todas las órdenes" del protocolo con su protección.
+- **Chips con memoria**: T5577 completo (estado, bloques con exportar/importar `.bin`/`.json` y restaurar a tarjeta, bloque 0 por campos, contraseña, recuperación, borrado), EM4x05/4x50/4x70, Hitag 2/S/µ (contraseña por defecto 4D494B52), PCF7931. ZX8211 aparece como no disponible en esta build.
+- **Escrituras protegidas**: confirmación para escribir, "He guardado la contraseña/clave" al cambiarlas, escritura de "IRREVERSIBLE" para OTP y bloqueos, y lectura de comprobación al terminar.
+- **Flipper Zero**: importar `.rfid`, `.nfc` y `.picopass` por carpeta, ficheros o arrastrando, con resultado por fichero (importado, parcial o no compatible y por qué) y acciones (escribir, emular, exportar).
+- **Modo lote**: lecturas seguidas a una tabla exportable a CSV.
+- **Claves guardadas** (Ajustes): almacén por familia en `keys/`; la aplicación nunca trae, descarga ni adivina claves.
+- **Simular**: formularios rápidos para EM4100, HID, FDX-B e ISO 14443-A (ATQA/SAK según el firmware).
+- **Puerto**: detección por VID/PID (también bootloader), "Proxmark3 conectada en COM6", selector con nombres legibles solo si hay varias, la elección se recuerda por número de serie, sigue al mismo equipo si cambia el puerto, `/dev/serial/by-id` en Linux y forzado manual en Ajustes (desactivado por defecto).
+
+### Créditos
+
+- Formatos de Flipper Zero según `documentation/file_formats/NfcFileFormats.md` y `LfRfidFileFormat.md` de flipperdevices/flipperzero-firmware (GPL-3.0), commit 430e9978c6e744e58a19f50d28df90b85cf31612.
+- Formato `.picopass` según `picopass_device.c` de bettse/picopass (GPL-3.0), commit 793e4e6d15a4a9675aa683ca638872c4c01ef8a7.
+- Codificación de protocolos LF, formatos Wiegand, T55xx, Hitag y descriptores USB según el cliente y firmware de RfidResearchGroup/proxmark3 (GPL-3.0), commit da509461b734a61994f8e430e3151e9084bf9718.
+<!-- /[B] -->

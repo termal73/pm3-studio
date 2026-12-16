@@ -42,7 +42,9 @@ pub fn title_bar(app: &mut App, ui: &mut egui::Ui) {
             ));
             p.text(Pos2::new(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, "pm3gui", FontId::new(13.5, t.heading_family()), t.text);
             let status = if app.connected() {
-                app.port.clone().unwrap_or_default()
+                // [B]
+                tr!("port-connected", port = app.port.clone().unwrap_or_default())
+                // [/B]
             } else if app.session.is_some() {
                 tr!("status-connecting")
             } else {
@@ -430,6 +432,17 @@ impl E2e {
         steps.push((Section::Firmware, ThemePref::Dark, LangPref::Es, "flash"));
         steps.push((Section::Simulate, ThemePref::Cyber, LangPref::Es, "sim"));
         steps.push((Section::Commands, ThemePref::Dark, LangPref::Es, "palette"));
+        // [B] Paneles LF del paquete B, en los tres temas y en inglés.
+        for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
+            for st in ["lfb-hid-read", "lfb-hid-clone", "lfb-fdxb", "lfb-em-all", "lfb-ctx", "lfb-t55-blocks", "lfb-t55-config", "lfb-hitag", "lfb-zx", "lfb-flipper"] {
+                steps.push((Section::Lf, theme, LangPref::Es, st));
+            }
+            steps.push((Section::Simulate, theme, LangPref::Es, ""));
+        }
+        for st in ["lfb-hid-clone", "lfb-t55-config", "lfb-flipper"] {
+            steps.push((Section::Lf, ThemePref::Dark, LangPref::En, st));
+        }
+        // [/B]
         if let Some(o) = only {
             steps.retain(|s| format!("{:?}", s.0).to_lowercase().contains(&o) || s.3.contains(&o));
         }
@@ -476,6 +489,11 @@ impl E2e {
                 "hf-dump" => app.hf.load_demo(),
                 s if super::hf::e2e_prepare(app, s) => {} // [A]
                 "lf-search" => app.lf.load_demo(),
+                // [B]
+                s if s.starts_with("lfb-") => {
+                    super::lf::e2e_state(app, s);
+                }
+                // [/B]
                 "flash" => super::firmware::demo_wizard(app),
                 "sim" => super::simulate::demo(app),
                 "palette" => {

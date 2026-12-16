@@ -13,6 +13,12 @@ mod hf;
 // [/A]
 mod i18n;
 mod icons;
+// [B]
+mod batch;
+mod flipper;
+mod keystore;
+mod lf;
+// [/B]
 mod library;
 mod linux_setup;
 mod mifare;

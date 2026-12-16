@@ -96,8 +96,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 app.settings.save();
             }
             ui.label(RichText::new(tr!("dry-run-explain")).small().color(t.muted));
+            // [B]
+            super::device::override_settings(app, ui);
+            // [/B]
         });
         ui.add_space(12.0);
+        // [B]
+        super::keystore::show(app, ui);
+        ui.add_space(12.0);
+        // [/B]
         crate::theme::card(ui, &t, |ui| {
             ui.set_width(ui.available_width());
             w::subheading(ui, &t, &tr!("data-folder"));

@@ -1,0 +1,9 @@
+Filetype: Flipper NFC device
+Version: 4
+# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, NTAG/Ultralight, Mifare Classic, Mifare DESFire
+Device type: ISO14443-3A
+# UID is common for all formats
+UID: 34 19 6D 41 14 56 E6
+# ISO14443-3A specific data
+ATQA: 00 44
+SAK: 00
