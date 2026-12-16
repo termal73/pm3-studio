@@ -509,6 +509,20 @@ fn desfire(app: &mut App, ui: &mut egui::Ui) {
         view::run_btn(app, ui, &tr!("hf-des-explore"), "hf mfdes lsapp --no-auth --files", "hf mfdes", "lsapp");
         view::run_btn(app, ui, &tr!("hf-des-detect"), "hf mfdes detect", "hf mfdes", "detect");
         view::spinner_if(app, ui, "hf mfdes");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(info) = app.hf.fam.des.clone()
+                && ui.button(format!("{}  {}", ic::FLOPPY_DISK, tr!("save-as"))).clicked()
+            {
+                let r = d::Report::new(info, app.hf.fam.des_apps.clone());
+                let names = app.hf.fam.aid_names.clone().unwrap_or_default();
+                let filters = [("JSON", "json"), ("TXT", "txt")]; // i18n-ok: formatos
+                view::save_file(app, ui.ctx(), &format!("hf-mfdes-{}.json", hex(&r.info.uid)), &filters, move |ext| Ok(if ext == "txt" { r.to_txt(&names) } else { r.to_json() }.into_bytes()));
+            }
+            if ui.add_enabled(!app.hf.dlg.is_open(), egui::Button::new(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-dump")))).clicked() {
+                app.hf.fam.open_for = "hf mfdes".into();
+                view::open_file(app, ui.ctx(), "fam-open", &["json"]);
+            }
+        });
     });
     ui.label(RichText::new(tr!("hf-des-explore-hint")).small().color(t.muted));
     ui.add_space(6.0);
@@ -820,6 +834,13 @@ pub fn apply_open(app: &mut App, paths: &[std::path::PathBuf]) -> Result<(), Str
     let b = std::fs::read(p).map_err(|e| e.to_string())?;
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
     let text = || String::from_utf8_lossy(&b).to_string();
+    if app.hf.fam.open_for == "hf mfdes" {
+        let r = crate::hf::desfire::Report::from_json(&text())?;
+        app.hf.cards.insert("hf mfdes".into(), r.info.card());
+        app.hf.fam.des = Some(r.info);
+        app.hf.fam.des_apps = r.apps;
+        return Ok(());
+    }
     if app.hf.fam.open_for == "hf felica" {
         let d = if ext == "nfc" { crate::hf::felica::LiteDump::from_flipper(&text())? } else { crate::hf::felica::LiteDump::from_json(&text())? };
         app.hf.mems.insert("hf felica".into(), lite_mem(&d));

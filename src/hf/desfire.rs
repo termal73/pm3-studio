@@ -7,6 +7,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 use super::{Card, Field, Tone, hex_spaced, leading_hex};
 use crate::ansi::strip_level as strip;
 
@@ -75,7 +77,7 @@ pub fn storage(b: u8) -> String {
 }
 
 /// Bloque de versión (7 bytes): vendor, tipo, subtipo, mayor, menor, tamaño, protocolo.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Version {
     pub hw: Vec<u8>,
     pub sw: Vec<u8>,
@@ -95,7 +97,19 @@ impl Version {
 pub fn hidden_on_light(name: &str) -> bool {
     matches!(
         name.strip_prefix("hf mfdes ").unwrap_or(""),
-        "createapp" | "createdelegateapp" | "deleteapp" | "createfile" | "createvaluefile" | "createrecordfile" | "createmacfile" | "createmfcmapping" | "deletefile" | "formatpicc" | "bruteaid" | "brutedamslot" | "getdelegateappinfo"
+        "createapp"
+            | "createdelegateapp"
+            | "deleteapp"
+            | "createfile"
+            | "createvaluefile"
+            | "createrecordfile"
+            | "createmacfile"
+            | "createmfcmapping"
+            | "deletefile"
+            | "formatpicc"
+            | "bruteaid"
+            | "brutedamslot"
+            | "getdelegateappinfo"
     )
 }
 
@@ -119,7 +133,7 @@ pub fn rights_text(v: u16) -> String {
     crate::tr!("hf-des-rights", r = right(r), w = right(w), rw = right(rw), ch = right(ch))
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Info {
     pub uid: Vec<u8>,
     pub batch: Vec<u8>,
@@ -136,6 +150,7 @@ pub struct Info {
     pub free_mem: Option<u32>,
     pub light: Vec<String>,
     /// El cliente indica que es otra familia (Plus / NTAG 424).
+    #[serde(skip)]
     pub redirect: Option<&'static str>,
 }
 
@@ -265,7 +280,7 @@ impl Info {
 // Aplicaciones y ficheros
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct File {
     pub id: u8,
     pub iso: Option<String>,
@@ -276,7 +291,7 @@ pub struct File {
     pub extra: Vec<(String, String)>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct App {
     pub aid: String,
     pub iso: Option<String>,
@@ -371,6 +386,72 @@ pub fn load_aid_names(path: &Path) -> HashMap<String, String> {
 pub fn aid_json_near(client_exe: &Path) -> Option<std::path::PathBuf> {
     let dir = client_exe.parent()?;
     [dir.join("resources").join("aid_desfire.json"), dir.join("..").join("share").join("proxmark3").join("resources").join("aid_desfire.json")].into_iter().find(|p| p.is_file())
+}
+
+// ---------------------------------------------------------------------------
+// Informe estructurado (JSON propio de la app y TXT)
+// ---------------------------------------------------------------------------
+
+/// Tipo del JSON propio: no hay formato Iceman para la estructura de DESFire.
+pub const REPORT_TYPE: &str = "pm3gui desfire v1";
+
+/// Informe de DESFire: ficha + aplicaciones → ficheros. Nunca lleva claves.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    #[serde(rename = "FileType")]
+    pub file_type: String,
+    pub info: Info,
+    pub apps: Vec<App>,
+}
+
+impl Report {
+    pub fn new(info: Info, apps: Vec<App>) -> Report {
+        Report { file_type: REPORT_TYPE.into(), info, apps }
+    }
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default()
+    }
+    pub fn from_json(t: &str) -> Result<Report, String> {
+        let r: Report = serde_json::from_str(t).map_err(|e| e.to_string())?;
+        if r.file_type != REPORT_TYPE {
+            return Err(crate::tr!("hf-json-wrong-type"));
+        }
+        Ok(r)
+    }
+    /// Informe legible; `names` son los nombres de AID del cliente.
+    pub fn to_txt(&self, names: &HashMap<String, String>) -> String {
+        let i = &self.info;
+        let mut out = format!("{}\nUID: {}\n", i.version.product().name(), hex_spaced(&i.uid));
+        if let Some(t) = &i.product_type {
+            out += &format!("{}: {t}\n", crate::tr!("hf-f-product"));
+        }
+        if let Some(m) = i.free_mem {
+            out += &format!("{}: {m} B\n", crate::tr!("hf-f-freemem")); // i18n-ok: unidad
+        }
+        if let Some(ok) = i.signature_ok {
+            out += &format!("{}\n", crate::tr!(if ok { "hf-sig-ok" } else { "hf-sig-bad" }));
+        }
+        for (k, v) in &i.picc_rights {
+            out += &format!("{k}: {v}\n");
+        }
+        for a in &self.apps {
+            out += &format!("\n== {} {}\n", a.aid, names.get(&a.aid).map(String::as_str).unwrap_or(""));
+            for (k, v) in &a.rights {
+                out += &format!("  {k}: {v}\n");
+            }
+            for f in &a.files {
+                out += &format!("  {:02X}  {}  {}", f.id, f.ftype, f.comm);
+                if let Some(v) = f.access {
+                    out += &format!("  {}", rights_text(v));
+                }
+                out += "\n";
+                for (k, v) in &f.extra {
+                    out += &format!("      {k}: {v}\n");
+                }
+            }
+        }
+        out
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -591,6 +672,9 @@ mod tests {
         ));
         assert_eq!(p.version.product(), Product::PlusEv1);
         assert_eq!((p.sl, p.variant()), (Some(3), Some("EV1")));
+        let r = Report::new(parse_info(&lines(INFO_EV2)), Vec::new());
+        assert_eq!(Report::from_json(&r.to_json()).unwrap(), r);
+        assert!(r.to_txt(&HashMap::new()).starts_with("MIFARE DESFire EV2\nUID: 04 2A"));
         let dir = std::env::temp_dir().join("pm3gui-aidtest");
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("aid_desfire.json");

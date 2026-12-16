@@ -633,3 +633,4 @@ hf-des-light-title = DESFire Light: fixed structure
 hf-des-light-body = A single application (DF D2760000850101) with six fixed files. Applications and files can't be created or deleted, so those actions are hidden. AES-only authentication (keys 0 to 4) over the EV2 channel.
 hf-lto-write-warn = A corrupted Cartridge Memory can make the cartridge unreadable in the tape drive. Read and save every block before writing.
 hf-lto-backed = I've made a backup
+hf-kind-dump = HF dump

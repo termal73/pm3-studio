@@ -455,6 +455,50 @@ pub fn subtree(name: &str) -> Option<String> {
     }
 }
 
+/// Biblioteca: reconoce los volcados HF que escribe la app (JSON del
+/// cliente o propio, Flipper `.nfc` que no sea MIFARE Classic, `.picopass`).
+/// Devuelve (tarjeta, UID). MIFARE Classic lo sigue reconociendo `export`.
+pub fn inspect_dump(data: &[u8], name: &str) -> Option<(String, Option<String>)> {
+    let text = std::str::from_utf8(data).ok()?;
+    if name.ends_with(".json") {
+        let v: serde_json::Value = serde_json::from_str(text).ok()?;
+        let ft = v["FileType"].as_str()?;
+        let card = match ft {
+            "mfu" => "NTAG / Ultralight",
+            "iclass" => "iCLASS",
+            "15693 v4" => "ISO 15693",
+            "legic v2" => "LEGIC prime",
+            "14b v2" => "ISO 14443-B (SRIX/ST25TB)",
+            "topaz" => "Topaz",
+            "fudan" => "Fudan",
+            "lto" => "LTO-CM",
+            "felica lite" => "FeliCa Lite",
+            "pm3gui emv summary" | "pm3gui emv full" => "EMV",
+            desfire::REPORT_TYPE => "MIFARE DESFire",
+            _ => return None,
+        };
+        let c = &v["Card"];
+        let uid = match ft {
+            desfire::REPORT_TYPE => v["info"]["uid"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64()).map(|x| format!("{x:02X}")).collect::<String>()),
+            "pm3gui emv summary" | "pm3gui emv full" => None,
+            _ => ["UID", "CSN", "IDm"].iter().find_map(|k| c[*k].as_str()).map(str::to_string),
+        };
+        return Some((card.to_string(), uid.filter(|u| !u.is_empty())));
+    }
+    let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).map(|x| x.trim().to_string());
+    if name.ends_with(".picopass") {
+        return Some(("iCLASS (Flipper)".into(), None)); // i18n-ok: producto
+    }
+    if name.ends_with(".nfc") && text.starts_with("Filetype: Flipper NFC device") {
+        let dev = get("Device type:")?;
+        if dev == "Mifare Classic" {
+            return None;
+        }
+        return Some((format!("{dev} (Flipper)"), get("UID:").map(|u| u.replace(' ', "")))); // i18n-ok: producto
+    }
+    None
+}
+
 /// Familia a la que saltar tras `hf search`, según lo que haya visto el cliente.
 pub fn route_search(s: &crate::parse::hf::HfSearch, lines: &[String]) -> Option<&'static str> {
     let all = lines.join("\n").to_lowercase();
@@ -511,6 +555,15 @@ mod tests {
 
     /// Cada subárbol `hf *` (y `emv`, `nfc`, `smart`) del catálogo tiene entrada
     /// en el marco, y cada familia con `info`/`reader` tiene un panel.
+    #[test]
+    fn library_inspect() {
+        let j = super::iso14b::SrDump { chip: None, blocks: vec![vec![1, 2, 3, 4]; 16], system: vec![0; 4] }.to_json();
+        assert_eq!(inspect_dump(j.as_bytes(), "x.json").map(|x| x.0), Some("ISO 14443-B (SRIX/ST25TB)".to_string()));
+        assert_eq!(inspect_dump(b"Filetype: Flipper NFC device\nDevice type: Mifare Classic\n", "a.nfc"), None);
+        assert_eq!(inspect_dump(b"Filetype: Flipper NFC device\nDevice type: FeliCa\nUID: 01 02\n", "a.nfc"), Some(("FeliCa (Flipper)".into(), Some("0102".into()))));
+        assert_eq!(inspect_dump(br#"{"FileType":"mfc v2"}"#, "m.json"), None);
+    }
+
     #[test]
     fn every_hf_subtree_has_a_family() {
         let cat = Catalog::bundled();

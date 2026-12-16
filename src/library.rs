@@ -9,6 +9,8 @@ pub enum Kind {
     MifareClassic,
     T55xx,
     Keys,
+    // [A]
+    HfDump,
     Other,
 }
 
@@ -18,6 +20,7 @@ impl Kind {
             Kind::MifareClassic => "kind-mfc",
             Kind::T55xx => "kind-t55",
             Kind::Keys => "kind-keys",
+            Kind::HfDump => "hf-kind-dump", // [A]
             Kind::Other => "kind-other",
         }
     }
@@ -56,6 +59,10 @@ pub fn inspect(path: &Path) -> Option<Entry> {
     let mk = |kind, uid: Option<String>, card: String| Entry { path: path.to_path_buf(), kind, uid, card, created, label: String::new(), notes: String::new() };
     if name.starts_with("lf-t55xx") || name.contains("t55") {
         return Some(mk(Kind::T55xx, None, "T55xx".into()));
+    }
+    // [A]
+    if let Some((card, uid)) = crate::hf::inspect_dump(&data, &name) {
+        return Some(mk(Kind::HfDump, uid, card));
     }
     match crate::export::import_bytes(&data, &name) {
         Ok(crate::export::Imported::Mfc(d, _)) => Some(mk(Kind::MifareClassic, Some(d.uid()), format!("MIFARE Classic {}", d.size.label()))),
