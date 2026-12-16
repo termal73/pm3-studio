@@ -1,7 +1,7 @@
 //! Explorador de órdenes y scripts del cliente, y paleta Ctrl+K.
 
 use super::widgets as w;
-use super::{App, Job, Section};
+use super::{App, Job, Section, ToastKind}; // [C] ToastKind
 use crate::commands::{self, Catalog, Command, FormState};
 use crate::icons as ic;
 use crate::tr;
@@ -261,6 +261,18 @@ fn command_panel(app: &mut App, ui: &mut egui::Ui, cmd: &Command) {
         ui.label(RichText::new(n).small().color(t.muted));
     }
     ui.add_space(10.0);
+    // [C] Precarga desde la última tarjeta leída (CardContext).
+    if !app.card.is_empty() {
+        let r = ui.button(format!("{}  {}", ic::IDENTIFICATION_CARD, tr!("ovr-prefill"))).on_hover_text(app.card.summary());
+        if r.clicked() {
+            let st = app.cmds.form.get_or_insert_with(|| FormState::for_command(cmd));
+            let n = app.card.prefill(cmd, st);
+            let (msg, kind) = if n == 0 { (tr!("ovr-prefill-none"), ToastKind::Info) } else { (tr!("ovr-prefill-n", n = n), ToastKind::Ok) };
+            app.toast(msg, kind);
+        }
+        ui.add_space(6.0);
+    }
+    // [/C]
     let st = app.cmds.form.get_or_insert_with(|| FormState::for_command(cmd));
     let line = w::command_form(ui, &t, cmd, st, "explorer");
     ui.add_space(8.0);

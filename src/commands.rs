@@ -715,6 +715,15 @@ pub fn raw_line_is_destructive(line: &str) -> bool {
     is_destructive_name(&words.join(" ")) || line.split_whitespace().any(|w| w == "--force")
 }
 
+/// ¿La línea usa una orden del catálogo y solo modificadores que esa orden
+/// declara? Sirve para comprobar en pruebas las órdenes que construye la app.
+pub fn line_is_valid(cat: &Catalog, line: &str) -> bool {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let n = words.iter().take_while(|w| !w.starts_with('-')).count();
+    let Some(c) = (1..=n).rev().find_map(|k| cat.get(&words[..k].join(" "))) else { return false };
+    words.iter().filter(|w| w.starts_with('-') && w.len() > 1).all(|w| c.options.iter().any(|o| o.short.as_deref() == Some(w) || o.long.as_deref() == Some(w)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
