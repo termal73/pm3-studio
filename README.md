@@ -33,7 +33,7 @@ Temas: Claro, Oscuro, Cyberpunk (esquinas cortadas, resplandor opcional, líneas
 
 Windows: `dist\pm3gui.exe`. No necesita instalación. Por defecto usa el cliente de `C:\Users\<usuario>\Tools\proxmark3\rrg_other\client\proxmark3.exe` si existe, el último build descargado, o el que elijas en Ajustes. La aplicación prepara el entorno que el cliente necesita (`HOME`, `QT_PLUGIN_PATH`, `PATH` con `libs`, `MSYSTEM=MINGW64`) para que no salga el error de Qt.
 
-Linux (x86_64, glibc ≥ 2.35, por ejemplo Ubuntu 22.04): `dist/pm3gui-linux-x86_64`. Si no hay cliente instalado, abre el asistente de instalación.
+Linux (x86_64, glibc ≥ 2.35, por ejemplo Ubuntu 22.04): `dist/pm3gui-linux-x86_64` (X11 o Wayland; los diálogos de fichero usan GTK 3). Si no hay cliente instalado, abre el asistente de instalación. `--mock` simula solo los pasos con privilegios (dependencias, permisos, dispositivo); código y compilación son reales salvo con `--sha mock…`. Compilar en Linux necesita `build-essential pkg-config libgtk-3-dev libxkbcommon-dev`.
 
 Compilar: `cargo build --release` (Rust 1.88 o posterior, edición 2024).
 

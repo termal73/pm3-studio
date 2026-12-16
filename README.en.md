@@ -33,7 +33,7 @@ Themes: Light, Dark, Cyberpunk (cut corners, optional glow, optional scanlines) 
 
 Windows: `dist\pm3gui.exe`, no installation. It uses `C:\Users\<user>\Tools\proxmark3\rrg_other\client\proxmark3.exe` when present, the latest downloaded build, or the one chosen in Settings. The app sets the environment the client needs (`HOME`, `QT_PLUGIN_PATH`, `PATH` with `libs`, `MSYSTEM=MINGW64`) so the Qt plugin error never appears.
 
-Linux (x86_64, glibc ≥ 2.35, e.g. Ubuntu 22.04): `dist/pm3gui-linux-x86_64`. Without an installed client it opens the setup wizard.
+Linux (x86_64, glibc ≥ 2.35, e.g. Ubuntu 22.04): `dist/pm3gui-linux-x86_64` (X11 or Wayland; file dialogs use GTK 3). Without an installed client it opens the setup wizard. `--mock` only simulates the privileged steps (dependencies, permissions, device); source and build are real unless `--sha mock…`. Building on Linux needs `build-essential pkg-config libgtk-3-dev libxkbcommon-dev`.
 
 Build: `cargo build --release` (Rust 1.88 or later, edition 2024).
 
