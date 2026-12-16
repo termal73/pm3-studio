@@ -152,6 +152,11 @@ impl Tokens {
         }
     }
 
+    /// Fondo de elementos seleccionados (pestañas, listas, texto).
+    pub fn selection_fill(&self) -> Color32 {
+        blend(self.raised, self.accent, if self.kind == ThemeKind::Light { 0.16 } else { 0.20 })
+    }
+
     pub fn is_cyber(&self) -> bool {
         self.kind == ThemeKind::Cyber
     }
@@ -195,8 +200,9 @@ impl Tokens {
             v.window_corner_radius = t.radius();
             v.menu_corner_radius = t.radius();
             v.hyperlink_color = t.secondary;
-            v.selection.bg_fill = t.accent_soft.gamma_multiply(2.5);
-            v.selection.stroke = Stroke::new(1.0, t.accent);
+            // Selección: tinte discreto y texto legible; el acento puro queda para la acción principal.
+            v.selection.bg_fill = t.selection_fill();
+            v.selection.stroke = Stroke::new(1.0, t.text);
             v.override_text_color = Some(t.text);
             v.warn_fg_color = t.warning;
             v.error_fg_color = t.danger;
@@ -225,17 +231,17 @@ impl Tokens {
             w.active.corner_radius = r;
             w.open = w.active;
             style.visuals = v;
-            style.spacing.item_spacing = Vec2::new(8.0, 8.0);
+            style.spacing.item_spacing = Vec2::new(8.0, 6.0);
             style.spacing.button_padding = Vec2::new(12.0, 6.0);
             style.spacing.interact_size.y = 30.0;
             style.spacing.window_margin = Margin::same(16);
             style.spacing.menu_margin = Margin::same(8);
             style.spacing.scroll.bar_width = 8.0;
             style.text_styles = [
-                (TextStyle::Heading, FontId::new(22.0, t.heading_family())),
+                (TextStyle::Heading, FontId::new(24.0, t.heading_family())),
                 (TextStyle::Body, FontId::new(14.0, FontFamily::Proportional)),
                 (TextStyle::Button, FontId::new(14.0, FontFamily::Proportional)),
-                (TextStyle::Small, FontId::new(12.0, FontFamily::Proportional)),
+                (TextStyle::Small, FontId::new(12.5, FontFamily::Proportional)),
                 (TextStyle::Monospace, FontId::new(13.5, FontFamily::Monospace)),
             ]
             .into();
@@ -392,6 +398,9 @@ pub fn panel_shape(t: &Tokens, r: Rect, fill: Color32, stroke: Color32, glow: bo
         closed.push(pts[0]);
         shapes.push(Shape::line(closed, Stroke::new(1.0, stroke)));
         Shape::Vec(shapes)
+    } else if stroke == fill || stroke == t.border {
+        // Claro y Oscuro: la superficie basta para separar; sin marco.
+        Shape::rect_filled(r, t.radius(), fill)
     } else {
         Shape::rect_filled(r, t.radius(), fill).into_with_stroke(t, stroke)
     }
@@ -433,15 +442,6 @@ pub fn paint_scanlines(ctx: &egui::Context) {
     }
 }
 
-/// Halo alrededor de un punto (estado de conexión).
-pub fn glow_dot(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32, strength: f32) {
-    for i in (1..=3).rev() {
-        let a = (strength * 40.0 / i as f32) as u8;
-        painter.circle_filled(center, radius + i as f32 * 2.5, Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), a));
-    }
-    painter.circle_filled(center, radius, color);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,6 +459,9 @@ mod tests {
                 assert!(contrast(fg, t.surface) >= 4.5, "{k:?} {fg:?} {:.2}", contrast(fg, t.surface));
             }
             assert!(contrast(t.accent, t.surface) >= 3.0, "{k:?} accent");
+            let sel = t.selection_fill();
+            assert!(contrast(t.text, sel) >= 4.5, "{k:?} text on selection {:.2}", contrast(t.text, sel));
+            assert!(contrast(t.accent, sel) >= 3.0, "{k:?} accent on selection {:.2}", contrast(t.accent, sel));
         }
     }
 

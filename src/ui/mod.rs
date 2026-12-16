@@ -638,6 +638,10 @@ impl App {
     pub fn apply_theme(&mut self, ctx: &egui::Context) {
         self.t = Tokens::for_kind(self.settings.theme.resolve(self.os_dark));
         self.t.apply(ctx);
+        if self.reduced_motion {
+            // Movimiento reducido del sistema: sin animaciones de egui.
+            ctx.all_styles_mut(|s| s.animation_time = 0.0);
+        }
     }
 
     pub fn set_section(&mut self, s: Section) {

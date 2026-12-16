@@ -7,30 +7,37 @@ use crate::theme::{Tokens, blend};
 use crate::tr;
 use eframe::egui::{self, Color32, RichText, Vec2};
 
-pub fn header(ui: &mut egui::Ui, t: &Tokens, title: &str, subtitle: &str) {
-    ui.label(RichText::new(title).heading().color(t.text));
-    if !subtitle.is_empty() {
-        ui.add_space(2.0);
-        ui.label(RichText::new(subtitle).color(t.muted));
-    }
-    ui.add_space(16.0);
+/// Título de pantalla. Uno por sección; las subsecciones usan `subheading`.
+pub fn header(ui: &mut egui::Ui, t: &Tokens, title: &str) {
+    header_with(ui, t, title, |_| {});
+}
+
+/// Título con contenido alineado a la derecha (estado, acciones de la pantalla).
+pub fn header_with(ui: &mut egui::Ui, t: &Tokens, title: &str, right: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(title).heading().color(t.text));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), right);
+    });
+    ui.add_space(18.0);
 }
 
 pub fn subheading(ui: &mut egui::Ui, t: &Tokens, s: &str) {
-    ui.label(RichText::new(s).size(15.5).strong().color(t.text));
-    ui.add_space(4.0);
+    ui.label(RichText::new(s).family(t.heading_family()).size(17.0).color(t.text));
+    ui.add_space(2.0);
 }
 
 pub fn banner(ui: &mut egui::Ui, t: &Tokens, color: Color32, icon: &str, title: &str, body: &str, actions: impl FnOnce(&mut egui::Ui)) {
-    let fill = blend(t.surface, color, 0.10);
-    crate::theme::card_colored(ui, t, fill, blend(t.border, color, 0.55), false, |ui| {
+    let fill = blend(t.surface, color, 0.09);
+    crate::theme::card_colored(ui, t, fill, fill, false, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            ui.label(RichText::new(icon).size(20.0).color(color));
+            ui.label(RichText::new(icon).size(18.0).color(color));
             ui.vertical(|ui| {
                 ui.label(RichText::new(title).strong().color(t.text));
-                ui.label(RichText::new(body).color(blend(t.muted, t.text, 0.3)));
-                ui.add_space(4.0);
+                if !body.is_empty() {
+                    ui.label(RichText::new(body).color(blend(t.muted, t.text, 0.3)));
+                }
+                ui.add_space(2.0);
                 ui.horizontal(actions);
             });
         });
@@ -39,12 +46,15 @@ pub fn banner(ui: &mut egui::Ui, t: &Tokens, color: Color32, icon: &str, title: 
 
 /// Estado vacío: icono grande, frase y una acción.
 pub fn empty(ui: &mut egui::Ui, t: &Tokens, icon: &str, title: &str, hint: &str) {
-    ui.add_space(24.0);
+    ui.add_space(40.0);
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(icon).size(40.0).color(blend(t.muted, t.bg, 0.35)));
-        ui.add_space(6.0);
-        ui.label(RichText::new(title).size(15.0).color(t.text));
-        ui.label(RichText::new(hint).color(t.muted));
+        ui.label(RichText::new(icon).size(28.0).color(blend(t.muted, t.bg, 0.3)));
+        ui.add_space(8.0);
+        ui.label(RichText::new(title).family(t.heading_family()).size(16.0).color(t.text));
+        if !hint.is_empty() {
+            ui.add_space(2.0);
+            ui.label(RichText::new(hint).color(t.muted));
+        }
     });
     ui.add_space(24.0);
 }
@@ -74,19 +84,19 @@ pub fn primary(ui: &mut egui::Ui, t: &Tokens, text: &str, enabled: bool) -> egui
     ui.add_enabled(enabled, b)
 }
 
+/// Botón que solo lleva el acento cuando es la acción principal de la pantalla.
+pub fn action(ui: &mut egui::Ui, t: &Tokens, text: &str, enabled: bool, main: bool) -> egui::Response {
+    if main { primary(ui, t, text, enabled) } else { ui.add_enabled(enabled, egui::Button::new(text).min_size(Vec2::new(0.0, 32.0))) }
+}
+
 pub fn danger(ui: &mut egui::Ui, t: &Tokens, text: &str, enabled: bool) -> egui::Response {
     let b = egui::Button::new(RichText::new(format!("{}  {text}", ic::WARNING)).color(t.danger)).stroke(egui::Stroke::new(1.0, t.danger)).min_size(Vec2::new(0.0, 32.0));
     ui.add_enabled(enabled, b)
 }
 
-pub fn badge(ui: &mut egui::Ui, t: &Tokens, text: &str, color: Color32) {
-    egui::Frame::new()
-        .fill(blend(t.surface, color, 0.16))
-        .corner_radius(if t.is_cyber() { egui::CornerRadius::ZERO } else { egui::CornerRadius::same(10) })
-        .inner_margin(egui::Margin::symmetric(8, 2))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).small().color(color));
-        });
+/// Etiqueta de estado: texto pequeño en el color del estado, sin píldora.
+pub fn badge(ui: &mut egui::Ui, _t: &Tokens, text: &str, color: Color32) {
+    ui.label(RichText::new(text).small().color(color));
 }
 
 pub fn spinner_label(ui: &mut egui::Ui, t: &Tokens, text: &str) {

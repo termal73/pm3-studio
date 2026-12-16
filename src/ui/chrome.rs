@@ -52,12 +52,7 @@ pub fn title_bar(app: &mut App, ui: &mut egui::Ui) {
             };
             let x0 = rect.left() + 104.0;
             let dot = Pos2::new(x0, rect.center().y);
-            let glow = if app.connected() && !app.reduced_motion {
-                0.6 + 0.4 * ((ctx.input(|i| i.time) * 1.6).sin() as f32 * 0.5 + 0.5)
-            } else {
-                0.0
-            };
-            crate::theme::glow_dot(p, dot, 3.5, app.status_color(), glow);
+            p.circle_filled(dot, 3.5, app.status_color());
             p.text(Pos2::new(x0 + 10.0, rect.center().y), Align2::LEFT_CENTER, status, FontId::new(12.5, egui::FontFamily::Proportional), t.muted);
             if t.is_cyber() {
                 p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, t.accent));
@@ -256,11 +251,6 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                 };
                 if let Some(m) = mode {
                     ui.label(RichText::new(m).small().color(t.warning));
-                }
-                if let Some(v) = &app.device.version
-                    && let Some(chip) = &v.chip
-                {
-                    ui.label(RichText::new(chip).small().color(t.muted));
                 }
             });
         });
@@ -502,6 +492,8 @@ impl E2e {
             app.settings.lang = lang;
             crate::i18n::set_lang(if lang == LangPref::En { Lang::En } else { Lang::Es });
             app.apply_theme(ctx);
+            // Capturas sin fundidos a medias (diálogos y paneles a opacidad final).
+            ctx.all_styles_mut(|s| s.animation_time = 0.0);
             app.set_section(section);
             app.palette.open = false;
             app.confirm = None;
