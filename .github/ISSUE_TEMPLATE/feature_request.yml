@@ -1,0 +1,43 @@
+name: Feature request / Propuesta
+description: Suggest an improvement or a new feature. / Propón una mejora o una función nueva.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        PM3 Studio is a GUI on top of the RRG/Iceman client, not a replacement for it. Features that need the client or firmware to change belong upstream.
+        To ask for support of a specific card or protocol, use the "New card or protocol" template instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what makes it hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should it work in the app? Mention the section (Device, LF, HF, Dumps, Firmware...).
+    validations:
+      required: true
+  - type: textarea
+    id: commands
+    attributes:
+      label: Client commands involved
+      description: Which `proxmark3` commands would this use, if any?
+      render: text
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: This is for cards and systems I own or am authorised to test.
+          required: true

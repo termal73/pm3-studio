@@ -1,147 +1,259 @@
-# PM3 Studio
+<p align="center">
+  <img src="docs/logo.svg" width="120" height="120" alt="Logo de PM3 Studio">
+</p>
 
-Interfaz gráfica nativa (Rust + egui) para **Proxmark3 Easy** con firmware Iceman/RRG (`PM3GENERIC`). Funciona en Windows y Linux con el mismo código. Interfaz en español e inglés.
+<h1 align="center">PM3 Studio</h1>
 
-English version: [README.en.md](README.en.md).
+<p align="center">Interfaz gráfica nativa para la <b>Proxmark3 Easy</b> con el cliente Iceman/RRG, en Windows y Linux.</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/OWNER/pm3-studio" alt="Licencia"></a>
+  <a href="https://github.com/OWNER/pm3-studio/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OWNER/pm3-studio/ci.yml?branch=main&label=CI" alt="CI"></a>
+  <a href="https://github.com/OWNER/pm3-studio/releases"><img src="https://img.shields.io/github/v/release/OWNER/pm3-studio?include_prereleases" alt="Versión"></a>
+  <a href="#instalación"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue" alt="Plataformas: Windows y Linux"></a>
+  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/rust-stable-orange?logo=rust" alt="Rust estable"></a>
+</p>
+
+<p align="center"><b>Español</b> · <a href="README.en.md">English</a></p>
+
+<p align="center">
+  <img src="docs/screenshots/dispositivo-oscuro.png" alt="PM3 Studio, sección Dispositivo con el tema oscuro" width="900">
+</p>
+
+<p align="center">
+  <a href="#funciones">Funciones</a> ·
+  <a href="#tarjetas-y-protocolos">Tarjetas</a> ·
+  <a href="#instalación">Instalación</a> ·
+  <a href="#primeros-pasos">Primeros pasos</a> ·
+  <a href="#capturas">Capturas</a> ·
+  <a href="#solución-de-problemas">Problemas</a> ·
+  <a href="#preguntas-frecuentes">FAQ</a>
+</p>
+
+## Funciones
+
+- **Dispositivo**: detección del puerto por VID/PID USB y reconexión al enchufar, desenchufar o cambiar de puerto (COM5 → COM6 tras flashear). Tarjeta de versiones (`hw version`) y de antena (`hw tune`) con veredicto. En Linux, panel "Solucionar" con la orden exacta (grupo, regla udev, ModemManager, puerto ocupado).
+- **LF 125/134 kHz**: `lf search` interpretado y un panel por protocolo con campos decodificados, codificador validado, clonado en tres pasos (detectar, escribir, comprobar leyendo) a T5577/Q5/EM4305, emulación y lote. T5577, EM4x05/4x50/4x70, Hitag y PCF7931 con paneles propios (lecturas, contraseñas, escrituras protegidas).
+- **HF 13,56 MHz**: `hf search` y un panel por familia con ficha decodificada, mapa de memoria con roles y acciones agrupadas por intención. MIFARE Classic con `autopwn` en vivo y editor de sectores en hex; NTAG 424 DNA con verificación SUN local; explorador DESFire; tarjetas mágicas; consola APDU; NDEF (leer, componer, escribir).
+- **Transporte**: lectura de Calypso/Intercode, Clipper, ORCA, Opal, myki, HSL/Waltti y la familia Suica, con lo cifrado marcado y el titular enmascarado.
+- **Volcados**: biblioteca con búsqueda y etiquetas, emulación (`eload` + `sim`), exportación a binario, EML, JSON Iceman, Flipper `.nfc`, MCT, diccionario de claves e informes TXT/HTML; importación arrastrando ficheros.
+- **Flipper Zero**: importación de `.rfid`, `.nfc` y `.picopass` con resultado por fichero.
+- **Órdenes y consola**: explorador de las órdenes de `commands.json` con formularios tipados, paleta **Ctrl K**, scripts Lua, consola con colores ANSI, historial y autocompletado. Visor de traza con filtros.
+- **Firmware**: compara el build instalado con el último de proxmarkbuilds.org, lo descarga y extrae (`.7z` en Rust puro) y guía el flasheo en dos pasos (bootrom → fullimage) con verificación final.
+- **Seguridad de uso**: toda escritura muestra la orden exacta y pide confirmación; las irreversibles piden escribir una palabra. Modo simulación que nunca escribe. EMV enmascarado. La aplicación no trae ni adivina claves.
+- **Interfaz**: español e inglés, temas Claro, Oscuro, Cyberpunk y Sistema, contraste WCAG AA comprobado en pruebas, barra de título propia.
+
+## Tarjetas y protocolos
+
+Leyenda: ✓ soportado · ~ parcial o experimental · — no.
+"Clonar" en LF es escribir el identificador en una T5577, Q5 o EM4305. Lo que la build del cliente no tenga se oculta o se marca como no disponible.
+
+### LF (125/134 kHz)
+
+| Tarjeta / protocolo | Leer | Escribir | Clonar | Simular |
+|---|:-:|:-:|:-:|:-:|
+| HID Prox (formatos Wiegand), AWID, ioProx, Indala, EM410x, FDX-B, Paradox, Viking, Pyramid, Keri, Gallagher, NexWatch, PAC/Stanley, Securakey, Noralsy, Jablotron, Presco, G-Prox II, Visa2000, Motorola, Destron (FDX-A), IDTECK, Nedap | ✓ | — | ✓ | ✓ |
+| Trovan | ✓ | — | ✓ | — |
+| Cotag | ✓ | — | — | — |
+| TI / TIRIS (134 kHz) | ✓ | ~ | — | — |
+| T5577 / Q5 | ✓ | ✓ | — | — |
+| EM4x05 / EM4x69 | ✓ | ✓ | — | — |
+| EM4x50 | ✓ | ✓ | — | ✓ |
+| EM4x70 | ~ | ~ | — | — |
+| Hitag 2 / Hitag S / Hitag µ | ✓ | ✓ | — | ✓ |
+| PCF7931 | — | ✓ | — | — |
+
+### HF (13,56 MHz)
+
+| Tarjeta / familia | Leer | Escribir | Clonar | Simular |
+|---|:-:|:-:|:-:|:-:|
+| MIFARE Classic Mini/1K/2K/4K | ✓ | ✓ | ✓ | ✓ |
+| Tarjetas mágicas (gen1a, gen2/CUID, gen3, gen4 GTU, GDM) | ✓ | ✓ | ✓ | — |
+| NTAG / Ultralight | ✓ | ✓ | ~ | ✓ |
+| NTAG 424 DNA | ~ | ~ | — | — |
+| MIFARE DESFire EV1/EV2/EV3/Light | ~ | ~ | — | — |
+| MIFARE Plus | ~ | ~ | — | — |
+| iCLASS / Picopass (Legacy, SE, SR) | ~ | ~ | ~ | ✓ |
+| ISO 15693 / ICODE (SLIX, SLIX2) | ✓ | ✓ | ~ | ✓ |
+| ISO 14443-A (genérico, APDU) | ✓ | — | — | ✓ |
+| ISO 14443-B, SRIX / ST25TB | ✓ | ✓ | ~ | ~ |
+| FeliCa / FeliCa Lite-S | ~ | ~ | — | ~ |
+| LEGIC prime | ✓ | ✓ | ~ | ✓ |
+| Topaz / Jewel | ✓ | ✓ | — | ✓ |
+| ST25TA | ~ | ~ | — | ✓ |
+| Fudan | ✓ | ✓ | — | — |
+| LTO-CM | ✓ | ✓ | ~ | — |
+| Thinfilm / NFC Barcode | ✓ | — | — | ✓ |
+| CIPURSE | ~ | ~ | — | — |
+| HID SEOS | ~ | — | — | — |
+| Gallagher (HF) | ~ | — | — | — |
+| EMV | ~ | — | — | — |
+| eMRTD (pasaportes) | ~ | — | — | — |
+
+Notas: DESFire, MIFARE Plus SL3, NTAG 424, CIPURSE, iCLASS SE/SR y SEOS necesitan las claves, que pones tú; sin ellas solo se lee la información pública. FeliCa: solo servicios sin cifrar. EMV: lectura informativa enmascarada; sin clonado, pagos, relay ni CVV/PIN. eMRTD necesita los datos BAC del documento. LEGIC advant no lo soporta el cliente.
+
+### Transporte (solo lectura)
+
+| Tarjeta | Leer | Escribir | Clonar | Simular |
+|---|:-:|:-:|:-:|:-:|
+| Clipper, ORCA, Opal, myki, HSL/Waltti (DESFire) | ✓ | — | — | — |
+| Calypso/Intercode (Navigo y otras redes francesas, MOBIB, Lisboa Viva) | ✓ | — | — | — |
+| Familia Suica (Suica, PASMO, ICOCA y resto de IC de Japón, FeliCa) | ✓ | — | — | — |
+| Oyster | ~ | — | — | — |
+
+Lo cifrado se marca como no legible sin las claves del operador. Oyster: solo reconocimiento. Suica muestra los códigos de línea y estación en bruto (la base de estaciones no se incluye por licencia).
+
+## Instalación
+
+### Descargas
+
+| Sistema | Fichero | Requisitos |
+|---|---|---|
+| Windows 10/11 x64 | [`pm3-studio.exe`](https://github.com/OWNER/pm3-studio/releases/latest/download/pm3-studio.exe) | Ninguno; no necesita instalación |
+| Linux x86_64 | [`pm3-studio-linux-x86_64`](https://github.com/OWNER/pm3-studio/releases/latest/download/pm3-studio-linux-x86_64) | glibc ≥ 2.35 (Ubuntu 22.04 o posterior), X11 o Wayland |
+
+Cada versión publica `SHA256SUMS`. Compruébalo con `sha256sum -c SHA256SUMS` (Linux) o `Get-FileHash pm3-studio.exe` (PowerShell).
+
+### Linux: asistente de instalación
+
+```sh
+chmod +x pm3-studio-linux-x86_64
+./pm3-studio-linux-x86_64
+```
+
+Si no encuentra el cliente `proxmark3`, abre un asistente de seis pasos: sistema, dependencias, código RRG del commit del build, compilación, permisos USB y prueba del dispositivo. Lo que necesita privilegios (paquetes con apt, dnf o pacman, regla udev, grupo `dialout` o `uucp`, desactivar ModemManager) se agrupa en una sola llamada a `pkexec`, y antes se muestra la orden. También funciona por línea de órdenes:
+
+```sh
+./pm3-studio-linux-x86_64 --linux-setup [--mock] [--steps source,build] [--sha <commit>] [--firmware]
+```
+
+Tras añadirte al grupo, cierra la sesión y vuelve a entrar.
+
+### Compilar desde el código
+
+Necesitas Rust estable (1.88 o posterior, edición 2024).
+
+```sh
+git clone https://github.com/OWNER/pm3-studio.git
+cd pm3-studio
+cargo build --release
+```
+
+En Debian/Ubuntu instala antes las dependencias que usa la CI:
+
+```sh
+sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libwayland-dev
+```
+
+El binario queda en `target/release/pm3-studio` (`pm3-studio.exe` en Windows).
+
+## Primeros pasos
+
+1. Conecta la Proxmark3 Easy por USB y abre PM3 Studio. La sección **Dispositivo** detecta el puerto sola.
+2. **Cliente**: en Windows, ve a **Firmware** y descarga el último build de proxmarkbuilds.org (o elige un cliente existente en **Ajustes**). En Linux, sigue el asistente de instalación.
+3. Si la tarjeta de versiones dice que cliente y firmware no coinciden, abre **Firmware** y sigue el asistente de flasheo (bootrom y luego fullimage). Te dirá cuándo desconectar, mantener el botón y volver a conectar.
+4. Comprueba la antena con `hw tune` en **Dispositivo** (≥30 V buena, 20–30 V aceptable, <20 V floja).
+5. Pon una tarjeta y pulsa buscar en **LF** o **HF**. Se abre el panel de su familia con lo que se puede hacer con ella.
+6. ¿Quieres probar sin hardware? Arranca con `PM3STUDIO_MOCK=1` o activa el modo simulación en **Ajustes**.
 
 ## Capturas
 
-![Dispositivo, tema oscuro](docs/screenshots/dispositivo-oscuro.png)
-![Dispositivo, tema claro](docs/screenshots/dispositivo-claro.png)
-![Dispositivo, tema Cyberpunk](docs/screenshots/dispositivo-cyberpunk.png)
-![LF 125 kHz](docs/screenshots/lf.png)
-![Panel LF de HID Prox](docs/screenshots/lf-hid.png)
-![HF 13,56 MHz](docs/screenshots/hf.png)
-![Editor de MIFARE Classic, tema Cyberpunk](docs/screenshots/editor-mifare.png)
-![Tarjeta de transporte (Calypso)](docs/screenshots/transporte.png)
-![Volcados](docs/screenshots/volcados.png)
-![Traza](docs/screenshots/traza.png)
-![Consola](docs/screenshots/consola.png)
-![Firmware, tema claro](docs/screenshots/firmware.png)
-![Ajustes](docs/screenshots/ajustes.png)
-![Paleta Ctrl+K](docs/screenshots/paleta.png)
-![MIFARE Classic editor (English)](docs/screenshots/mifare-editor-en.png)
+<table>
+  <tr>
+    <td><img src="docs/screenshots/dispositivo-claro.png" alt="Tema claro"></td>
+    <td><img src="docs/screenshots/dispositivo-oscuro.png" alt="Tema oscuro"></td>
+    <td><img src="docs/screenshots/dispositivo-cyberpunk.png" alt="Tema Cyberpunk"></td>
+  </tr>
+  <tr>
+    <td align="center">Claro</td>
+    <td align="center">Oscuro</td>
+    <td align="center">Cyberpunk</td>
+  </tr>
+</table>
 
-## Qué hace
-
-| Sección | Contenido |
+| LF 125 kHz | Panel LF de HID Prox |
 |---|---|
-| Dispositivo | Detección automática del puerto por VID/PID USB (`9AC4:4B8F` Iceman, `2D2D:504D` firmware antiguo, `502D:502D`), reconexión al enchufar/desenchufar o si cambia el puerto (COM5 → COM6 tras flashear). Tarjeta de versiones (`hw version`: cliente, bootrom, OS, chip, uso de flash) y de antena (`hw tune`: voltios LF 125/134 kHz y HF, frecuencia óptima y veredicto: ≥30 V buena, 20–30 V aceptable, <20 V floja; óptima lejos de 125 kHz = desintonizada). El aviso "PM3GENERIC firmware on a RDV4" se muestra como nota informativa. En Linux, panel "Solucionar" (grupo dialout/uucp, regla udev, ModemManager, puerto ocupado) con la orden exacta. |
-| LF 125 kHz | `lf search` con resultado interpretado. Un panel por cada protocolo LF del cliente (generado desde `commands.json`): leer, clonar, simular y fuerza bruta cuando la orden existe, con formularios tipados. Paneles fijados: HID, EM410x, Indala, AWID, FDX-B y T55xx (detect, dump con roles de bloque, wipe). Toda escritura pide confirmación. |
-| HF 13,56 MHz | `hf search` (UID, ATQA, SAK, PRNG, tarjeta mágica). Un panel por familia HF del cliente con lecturas, simulación y avisos de límites honestos (DESFire, MIFARE Plus, iClass/SEOS, EMV, FeliCa, LEGIC). **MIFARE Classic** completo: `hf mf autopwn` con progreso en vivo por clave y cancelación, editor de sectores/bloques en hex con colores (UID, claves A/B, bits de acceso, bloques modificados o desconocidos), condiciones de acceso decodificadas, bloques de valor, abrir/guardar `.bin/.eml/.json/.nfc/.mct`, escritura a tarjeta normal (`hf mf restore`), mágica gen1a (`hf mf cload`, detectada con `hf mf cgetblk`) o gen2 (`restore --force` con confirmación escrita, o `csetblk` del bloque editado). Mini/1K/2K/4K. |
-| Volcados | Biblioteca en `%LOCALAPPDATA%\pm3-studio\dumps` (Linux: `~/.local/share/pm3-studio/dumps`): búsqueda, etiquetas, borrar, abrir en el editor, emular (`eload` + `sim`). Exportación individual o por lotes a binario, EML, JSON Iceman, Flipper `.nfc`, MCT, diccionario de claves, claves binarias, informe TXT y HTML. Importación con detección automática por contenido (también arrastrando ficheros o carpetas a la ventana). |
-| Simular | Todas las órdenes `lf … sim`, `hf … sim`, `brute` del cliente con formulario, panel en vivo con cronómetro, botón Detener, detección de parada por el botón del dispositivo y claves recuperadas (mfkey) guardables en un diccionario propio. |
-| Órdenes | Explorador de las 896 órdenes de `commands.json` del build: árbol por categoría, búsqueda, favoritas y recientes, formulario tipado por opción (casillas, listas, hex con longitud, números, ficheros), vista previa de la línea, ejemplos con "Rellenar con este ejemplo", ejecución con confirmación si escribe, "Llevar a la consola". Paleta global con **Ctrl K**. Scripts Lua/cmd del cliente con su cabecera interpretada (Python no está disponible en el build de Windows y se indica). |
-| Consola | Órdenes libres con salida ANSI mapeada a los colores del tema, historial (flechas) persistente y autocompletado con Tab. |
-| Firmware | Build instalado frente al último de proxmarkbuilds.org (comprobación automática cada 6 h, aviso en la barra lateral, "Ver cambios" en GitHub, recordar luego/omitir). Descarga del `.7z` en Rust puro (`sevenz-rust2`), extracción en `builds\<nombre>`, cambio de cliente y **asistente de flasheo** en dos pasos (bootrom → espera del puerto con re-detección por VID/PID y guía "desconecta, mantén el botón, conecta" → fullimage → verificación con `hw version`), rechazo de placas de 256 KB, registro en vivo y modo simulación. |
-| Ajustes | Cliente (autodetección o ruta manual), modo de conexión, modo simulación (nunca escribe), tema, idioma, efectos Cyberpunk, carpeta de datos. |
-| Instalación (Linux) | Asistente de 6 pasos: sistema, dependencias (pkexec), código RRG del commit del build, compilación, permisos USB (udev + grupo), prueba del dispositivo. También por línea de órdenes: `pm3-studio --linux-setup [--mock] [--steps source,build] [--sha <commit>] [--firmware]`. |
+| ![LF](docs/screenshots/lf.png) | ![HID Prox](docs/screenshots/lf-hid.png) |
+| **HF 13,56 MHz** | **Editor de MIFARE Classic** |
+| ![HF](docs/screenshots/hf.png) | ![Editor MIFARE](docs/screenshots/editor-mifare.png) |
+| **Transporte (Calypso)** | **Volcados** |
+| ![Transporte](docs/screenshots/transporte.png) | ![Volcados](docs/screenshots/volcados.png) |
+| **Traza** | **Consola** |
+| ![Traza](docs/screenshots/traza.png) | ![Consola](docs/screenshots/consola.png) |
+| **Firmware** | **Ajustes** |
+| ![Firmware](docs/screenshots/firmware.png) | ![Ajustes](docs/screenshots/ajustes.png) |
+| **Paleta Ctrl K** | **Editor MIFARE en inglés** |
+| ![Paleta](docs/screenshots/paleta.png) | ![MIFARE editor](docs/screenshots/mifare-editor-en.png) |
 
-Temas: Claro, Oscuro, Cyberpunk (esquinas cortadas, resplandor opcional, líneas de barrido opcionales) y Sistema (sigue al sistema en vivo). Respeta "reducir animaciones" del sistema. Barra de título propia con botones al estilo Windows 11 (cerrar en rojo al pasar), arrastre, doble clic para maximizar y bordes redimensionables.
+## Solución de problemas
 
-## Ejecutar
-
-Windows: `dist\pm3-studio.exe`. No necesita instalación. Por defecto usa el cliente de `C:\Users\<usuario>\Tools\proxmark3\rrg_other\client\proxmark3.exe` si existe, el último build descargado, o el que elijas en Ajustes. La aplicación prepara el entorno que el cliente necesita (`HOME`, `QT_PLUGIN_PATH`, `PATH` con `libs`, `MSYSTEM=MINGW64`) para que no salga el error de Qt.
-
-Linux (x86_64, glibc ≥ 2.35, por ejemplo Ubuntu 22.04): `dist/pm3-studio-linux-x86_64` (X11 o Wayland; los diálogos de fichero usan GTK 3). Si no hay cliente instalado, abre el asistente de instalación. `--mock` simula solo los pasos con privilegios (dependencias, permisos, dispositivo); código y compilación son reales salvo con `--sha mock…`. Compilar en Linux necesita `build-essential pkg-config libgtk-3-dev libxkbcommon-dev`.
-
-Compilar: `cargo build --release` (Rust 1.88 o posterior, edición 2024).
-
-## Dónde se guardan las cosas
-
-| Qué | Windows | Linux |
+| Síntoma | Sistema | Solución |
 |---|---|---|
-| Ajustes | `%LOCALAPPDATA%\pm3-studio\config.json` | `~/.local/share/pm3-studio/config.json` |
-| Builds descargados | `%LOCALAPPDATA%\pm3-studio\builds\rrg_other-AAAAMMDD-<sha>\` | `~/.local/share/pm3-studio/builds/` |
-| Volcados y biblioteca | `%LOCALAPPDATA%\pm3-studio\dumps\`, `library.json` | igual en `~/.local/share/pm3-studio/` |
-| Caché de actualizaciones | `update_cache.json` | igual |
+| No aparece el puerto o da "Permission denied" en `/dev/ttyACM0` | Linux | Panel **Solucionar** en Dispositivo o paso "Permisos" del asistente (regla udev + grupo `dialout`/`uucp`); después cierra sesión y vuelve a entrar. |
+| El puerto aparece y desaparece o está ocupado al enchufar | Linux | ModemManager lo está sondeando: desactívalo desde el asistente o el panel Solucionar. |
+| Los diálogos de abrir/guardar no se abren | Linux | Instala `xdg-desktop-portal` y un backend (`xdg-desktop-portal-gtk` o `-kde`). |
+| "proxmark3 client not found" / no encuentra el cliente | Windows y Linux | Elige la carpeta del cliente en **Ajustes** o descarga un build en **Firmware** (Windows); en Linux, ejecuta el asistente. |
+| "Cliente y firmware no coinciden" | Windows y Linux | Flashea el firmware del mismo build que el cliente desde **Firmware**. |
+| El puerto cambia tras flashear (COM5 → COM6) | Windows | Se re-detecta solo por VID/PID; si no, fuerza el puerto en **Ajustes**. |
+| El flasheo se rechaza con "256 KB" | Windows y Linux | La placa tiene 256 KB de flash y el firmware actual no cabe; necesitas una Easy de 512 KB. |
+| Lecturas LF/HF inestables | Windows y Linux | Mira el veredicto de `hw tune`; por debajo de 20 V la antena está floja o desintonizada. |
+| Error de Qt al lanzar el cliente a mano | Windows | Usa el cliente desde PM3 Studio: prepara `HOME`, `QT_PLUGIN_PATH`, `PATH` y `MSYSTEM` por ti. |
+| Los scripts Python no funcionan | Windows | Python no está disponible en el build de Windows de proxmarkbuilds; usa scripts Lua. |
+| SmartScreen avisa al abrir el `.exe` | Windows | El binario no está firmado. Comprueba `SHA256SUMS` y elige "Ejecutar de todas formas". |
 
-`PM3STUDIO_DATA_DIR` cambia esa carpeta (instalación portátil o pruebas). `PM3STUDIO_MOCK=1` arranca con el dispositivo simulado. Las variables antiguas `PM3GUI_*` se siguen aceptando.
+## Preguntas frecuentes
 
-Si vienes de una versión anterior (pm3gui), la primera vez que arranca mueve la carpeta `pm3gui` a `pm3-studio` y corrige las rutas guardadas en los ajustes.
+**¿Funciona con la Proxmark3 RDV4?**
+Está pensada para la Easy con el firmware `PM3GENERIC`. Con una RDV4 la sesión funciona y el aviso "PM3GENERIC firmware on a RDV4" se muestra como nota, pero las funciones propias de la RDV4 no están cubiertas.
 
-## Decisiones de diseño
+**¿Qué límites tiene la Easy frente a la RDV4?**
+- Flash de 256 KB o 512 KB según la placa; el firmware Iceman actual necesita 512 KB y PM3 Studio rechaza flashear placas de 256 KB.
+- Sin Bluetooth, sin batería y sin ranura de smartcard por contacto (las órdenes `smart` y los SAM no sirven).
+- Antenas fijas: a 134 kHz rinde peor que a 125 kHz.
+- Los modos standalone dependen del firmware que flashees; PM3 Studio no los configura.
 
-**Sesión persistente por stdin en lugar de un proceso por orden.** Medido con el dispositivo real en COM6: arrancar `proxmark3.exe COM6 -c "hw version"` cuesta 913–928 ms cada vez (abre el puerto, carga preferencias, se presenta al firmware); con un único proceso y las órdenes por stdin, `hw version` responde en unos 140 ms tras un arranque inicial de ~0,6 s. El cliente acepta órdenes por stdin de forma fiable. Para saber cuándo termina una orden se envía detrás `rem PM3STUDIO_<n>`: el cliente lo repite como `remark: PM3STUDIO_<n>` al terminar la anterior, sin depender del prompt. La sesión se arranca con `--incognito` (sin ficheros de log ni historial) y `prefs set color --ansi`. Cancelar una orden larga (autopwn, simulación) mata el proceso y la sesión se relanza sola. Se puede cambiar a "un proceso por orden" (`-c`) o a "demostración" (respuestas grabadas) en Ajustes.
+**¿Rompe la seguridad de DESFire, MIFARE Plus o SEOS?**
+No. Esas tarjetas usan AES/3DES sin ataques prácticos: sin las claves solo se lee la información pública, y la aplicación lo dice en el panel.
 
-**Nada bloquea la interfaz.** Sesión, descargas, extracción, flasheo y asistente de Linux corren en hilos y envían mensajes a la interfaz; todo lo largo tiene progreso y se puede cancelar.
+**¿Dónde se guardan mis datos?**
+En `%LOCALAPPDATA%\pm3-studio` (Windows) o `~/.local/share/pm3-studio` (Linux): ajustes, builds descargados, volcados y claves. `PM3STUDIO_DATA_DIR` cambia la carpeta (instalación portátil).
 
-**Datos, no código, para cubrir el cliente.** Los paneles LF/HF, el explorador y Simular se generan desde el `commands.json` del build en uso (o el incluido si el build no lo trae), así una actualización del cliente añade órdenes sin tocar la aplicación. Cobertura medida en las pruebas: 896 órdenes, 3975 opciones, todas con control propio (casilla, lista, hex/número validado o texto).
+**¿Habla con Internet?**
+Solo para consultar y descargar builds de proxmarkbuilds.org, descargar de GitHub el código RRG y la regla udev en el asistente de Linux, y abrir los cambios en GitHub. La sesión del cliente se arranca con `--incognito` (sin log ni historial del cliente).
 
-**Escrituras siempre confirmadas.** Clonar, escribir, borrar, restaurar y flashear muestran la orden exacta antes de ejecutarla; las irreversibles (bloque 0 en gen2) piden escribir una palabra. El modo simulación enseña las órdenes sin enviarlas.
-
-**Diseño.** Un único color de acento por tema, tipografía del sistema (Segoe UI / Ubuntu/Noto) con JetBrains Mono para hex, IDs y órdenes, iconos Phosphor, contraste WCAG AA comprobado en pruebas para texto, texto secundario y botones en los tres temas.
-
-**Revisión visual sin tocar el escritorio.** `PM3STUDIO_E2E=1` recorre todas las secciones en los tres temas y los dos idiomas, y guarda capturas con `ViewportCommand::Screenshot` de la propia ventana (`PM3STUDIO_E2E_DIR`, `PM3STUDIO_E2E_ONLY=<sección>`). Usa el modo demostración salvo con `PM3STUDIO_E2E_REAL=1`, que habla con el dispositivo real solo con órdenes de lectura.
-
-<!-- [A] -->
-## Familias HF
-
-Cada familia HF tiene su panel con la ficha de la tarjeta decodificada, el mapa de memoria con roles (UID, configuración, claves, bloqueos, OTP, firma), las acciones agrupadas por intención (leer, escribir, claves, irreversibles, simular, sniff) con la confirmación que toque, e importación/exportación en los formatos del cliente y de Flipper cuando existen.
-
-- **MIFARE Classic** (Mini/1K/2K/4K), **NTAG/Ultralight**, **NTAG 424 DNA** (verificación SUN local según AN12196 y asistente para configurar SDM), **DESFire** EV1/EV2/EV3/Light (producto por GetVersion, explorador de aplicaciones y ficheros con derechos en claro, nombres de AID del cliente), **MIFARE Plus** (nivel de seguridad y variante), **iCLASS** (Legacy/SR/SE, SIO), **ISO 15693** (fabricante, SLIX/SLIX2, AFI), **FeliCa** (sistemas, servicios, Lite-S), **LEGIC prime** (segmentos), **ISO 14443-B** y SRIX/ST25TB, **Topaz**, **CIPURSE**, **Fudan**, **Thinfilm** (compositor de NFC Barcode para simular), **LTO-CM**, **Gallagher** y **SEOS** (solo información).
-- **Tarjetas mágicas**: generación detectada y órdenes de cada una con avisos fuertes.
-- **EMV**: PAN, pista 2 y titular enmascarados en la ficha, la consola y los informes; "Mostrar" dura solo la sesión. Sin exportación por lotes ni simulación.
-- **Consola APDU 14a** con decodificador de SW ISO 7816 y BER-TLV.
-- Lo que la Easy o el cliente no pueden hacer se dice en el panel (DESFire/Plus SL3/CIPURSE sin claves, SEOS sin SAM, sin ranura de smartcard).
-
-**Créditos.** Formatos y decodificadores basados en el cliente de RfidResearchGroup/proxmark3 (Iceman, GPL-3.0), los formatos de Flipper Zero (flipperdevices, GPL-3.0), las notas de aplicación de NXP (AN12196 SUN, AN10787 MAD) y el catálogo de AID DESFire del cliente.
-<!-- /[A] -->
-
-## Pruebas
-
-`cargo test`: analizadores de `hw version`, `hw tune`, `lf search`, `hf search` con salidas reales capturadas, MIFARE (bits de acceso, mapas de sectores 1K/4K, valores), exportación/importación de ida y vuelta, registros reales de flasheo, actualizaciones, ajustes, temas (contraste), i18n (paridad de claves, plurales, claves usadas definidas, sin cadenas sin traducir) y cobertura del catálogo de órdenes.
-
-## Límites
-
+**Límites honestos**
 - Python no funciona en el build de Windows de proxmarkbuilds.
+- ZX8211 no está disponible en la build actual del cliente.
+- Las tarjetas de transporte son de solo lectura y sin exportación a CSV.
 
-<!-- [B] -->
-## LF, Flipper, modo lote, claves y puerto
+## Objetivos y no objetivos
 
-- **Paneles LF por protocolo** (HID, EM4100, Indala, AWID, FDX-B, ioProx, Paradox, Viking, Keri, Gallagher, NexWatch, PAC, Securakey, Noralsy, Jablotron, Presco, Visa2000, Motorola, Cotag, IDTECK, Nedap, G-Prox II, Destron, Pyramid, TI, Trovan): campos decodificados y números impresos, codificador validado, clonado a T5577/Q5/EM4305 en tres pasos (detectar, escribir, comprobar leyendo), emulación, prueba de lectores con salvaguardas, lote y `.rfid` de Flipper. Cada panel tiene también "Todas las órdenes" del protocolo con su protección.
-- **Chips con memoria**: T5577 completo (estado, bloques con exportar/importar `.bin`/`.json` y restaurar a tarjeta, bloque 0 por campos, contraseña, recuperación, borrado), EM4x05/4x50/4x70, Hitag 2/S/µ (contraseña por defecto 4D494B52), PCF7931. ZX8211 aparece como no disponible en esta build.
-- **Escrituras protegidas**: confirmación para escribir, "He guardado la contraseña/clave" al cambiarlas, escritura de "IRREVERSIBLE" para OTP y bloqueos, y lectura de comprobación al terminar.
-- **Flipper Zero**: importar `.rfid`, `.nfc` y `.picopass` por carpeta, ficheros o arrastrando, con resultado por fichero (importado, parcial o no compatible y por qué) y acciones (escribir, emular, exportar).
-- **Modo lote**: lecturas seguidas a una tabla exportable a CSV.
-- **Claves guardadas** (Ajustes): almacén por familia en `keys/`; la aplicación nunca trae, descarga ni adivina claves.
-- **Simular**: formularios rápidos para EM4100, HID, FDX-B e ISO 14443-A (ATQA/SAK según el firmware).
-- **Puerto**: detección por VID/PID (también bootloader), "Proxmark3 conectada en COM6", selector con nombres legibles solo si hay varias, la elección se recuerda por número de serie, sigue al mismo equipo si cambia el puerto, `/dev/serial/by-id` en Linux y forzado manual en Ajustes (desactivado por defecto).
+**Objetivos**: hacer accesible la Proxmark3 Easy con una interfaz nativa, rápida y en tu idioma; mostrar resultados interpretados en lugar de texto crudo; proteger contra escrituras accidentales; seguir al cliente oficial generando paneles desde su `commands.json`.
 
-### Créditos
+**No objetivos**: sustituir al cliente de línea de órdenes (la consola y el explorador de órdenes siguen ahí para todo lo demás), mantener un firmware propio, distribuir claves o diccionarios de claves de terceros, o ser una herramienta de ataque a sistemas ajenos.
 
-- Formatos de Flipper Zero según `documentation/file_formats/NfcFileFormats.md` y `LfRfidFileFormat.md` de flipperdevices/flipperzero-firmware (GPL-3.0), commit 430e9978c6e744e58a19f50d28df90b85cf31612.
-- Formato `.picopass` según `picopass_device.c` de bettse/picopass (GPL-3.0), commit 793e4e6d15a4a9675aa683ca638872c4c01ef8a7.
-- Codificación de protocolos LF, formatos Wiegand, T55xx, Hitag y descriptores USB según el cliente y firmware de RfidResearchGroup/proxmark3 (GPL-3.0), commit da509461b734a61994f8e430e3151e9084bf9718.
-<!-- /[B] -->
-<!-- [C] -->
-## Transporte, NDEF, traza y formularios (paquete C)
+## Contribuir
 
-- **Transporte** (HF, familia "Transporte"), solo lectura:
-  - Clipper, ORCA, Opal, Myki, HSL/Waltti (DESFire);
-  - Calypso/Intercode (Navigo y otras redes francesas, MOBIB, Lisboa Viva);
-  - familia Suica (Suica, PASMO, ICOCA y el resto de IC de Japón, FeliCa);
-  - Oyster (solo reconocimiento).
-  - Lo cifrado se marca como no legible sin las claves del operador.
-  - Titular enmascarado por defecto.
-  - Sin exportar a CSV. El informe (JSON/HTML enmascarado) solo se guarda si lo pides.
-- **NDEF**:
-  - lector y compositor de mensajes (URI, texto, Smart Poster, Wi-Fi, vCard, AAR, MIME);
-  - escritura en Topaz (tipo 1), NTAG/Ultralight (tipo 2), tipo 4 (DESFire, NTAG 424), ISO 15693 (tipo 5), MIFARE Classic y MIFARE Plus, con lectura de comprobación.
-- **Traza**:
-  - tabla de `trace list` con filtros por protocolo, dirección y texto;
-  - guardar y cargar `.trace`.
-- **Órdenes y scripts**:
-  - overrides revisables en `assets/overrides/commands.json` y `scripts.json`;
-  - formularios tipados para los scripts Lua;
-  - precarga de valores desde la última tarjeta leída.
-- Tarjetas candidatas para futuras versiones: `docs/transit-candidatos.md`.
+Lee [CONTRIBUTING.md](CONTRIBUTING.md) y el [código de conducta](CODE_OF_CONDUCT.md). Las vulnerabilidades se reportan en privado según [SECURITY.md](SECURITY.md). Para pedir una tarjeta nueva usa la plantilla "Nueva tarjeta o protocolo".
 
-### Créditos
+## Créditos
 
-- Firmware de Flipper Zero, commit `430e9978c6e744e58a19f50d28df90b85cf31612` (GPL-3.0). Plugins de `applications/main/nfc/plugins/supported_cards/`: `clipper.c`, `opal.c`, `myki.c` y `ndef.c`.
-- Metrodroid, commit `b910c1806fd86aa545223baf1d21fc5afe68eee2` (GPL-3.0-or-later). Módulos de `transit/`: `clipper`, `orca`, `opal`, `hsl` (con `data/waltti/regions.csv`), `suica`, `calypso`, `intercode`, `mobib`, `lisboaviva` y `en1545`.
-- Especificaciones del NFC Forum: NDEF 1.0, URI RTD, Text RTD, Smart Poster RTD y las de las etiquetas Type 1, 2, 4 y 5.
-- Cliente Proxmark3 RRG/Iceman da509461b: catálogo de órdenes, formato de `hf calypso dump`, `aid_desfire.json` y scripts.
-- La base de estaciones de Suica no se incluye: su procedencia y su licencia no están claras. Se muestran los códigos de línea y estación en bruto.
-<!-- /[C] -->
+- [RfidResearchGroup/proxmark3](https://github.com/RfidResearchGroup/proxmark3) (Iceman/RRG, GPL-3.0): cliente, firmware, catálogo de órdenes y referencia de codificación LF, Wiegand, T55xx, Hitag y descriptores USB.
+- [proxmarkbuilds.org](https://www.proxmarkbuilds.org/): builds precompilados del cliente y del firmware.
+- [Flipper Zero firmware](https://github.com/flipperdevices/flipperzero-firmware) (GPL-3.0): formatos `.nfc` y `.rfid` y plugins de tarjetas de transporte. Formato `.picopass` según [bettse/picopass](https://github.com/bettse/picopass) (GPL-3.0).
+- [Metrodroid](https://github.com/metrodroid/metrodroid) (GPL-3.0-or-later): decodificadores de transporte (Clipper, ORCA, Opal, HSL/Waltti, Suica, Calypso, Intercode, MOBIB, Lisboa Viva, EN1545).
+- [egui / eframe](https://github.com/emilk/egui) (MIT/Apache-2.0): la interfaz.
+- Fuentes incluidas: [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (SIL Open Font License 1.1) y los iconos [Phosphor](https://github.com/phosphor-icons/homepage) (MIT). Sus licencias están en `assets/fonts/`.
+- Especificaciones del NFC Forum (NDEF, RTD, Type 1/2/4/5) y notas de aplicación de NXP (AN12196, AN10787).
+
+## Aviso legal
+
+PM3 Studio es un proyecto independiente. No está afiliado, patrocinado ni respaldado por Proxmark, RRG/RfidResearchGroup ni Flipper Devices. Las marcas pertenecen a sus respectivos propietarios.
+
+## Uso responsable
+
+Usa PM3 Studio solo con tarjetas y sistemas que sean tuyos o que tengas autorización expresa para probar, y cumple la legislación de tu país. Clonar o emular credenciales ajenas puede ser delito.
+
+## Licencia
+
+[GPL-3.0-or-later](LICENSE).

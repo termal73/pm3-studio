@@ -1,0 +1,81 @@
+name: New card or protocol / Nueva tarjeta o protocolo
+description: Ask for support of a card, tag or protocol (LF, HF or transit). / Pide soporte para una tarjeta o protocolo.
+title: "[Card]: "
+labels: ["new card"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Anonymise before posting
+        Card dumps can contain **keys, UIDs, credentials, balances, names and travel history**.
+        - Replace UIDs, keys and personal fields with `XX` (keep the length and structure).
+        - Never post EMV/bank card data, passport data or keys you do not own.
+        - Only request support for cards you own or are authorised to test.
+  - type: input
+    id: name
+    attributes:
+      label: Card / product name
+      placeholder: "e.g. Nedap XS, Vigik, Navigo Easy"
+    validations:
+      required: true
+  - type: dropdown
+    id: band
+    attributes:
+      label: Band
+      options:
+        - LF (125/134 kHz)
+        - HF (13.56 MHz)
+        - Transit card
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: want
+    attributes:
+      label: What would you like PM3 Studio to do?
+      multiple: true
+      options:
+        - Read / decode
+        - Write
+        - Clone
+        - Simulate
+        - Import/export (Flipper or other format)
+    validations:
+      required: true
+  - type: textarea
+    id: search
+    attributes:
+      label: "`lf search` / `hf search` output"
+      description: Paste the full output from the PM3 Studio console (anonymised).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: info
+    attributes:
+      label: Other client output
+      description: e.g. `hf 14a info`, `hf mfdes info`, `lf t55xx detect`, `lf <protocol> reader`.
+      render: text
+  - type: textarea
+    id: dump
+    attributes:
+      label: Dump (optional, anonymised)
+      description: Attach a dump (`.bin`, `.json`, `.eml`, Flipper `.nfc`/`.rfid`) only after removing keys and personal data.
+  - type: textarea
+    id: refs
+    attributes:
+      label: References
+      description: Public specs, client source, Flipper/Metrodroid decoders or datasheets that describe the format (with licence if known).
+  - type: input
+    id: version
+    attributes:
+      label: Client build (`hw version`)
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I own this card or am authorised to test it.
+          required: true
+        - label: I removed keys, UIDs and personal data from everything I posted.
+          required: true

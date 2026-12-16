@@ -1,8 +1,12 @@
-﻿[package]
+[package]
 name = "pm3-studio"
 version = "0.1.0"
 edition = "2024"
-description = "Interfaz grÃ¡fica nativa para Proxmark3 (Iceman/RRG)"
+description = "Native desktop GUI for the Proxmark3 Easy and the Iceman/RRG client"
+repository = "https://github.com/OWNER/pm3-studio"
+readme = "README.en.md"
+keywords = ["proxmark3", "rfid", "nfc", "egui", "mifare"]
+categories = ["gui", "hardware-support"]
 license = "GPL-3.0-or-later"
 publish = false
 
@@ -22,7 +26,7 @@ unic-langid = "0.9"
 aes = "0.9" # [A] NTAG 424 / DESFire: verificación SUN local (AES-128 + CMAC)
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# En Linux winit necesita sus backends de ventana (las caracterÃ­sticas por defecto van desactivadas arriba).
+# En Linux winit necesita sus backends de ventana (las características por defecto van desactivadas arriba).
 eframe = { version = "0.38", default-features = false, features = ["x11", "wayland"] }
 
 [target.'cfg(windows)'.dependencies]

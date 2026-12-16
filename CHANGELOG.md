@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-16
+
+First public release.
+
+### Added
+
+- **Device**: port detection by USB VID/PID (Iceman, legacy firmware and bootloader), hot-plug reconnection that follows the device by serial number when the port changes, `hw version` and `hw tune` cards with an antenna verdict, RDV4 note, and a Linux "Fix it" panel (group, udev rule, ModemManager, busy port).
+- **Client session**: persistent `proxmark3` process over stdin with a `rem` sentinel per command, `--incognito`, cancellation and automatic restart; alternative one-process-per-command and demo modes.
+- **LF**: parsed `lf search`; panels for 26 protocols (HID, EM410x, Indala, AWID, FDX-B, ioProx, Paradox, Viking, Pyramid, Keri, Gallagher, NexWatch, PAC, Securakey, Noralsy, Jablotron, Presco, G-Prox II, Visa2000, Motorola, Cotag, Destron, IDTECK, Nedap, TI, Trovan) with validated encoders, three-step cloning to T5577/Q5/EM4305, emulation and reader brute force where the client supports it; T5577, EM4x05/4x50/4x70, Hitag 2/S/µ and PCF7931 chip panels with guarded writes.
+- **HF**: family framework with decoded card sheets, memory maps with roles and intent-grouped actions; MIFARE Classic (`autopwn` with live progress, hex sector editor, access conditions, value blocks, magic gen1a/gen2 writes), NTAG/Ultralight, NTAG 424 DNA with local SUN verification and an SDM setup wizard, DESFire EV1/EV2/EV3/Light explorer, MIFARE Plus, iCLASS, ISO 15693, FeliCa, LEGIC prime, ISO 14443-B/SRIX, Topaz, CIPURSE, Fudan, Thinfilm, LTO-CM, Gallagher, SEOS, EMV (masked) and magic cards; APDU console with ISO 7816 status words and BER-TLV decoding.
+- **Transit** (read only): Calypso/Intercode (Navigo, MOBIB, Lisboa Viva), Clipper, ORCA, Opal, myki, HSL/Waltti, the Suica family and Oyster recognition, with masked holder data.
+- **NDEF**: parser, composer (URI, text, Smart Poster, Wi-Fi, vCard, AAR, MIME) and writer for tag types 1, 2, 4 and 5, MIFARE Classic and MIFARE Plus, with read-back.
+- **Trace** viewer for `trace list` with filters, and `.trace` save/load.
+- **Dumps** library with search, labels, emulation and export to binary, EML, Iceman JSON, Flipper `.nfc`, MCT, key dictionaries and TXT/HTML reports; content-based import and drag and drop.
+- **Flipper Zero** import of `.rfid`, `.nfc` (v1 to v4) and `.picopass` with a per-file result.
+- **Batch mode** with CSV export and a per-family user **keystore**.
+- **Commands** explorer generated from the build's `commands.json` with typed forms, overrides, examples, favourites, Lua script forms and a **Ctrl K** palette; ANSI console with history and Tab completion.
+- **Firmware**: update check against proxmarkbuilds.org, pure-Rust `.7z` download and extraction, client switching and a two-step flashing wizard with port re-detection; 256 KB boards are refused.
+- **Linux setup wizard** (also `--linux-setup` on the command line): dependencies, RRG source at the build's commit, compilation, USB permissions via a single `pkexec` call, and device test.
+- Spanish and English UI (Fluent), Light, Dark, Cyberpunk and System themes with WCAG AA contrast tests, custom title bar, non-blocking file dialogs and a crash report.
+- Mock (`PM3STUDIO_MOCK=1`) and self-screenshotting end-to-end (`PM3STUDIO_E2E=1`) modes.
+- Security hardening: central validation of commands sent to the client, bounded parsers and `SECURITY.md`.
+- Project documentation, issue templates, CI (Windows and Ubuntu 22.04) and a release workflow with `SHA256SUMS`.
+
+[Unreleased]: https://github.com/OWNER/pm3-studio/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/OWNER/pm3-studio/releases/tag/v0.1.0

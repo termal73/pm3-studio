@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/OWNER/pm3-studio/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue.
+  - name: Proxmark3 client or firmware bug
+    url: https://github.com/RfidResearchGroup/proxmark3/issues
+    about: Bugs in the proxmark3 client or firmware itself belong upstream.
+  - name: Proxmark3 documentation
+    url: https://github.com/RfidResearchGroup/proxmark3/tree/master/doc
+    about: Command reference, cheatsheet and installation notes from RRG.

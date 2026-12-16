@@ -1,0 +1,87 @@
+name: Bug report / Error
+description: Something in PM3 Studio doesn't work as expected. / Algo no funciona como debería.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Issues may be written in English or Spanish.
+        **Security vulnerabilities must not be reported here**: use the Security tab ("Report a vulnerability"), see SECURITY.md.
+        Remove UIDs, keys, PANs and any personal data from logs before posting.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the HF section
+        2. Click ...
+        3. See error
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PM3 Studio version
+      placeholder: "v0.1.0 or commit hash"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux (Ubuntu/Debian)
+        - Linux (Fedora)
+        - Linux (Arch)
+        - Linux (other)
+    validations:
+      required: true
+  - type: input
+    id: osdetail
+    attributes:
+      label: OS details
+      description: Distribution version, X11 or Wayland, desktop environment (Linux).
+  - type: textarea
+    id: hwversion
+    attributes:
+      label: "`hw version` output"
+      description: Client and firmware build, chip and flash size. Say "no device" if it happens without hardware.
+      render: text
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Connection mode
+      options:
+        - Persistent session (default)
+        - One process per command
+        - Demo / mock (PM3STUDIO_MOCK)
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console output or crash report
+      description: Relevant console lines or the crash report the app saved. Anonymise first.
+      render: text
+  - type: textarea
+    id: screens
+    attributes:
+      label: Screenshots
+      description: Drag images here if they help.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I removed keys, UIDs, PANs and personal data from what I posted.
+          required: true
