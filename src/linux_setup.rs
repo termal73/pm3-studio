@@ -306,7 +306,7 @@ pub fn elevated_argv(e: &Elevation, script: &str) -> Option<Vec<String>> {
         Elevation::Pkexec => Some(vec!["pkexec".into(), "sh".into(), "-c".into(), script.into()]),
         Elevation::Terminal(t) => {
             let inner = format!(
-                "echo 'pm3gui necesita permisos de administrador para:'; echo; echo {q}; echo; sudo sh -c {q}; echo; read -p 'Pulsa Intro para cerrar...' x",
+                "echo 'PM3 Studio necesita permisos de administrador para:'; echo; echo {q}; echo; sudo sh -c {q}; echo; read -p 'Pulsa Intro para cerrar...' x",
                 q = shell_quote(script)
             );
             let mut v = vec![t.clone()];
@@ -598,7 +598,7 @@ fn step_deps(opts: &SetupOptions, ctx: &StepCtx) -> Result<StepStatus, String> {
 
 fn step_source(opts: &SetupOptions, ctx: &StepCtx) -> Result<StepStatus, String> {
     let dir = source_dir_for(&opts.sha);
-    let marker = dir.join(".pm3gui-sha");
+    let marker = dir.join(".pm3-studio-sha");
     if std::fs::read_to_string(&marker).map(|s| s.trim() == opts.sha).unwrap_or(false) && dir.join("Makefile").is_file() {
         return Ok(StepStatus::Skipped(format!("Código ya descargado en {}", dir.display())));
     }
@@ -766,7 +766,7 @@ fn step_device(opts: &SetupOptions, ctx: &StepCtx) -> Result<StepStatus, String>
     }
 }
 
-/// Modo línea de órdenes: `pm3gui --linux-setup [--mock] [--sha <sha>] [--steps a,b] [--firmware]`.
+/// Modo línea de órdenes: `pm3-studio --linux-setup [--mock] [--sha <sha>] [--steps a,b] [--firmware]`.
 pub fn run_cli(args: &[String]) -> i32 {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let mock = args.iter().any(|a| a == "--mock");
@@ -850,7 +850,7 @@ mod tests {
 
     #[test]
     fn deps_check_with_fake_fs() {
-        let dir = std::env::temp_dir().join(format!("pm3gui-inc-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("pm3-studio-inc-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("readline")).unwrap();
         std::fs::write(dir.join("readline/readline.h"), "").unwrap();
         std::fs::write(dir.join("bzlib.h"), "").unwrap();
@@ -878,7 +878,7 @@ mod tests {
     fn permissions_script_single_call() {
         let s = permissions_script(Path::new("/tmp/a.rules"), Path::new("/tmp/b.rules"), "dialout", "cris", true, false);
         assert!(s.contains("install -m 0644 '/tmp/a.rules' /etc/udev/rules.d/77-pm3-usb-device-blacklist.rules"));
-        assert!(s.contains("/etc/udev/rules.d/70-pm3gui-uaccess.rules"));
+        assert!(s.contains("/etc/udev/rules.d/70-pm3-studio-uaccess.rules"));
         assert!(s.contains("usermod -aG dialout 'cris'"));
         assert!(!s.contains("ModemManager"));
         assert!(s.ends_with("udevadm trigger --subsystem-match=tty --action=change"));

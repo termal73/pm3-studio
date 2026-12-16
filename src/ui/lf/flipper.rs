@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn rfid_maps_to_panel_values() {
-        let dir = std::env::temp_dir().join(format!("pm3gui-flp-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("pm3-studio-flp-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("lfrfid/sub")).unwrap();
         let em = flipper::rfid::to_string(&flipper::rfid::RfidFile::new("EM4100", &[0x0F, 0x03, 0x68, 0x56, 0x8B]));
         std::fs::write(dir.join("lfrfid/em.rfid"), &em).unwrap();

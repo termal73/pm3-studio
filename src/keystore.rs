@@ -313,7 +313,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("pm3gui-kst-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("pm3-studio-kst-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

@@ -70,7 +70,7 @@ pub struct HfState {
     pub fam: fam::FamUi,
 }
 
-/// Estados de demostración del modo e2e (`PM3GUI_E2E`) para el área HF.
+/// Estados de demostración del modo e2e (`PM3STUDIO_E2E`) para el área HF.
 /// Devuelve `false` si el estado no es de HF.
 pub fn e2e_prepare(app: &mut App, state: &str) -> bool {
     app.hf.e2e_focus = false;

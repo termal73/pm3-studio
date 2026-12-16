@@ -2,13 +2,13 @@
 //!
 //! Modo por defecto: **un proceso persistente** por conexión al que se le envían
 //! órdenes por stdin. El fin de cada orden se detecta enviando a continuación
-//! `rem PM3GUI_<n>`: el cliente procesa stdin en orden, así que cuando imprime
-//! `remark: PM3GUI_<n>` la orden anterior ha terminado. Medido en este equipo:
+//! `rem PM3STUDIO_<n>`: el cliente procesa stdin en orden, así que cuando imprime
+//! `remark: PM3STUDIO_<n>` la orden anterior ha terminado. Medido en este equipo:
 //! `hw version` tarda ~140 ms en sesión persistente frente a ~920 ms lanzando un
 //! proceso por orden (que además reabre el puerto cada vez).
 //!
 //! Alternativa configurable: un proceso por orden (`-c`). Y un modo simulado para
-//! pruebas sin hardware (`PM3GUI_MOCK=1`).
+//! pruebas sin hardware (`PM3STUDIO_MOCK=1`).
 
 use crate::platform::ClientConfig;
 use std::io::{Read, Write};
@@ -78,7 +78,7 @@ pub struct Session {
     busy: Arc<AtomicBool>,
 }
 
-pub const MARK: &str = "PM3GUI_";
+pub const MARK: &str = "PM3STUDIO_";
 
 impl Session {
     pub fn start(config: SessionConfig, repaint: Arc<dyn Fn() + Send + Sync>) -> Session {
@@ -170,7 +170,7 @@ pub fn init_commands(dump_dir: &std::path::Path) -> Vec<String> {
     ]
 }
 
-/// Quita del texto las líneas de control (`rem PM3GUI_n` y su `remark:`).
+/// Quita del texto las líneas de control (`rem PM3STUDIO_n` y su `remark:`).
 pub fn clean_output(raw: &str) -> String {
     raw.split_inclusive('\n')
         .filter(|l| !l.contains(MARK))
@@ -469,7 +469,7 @@ mod tests {
 
     #[test]
     fn clean_removes_markers() {
-        let raw = "[usb|script] pm3 --> hw ping\r\n[+] Ping sent\r\n[usb|script] pm3 --> rem PM3GUI_4\r\n[+] 2026-12-15T23:19:47Z remark: PM3GUI_4\r\n";
+        let raw = "[usb|script] pm3 --> hw ping\r\n[+] Ping sent\r\n[usb|script] pm3 --> rem PM3STUDIO_4\r\n[+] 2026-12-15T23:19:47Z remark: PM3STUDIO_4\r\n";
         assert_eq!(clean_output(raw), "[usb|script] pm3 --> hw ping\r\n[+] Ping sent\r\n");
     }
 

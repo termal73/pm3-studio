@@ -475,7 +475,7 @@ fn emu_card(app: &mut App, ui: &mut egui::Ui) {
         let ok = app.connected() && !app.busy();
         ui.horizontal(|ui| {
             if ui.add_enabled(ok, egui::Button::new(format!("{}  {}", ic::UPLOAD, tr!("hf-eload")))).clicked()
-                && let Some(p) = view::temp_file(&format!("pm3gui-emu-{}.bin", d.uid()), &d.to_bin())
+                && let Some(p) = view::temp_file(&format!("pm3-studio-emu-{}.bin", d.uid()), &d.to_bin())
             {
                 let cmd = format!("hf mf eload {f} -f \"{}\"", p.display());
                 view::start(app, &cmd, "hf mf", "eload");
@@ -786,8 +786,8 @@ fn write_card(app: &mut App, ui: &mut egui::Ui) {
 /// Guarda el volcado y sus claves junto a él para que el cliente los lea.
 fn write_temp(app: &mut App, d: &Dump) -> Option<(PathBuf, PathBuf)> {
     let dir = crate::platform::dumps_dir();
-    let dump = dir.join(format!("pm3gui-write-{}.bin", d.uid()));
-    let keys = dir.join(format!("pm3gui-write-{}-key.bin", d.uid()));
+    let dump = dir.join(format!("pm3-studio-write-{}.bin", d.uid()));
+    let keys = dir.join(format!("pm3-studio-write-{}-key.bin", d.uid()));
     if d.unknown.iter().any(|u| u.iter().any(|x| *x)) {
         app.toast(tr!("write-unknown"), ToastKind::Error);
         return None;
@@ -890,7 +890,7 @@ mod tests {
     #[test]
     fn open_dump_after_autopwn_loads() {
         let mut s = after_autopwn();
-        let dir = std::env::temp_dir().join(format!("pm3gui-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("pm3-studio-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("hf-mf-DEADBEEF-dump.bin");
         let mut d = Dump::new(MfcSize::K4);

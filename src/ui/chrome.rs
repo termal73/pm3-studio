@@ -40,7 +40,7 @@ pub fn title_bar(app: &mut App, ui: &mut egui::Ui) {
                 t.accent,
                 Stroke::NONE,
             ));
-            p.text(Pos2::new(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, "pm3gui", FontId::new(13.5, t.heading_family()), t.text);
+            let title = p.text(Pos2::new(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, "PM3 Studio", FontId::new(13.5, t.heading_family()), t.text);
             let status = if app.connected() {
                 tr!("port-connected", port = app.port.clone().unwrap_or_default())
             } else if app.session.is_some() {
@@ -48,7 +48,7 @@ pub fn title_bar(app: &mut App, ui: &mut egui::Ui) {
             } else {
                 tr!("status-disconnected")
             };
-            let x0 = rect.left() + 104.0;
+            let x0 = title.right() + 14.0;
             let dot = Pos2::new(x0, rect.center().y);
             p.circle_filled(dot, 3.5, app.status_color());
             p.text(Pos2::new(x0 + 10.0, rect.center().y), Align2::LEFT_CENTER, status, FontId::new(12.5, egui::FontFamily::Proportional), t.muted);
@@ -387,12 +387,12 @@ pub struct E2e {
 
 impl E2e {
     pub fn from_env() -> Option<E2e> {
-        if std::env::var("PM3GUI_E2E").ok().as_deref() != Some("1") {
+        if !crate::platform::env_flag("E2E") {
             return None;
         }
-        let dir = std::env::var("PM3GUI_E2E_DIR").map(Into::into).unwrap_or_else(|_| std::env::temp_dir().join("pm3gui-e2e"));
+        let dir = crate::platform::env_var("E2E_DIR").map(Into::into).unwrap_or_else(|| std::env::temp_dir().join("pm3-studio-e2e"));
         let _ = std::fs::create_dir_all(&dir);
-        let only: Option<String> = std::env::var("PM3GUI_E2E_ONLY").ok();
+        let only: Option<String> = crate::platform::env_var("E2E_ONLY");
         let mut steps = Vec::new();
         for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
             for s in Section::MAIN.iter().chain([Section::Setup].iter()) {
@@ -577,5 +577,5 @@ fn save_png(path: &std::path::Path, img: &egui::ColorImage) -> Result<(), String
 }
 
 // Cabecera Lua y .cmd sintéticos para las capturas e2e de los formularios de scripts.
-const E2E_LUA: &str = "local author = 'pm3gui'\nlocal desc = [[\nFormats a MIFARE Classic tag with new keys (demo header).\n]]\nlocal arguments = [[\n    -h             this help\n    -k <key>       current six byte key (12 hexsymbols)\n    -n <key>       new key (12 hexsymbols)\n    -s <sector>    first sector in decimal\n    -f <file>      key file\n    -x             execute\n]]\n"; // i18n-ok: cabecera Lua de ejemplo
+const E2E_LUA: &str = "local author = 'PM3 Studio'\nlocal desc = [[\nFormats a MIFARE Classic tag with new keys (demo header).\n]]\nlocal arguments = [[\n    -h             this help\n    -k <key>       current six byte key (12 hexsymbols)\n    -n <key>       new key (12 hexsymbols)\n    -s <sector>    first sector in decimal\n    -f <file>      key file\n    -x             execute\n]]\n"; // i18n-ok: cabecera Lua de ejemplo
 const E2E_CMD: &str = "rem demo: clone and read back\nlf t55xx wipe\nlf em 410x clone --id 0102030405\nlf em 410x reader\nlf search"; // i18n-ok: script .cmd de ejemplo

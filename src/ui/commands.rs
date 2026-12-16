@@ -826,7 +826,7 @@ mod tests {
         );
         assert!(missing.is_empty(), "scripts sin formulario ni override: {missing:?}");
         // Con el cliente instalado, el manifiesto debe coincidir con lo que hay en disco.
-        if let Ok(dir) = std::env::var("PM3GUI_CLIENT_DIR") {
+        if let Some(dir) = crate::platform::env_var("CLIENT_DIR") {
             let found = scan_scripts(Path::new(&dir));
             let mut raw = found.clone();
             for s in &mut raw {

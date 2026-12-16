@@ -12,7 +12,7 @@ pub fn dir() -> PathBuf {
 /// Texto del informe (sin secretos: PAN/pistas/titular se enmascaran).
 pub fn report(msg: &str, location: &str, thread: &str, backtrace: &str) -> String {
     let body = format!(
-        "pm3gui {}\nos: {} {}\nthread: {thread}\nlocation: {location}\nmessage: {msg}\n\nbacktrace:\n{backtrace}\n",
+        "PM3 Studio {}\nos: {} {}\nthread: {thread}\nlocation: {location}\nmessage: {msg}\n\nbacktrace:\n{backtrace}\n",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH
@@ -83,7 +83,7 @@ mod tests {
         let r = report("PAN 4111111111111111 in state", "src/x.rs:1", "main", "0: frame");
         assert!(!r.contains("4111111111111111"));
         assert!(r.contains("location: src/x.rs:1"));
-        let d = std::env::temp_dir().join(format!("pm3gui-crash-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("pm3-studio-crash-{}", std::process::id()));
         let p = write_report(&d, &r).unwrap();
         assert!(p.exists());
         let seen = take_unseen(&d);

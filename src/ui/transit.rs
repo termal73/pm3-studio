@@ -266,7 +266,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ("tr-read-felica", "hf felica rqsyscode", TrJob::FelSystems),
             (
                 "tr-read-calypso",
-                "hf calypso dump -f pm3gui-calypso",
+                "hf calypso dump -f pm3-studio-calypso",
                 TrJob::Calypso,
             ),
         ];
@@ -671,7 +671,7 @@ mod tests {
             "hf mfdes dump --aid F21190 --no-auth",
             "hf felica rqsyscode",
             "hf felica scsvcode",
-            "hf calypso dump -f pm3gui-calypso",
+            "hf calypso dump -f pm3-studio-calypso",
             &tr_::felica_rdbl_cmd(0x090F, 1),
         ] {
             assert!(crate::commands::line_is_valid(&cat, l), "{l}");

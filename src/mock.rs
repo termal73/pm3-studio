@@ -1,4 +1,4 @@
-//! Respuestas simuladas para el modo sin hardware (`PM3GUI_MOCK=1` o backend
+//! Respuestas simuladas para el modo sin hardware (`PM3STUDIO_MOCK=1` o backend
 //! "Simulado"). `hw version` y `hw tune` son capturas reales; las de tarjeta
 //! presente reproducen el formato que imprime el cliente en el commit da509461b.
 

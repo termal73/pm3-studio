@@ -388,7 +388,9 @@ pub fn aid_json_near(client_exe: &Path) -> Option<std::path::PathBuf> {
 // ---------------------------------------------------------------------------
 
 /// Tipo del JSON propio: no hay formato Iceman para la estructura de DESFire.
-pub const REPORT_TYPE: &str = "pm3gui desfire v1";
+pub const REPORT_TYPE: &str = "pm3-studio desfire v1";
+/// Tipo que escribían las versiones anteriores (pm3gui); se sigue aceptando.
+pub const LEGACY_REPORT_TYPE: &str = "pm3gui desfire v1";
 
 /// Informe de DESFire: ficha + aplicaciones → ficheros. Nunca lleva claves.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -408,7 +410,7 @@ impl Report {
     }
     pub fn from_json(t: &str) -> Result<Report, String> {
         let r: Report = serde_json::from_str(t).map_err(|e| e.to_string())?;
-        if r.file_type != REPORT_TYPE {
+        if r.file_type != REPORT_TYPE && r.file_type != LEGACY_REPORT_TYPE {
             return Err(crate::tr!("hf-json-wrong-type"));
         }
         Ok(r)
@@ -671,7 +673,7 @@ mod tests {
         let r = Report::new(parse_info(&lines(DEMO_INFO)), Vec::new());
         assert_eq!(Report::from_json(&r.to_json()).unwrap(), r);
         assert!(r.to_txt(&HashMap::new()).starts_with("MIFARE DESFire EV2\nUID: 04 2A"));
-        let dir = std::env::temp_dir().join("pm3gui-aidtest");
+        let dir = std::env::temp_dir().join("pm3-studio-aidtest");
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("aid_desfire.json");
         std::fs::write(&f, r#"[{"AID":"F48120","Vendor":"Gallagher","Country":"NZ","Name":"Gallagher Card Application Directory","Description":"","Type":"pacs"}]"#).unwrap();

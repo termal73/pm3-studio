@@ -6,19 +6,34 @@ use std::process::Command;
 
 pub const IS_WINDOWS: bool = cfg!(windows);
 
-/// `%LOCALAPPDATA%\pm3gui` en Windows, `~/.local/share/pm3gui` en Linux.
+/// Nombre de la carpeta de datos.
+pub const DATA_DIR_NAME: &str = "pm3-studio";
+/// Nombre anterior de la carpeta de datos (la app se llamaba pm3gui).
+const LEGACY_DATA_DIR_NAME: &str = "pm3gui";
+
+/// Lee `PM3STUDIO_<name>`; si no está, acepta el nombre antiguo `PM3GUI_<name>`.
+pub fn env_var(name: &str) -> Option<String> {
+    std::env::var(format!("PM3STUDIO_{name}")).or_else(|_| std::env::var(format!("PM3GUI_{name}"))).ok()
+}
+
+/// `env_var(name) == "1"`.
+pub fn env_flag(name: &str) -> bool {
+    env_var(name).as_deref() == Some("1")
+}
+
+/// `%LOCALAPPDATA%\pm3-studio` en Windows, `~/.local/share/pm3-studio` en Linux.
 pub fn data_dir() -> PathBuf {
     // Las pruebas nunca escriben en la carpeta real del usuario.
     #[cfg(test)]
     {
-        let d = std::env::temp_dir().join("pm3gui-test-data");
+        let d = std::env::temp_dir().join("pm3-studio-test-data");
         let _ = std::fs::create_dir_all(&d);
         d
     }
     #[cfg(not(test))]
     {
         // Carpeta alternativa (pruebas e2e, instalaciones portables).
-        if let Some(d) = std::env::var_os("PM3GUI_DATA_DIR") {
+        if let Some(d) = env_var("DATA_DIR") {
             let d = PathBuf::from(d);
             let _ = std::fs::create_dir_all(&d);
             return d;
@@ -26,10 +41,98 @@ pub fn data_dir() -> PathBuf {
         let base = directories::BaseDirs::new()
             .map(|b| b.data_local_dir().to_path_buf())
             .unwrap_or_else(std::env::temp_dir);
-        let d = base.join("pm3gui");
+        let d = base.join(DATA_DIR_NAME);
+        migrate_legacy_dir(&base.join(LEGACY_DATA_DIR_NAME), &d);
         let _ = std::fs::create_dir_all(&d);
         d
     }
+}
+
+/// Si `new` no existe y `old` sí, mueve los datos de `old` a `new`: primero
+/// intenta renombrar; si falla (otro volumen, permisos), copia y renombra
+/// `old` a `old.migrated`. Corrige en `config.json` las rutas que apuntaban
+/// a `old` (p. ej. el cliente dentro de `builds/`). Devuelve `true` si migró.
+pub fn migrate_legacy_dir(old: &Path, new: &Path) -> bool {
+    if new.exists() || !old.is_dir() {
+        return false;
+    }
+    if std::fs::rename(old, new).is_err() {
+        if copy_dir(old, new).is_err() {
+            let _ = std::fs::remove_dir_all(new);
+            return false;
+        }
+        let mut done = old.as_os_str().to_owned();
+        done.push(".migrated");
+        let _ = std::fs::rename(old, PathBuf::from(done));
+    }
+    let cfg = new.join("config.json");
+    if let (Ok(text), Some(o), Some(n)) = (std::fs::read_to_string(&cfg), old.to_str(), new.to_str()) {
+        let esc = |s: &str| serde_json::to_string(s).unwrap_or_default().trim_matches('"').to_string();
+        let fixed = text.replace(&esc(o), &esc(n));
+        if fixed != text {
+            let _ = std::fs::write(&cfg, fixed);
+        }
+    }
+    true
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let dst = to.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_dir(&e.path(), &dst)?;
+        } else {
+            std::fs::copy(e.path(), dst)?;
+        }
+    }
+    Ok(())
+}
+
+static NEUTRAL_PATHS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Modo capturas (e2e): a partir de aquí `shown` oculta las rutas reales.
+pub fn set_neutral_paths(on: bool) {
+    NEUTRAL_PATHS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Texto tal como se muestra en pantalla. En modo capturas sustituye la
+/// carpeta de datos, la temporal, la personal y el nombre de usuario por
+/// equivalentes neutros, para que ninguna captura enseñe rutas reales.
+pub fn shown(s: &str) -> String {
+    if !NEUTRAL_PATHS.load(std::sync::atomic::Ordering::Relaxed) {
+        return s.to_string();
+    }
+    let (data, tmp, home) = if IS_WINDOWS {
+        (r"%LOCALAPPDATA%\pm3-studio", "%TEMP%", "C:")
+    } else {
+        ("~/.local/share/pm3-studio", "/tmp", "~")
+    };
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    let trim = |p: PathBuf| p.to_string_lossy().trim_end_matches(['\\', '/']).to_string();
+    pairs.push((trim(data_dir()), data.into()));
+    pairs.push((trim(std::env::temp_dir()), tmp.into()));
+    if let Some(h) = home_dir() {
+        pairs.push((trim(h), home.into()));
+    }
+    let user = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default();
+    neutralize(s, &pairs, &user)
+}
+
+fn neutralize(s: &str, pairs: &[(String, String)], user: &str) -> String {
+    let mut out = s.to_string();
+    for (from, to) in pairs.iter().filter(|(f, _)| f.len() > 3) {
+        out = out.replace(from.as_str(), to);
+        let alt = from.replace('\\', "/");
+        if alt != *from {
+            out = out.replace(&alt, &to.replace('\\', "/"));
+        }
+    }
+    if user.len() >= 3 {
+        out = out.replace(user, "user");
+    }
+    out
 }
 
 pub fn builds_dir() -> PathBuf {
@@ -234,5 +337,56 @@ mod tests {
     fn configured_client_first() {
         let c = client_candidates(Some(Path::new("/opt/pm3/proxmark3")));
         assert_eq!(c[0], PathBuf::from("/opt/pm3/proxmark3"));
+    }
+
+    #[test]
+    fn migrates_legacy_data_dir() {
+        let root = std::env::temp_dir().join(format!("pm3-studio-mig-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let old = root.join(LEGACY_DATA_DIR_NAME);
+        let new = root.join(DATA_DIR_NAME);
+        std::fs::create_dir_all(old.join("dumps")).unwrap();
+        std::fs::write(old.join("dumps").join("a.bin"), [1u8, 2, 3]).unwrap();
+        let client = old.join("builds").join("proxmark3.exe");
+        let cfg = serde_json::json!({ "client_path": client.to_str().unwrap() }).to_string();
+        std::fs::write(old.join("config.json"), cfg).unwrap();
+
+        assert!(migrate_legacy_dir(&old, &new));
+        assert!(!old.exists());
+        assert_eq!(std::fs::read(new.join("dumps").join("a.bin")).unwrap(), [1, 2, 3]);
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(new.join("config.json")).unwrap()).unwrap();
+        assert_eq!(v["client_path"].as_str().unwrap(), new.join("builds").join("proxmark3.exe").to_str().unwrap());
+
+        // Ya migrado: no toca nada aunque reaparezca la carpeta antigua.
+        std::fs::create_dir_all(&old).unwrap();
+        assert!(!migrate_legacy_dir(&old, &new));
+        assert!(old.exists());
+        // Sin carpeta antigua: nada que hacer.
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(!migrate_legacy_dir(&old, &new));
+        assert!(!new.exists());
+    }
+
+    #[test]
+    fn copy_dir_copies_tree() {
+        let root = std::env::temp_dir().join(format!("pm3-studio-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("a").join("b")).unwrap();
+        std::fs::write(root.join("a").join("b").join("x"), "x").unwrap();
+        copy_dir(&root.join("a"), &root.join("c")).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("c").join("b").join("x")).unwrap(), "x");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn neutralize_hides_real_paths() {
+        let pairs = vec![
+            (r"C:\Users\Jo\AppData\Local\pm3-studio".to_string(), r"%LOCALAPPDATA%\pm3-studio".to_string()),
+            (r"C:\Users\Jo".to_string(), "C:".to_string()),
+        ];
+        let s = r"loaded `C:\Users\Jo\Tools\proxmark3\client\x` and C:/Users/Jo/AppData/Local/pm3-studio/dumps by jdoe";
+        let out = neutralize(s, &pairs, "jdoe");
+        assert_eq!(out, r"loaded `C:\Tools\proxmark3\client\x` and %LOCALAPPDATA%/pm3-studio/dumps by user");
+        assert_eq!(shown("sin cambios"), "sin cambios");
     }
 }

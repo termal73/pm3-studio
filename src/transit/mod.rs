@@ -714,7 +714,9 @@ pub fn felica_rdbl_cmd(service: u16, block: u8) -> String {
 // ---------------------------------------------------------------------------
 
 /// Marca de los informes que guarda la app en la carpeta de volcados.
-pub const REPORT_TYPE: &str = "pm3gui-transit";
+pub const REPORT_TYPE: &str = "pm3-studio-transit";
+/// Tipo que escribían las versiones anteriores (pm3gui); se sigue aceptando.
+const LEGACY_REPORT_TYPE: &str = "pm3gui-transit";
 
 #[derive(Serialize)]
 struct Report<'a> {
@@ -826,7 +828,7 @@ pub fn report_html(v: &TransitView) -> String {
 /// Para la biblioteca: (tipo, descripción) de un informe de transporte.
 pub fn library_card(data: &[u8]) -> Option<String> {
     let v: serde_json::Value = serde_json::from_slice(data).ok()?;
-    (v.get("type")?.as_str()? == REPORT_TYPE).then(|| {
+    [REPORT_TYPE, LEGACY_REPORT_TYPE].contains(&v.get("type")?.as_str()?).then(|| {
         v.get("card")
             .and_then(|c| c.as_str())
             .unwrap_or("")

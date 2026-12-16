@@ -487,8 +487,8 @@ use crate::transit::TrJob;
 use crate::ui::{App, Job, ToastKind};
 
 /// Ficheros temporales de lectura (sin ruta: el cliente los deja en la carpeta de volcados).
-const VERIFY_FILE: &str = "pm3gui-ndef-verify";
-const READ_FILE: &str = "pm3gui-ndef-read";
+const VERIFY_FILE: &str = "pm3-studio-ndef-verify";
+const READ_FILE: &str = "pm3-studio-ndef-read";
 const DEMO_TITLE: &str = "Documentación del taller"; // i18n-ok: dato sintético de la demo
 
 #[derive(Clone, Debug, PartialEq)]

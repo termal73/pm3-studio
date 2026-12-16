@@ -451,7 +451,7 @@ impl Read {
     /// Resumen enmascarado para la biblioteca (lo único que se guarda por defecto).
     pub fn masked_json(&self) -> String {
         let mut m = serde_json::Map::new();
-        m.insert("FileType".into(), "pm3gui emv summary".into());
+        m.insert("FileType".into(), "pm3-studio emv summary".into());
         for (k, val) in self.summary(false) {
             m.insert(k.trim_start_matches("hf-emv-").into(), serde_json::Value::String(val));
         }
@@ -475,7 +475,7 @@ impl Read {
             }
         }
         let mut m = serde_json::Map::new();
-        m.insert("FileType".into(), "pm3gui emv full".into());
+        m.insert("FileType".into(), "pm3-studio emv full".into());
         m.insert("tags".into(), serde_json::Value::Object(tags));
         serde_json::to_string_pretty(&serde_json::Value::Object(m)).unwrap_or_default()
     }

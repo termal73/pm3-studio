@@ -151,7 +151,7 @@ impl LfState {
     }
 }
 
-/// Estados e2e de los paneles LF (capturas con `PM3GUI_E2E=1`). `false` si
+/// Estados e2e de los paneles LF (capturas con `PM3STUDIO_E2E=1`). `false` si
 /// `state` no es de este paquete.
 pub fn e2e_state(app: &mut App, state: &str) -> bool {
     let demo = |cmd: &str| crate::ansi::to_plain_lines(&crate::mock::respond(cmd).0);

@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn scans_and_filters() {
-        let dir = std::env::temp_dir().join(format!("pm3gui-lib-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("pm3-studio-lib-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let d = crate::mock::mock_dump();
         std::fs::write(dir.join("hf-mf-3AF73501-dump.bin"), d.to_bin()).unwrap();

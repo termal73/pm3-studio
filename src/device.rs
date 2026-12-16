@@ -165,8 +165,8 @@ pub const UDEV_RULE_UUCP: &str = include_str!("../assets/77-pm3-usb-device-black
 pub const UDEV_RULE_NAME: &str = "77-pm3-usb-device-blacklist.rules";
 /// Regla adicional que concede acceso inmediato al usuario de la sesión activa
 /// (systemd-logind), sin cerrar sesión. Debe ordenarse antes de 73-seat-late.rules.
-pub const UACCESS_RULE_NAME: &str = "70-pm3gui-uaccess.rules";
-pub const UACCESS_RULE: &str = "# pm3gui: acceso al Proxmark3 para el usuario de la sesión activa\n\
+pub const UACCESS_RULE_NAME: &str = "70-pm3-studio-uaccess.rules";
+pub const UACCESS_RULE: &str = "# PM3 Studio: acceso al Proxmark3 para el usuario de la sesión activa\n\
 SUBSYSTEM==\"tty\", ATTRS{idVendor}==\"9ac4\", ATTRS{idProduct}==\"4b8f\", TAG+=\"uaccess\"\n\
 SUBSYSTEM==\"tty\", ATTRS{idVendor}==\"2d2d\", ATTRS{idProduct}==\"504d\", TAG+=\"uaccess\"\n\
 SUBSYSTEM==\"tty\", ATTRS{idVendor}==\"502d\", ATTRS{idProduct}==\"502d\", TAG+=\"uaccess\"\n";
@@ -350,7 +350,7 @@ mod tests {
         let f = LinuxFacts {
             os_id: "ubuntu".into(),
             os_like: "debian".into(),
-            groups: parse_groups("cristian adm sudo\n"),
+            groups: parse_groups("alice adm sudo\n"),
             port: Some("/dev/ttyACM0".into()),
             access: Some(PortAccess::Denied),
             udev_rule: false,
@@ -365,7 +365,7 @@ mod tests {
                 LinuxIssue::ModemManagerActive
             ]
         );
-        assert_eq!(d[0].fix_command("cristian"), "sudo usermod -aG dialout cristian");
+        assert_eq!(d[0].fix_command("alice"), "sudo usermod -aG dialout alice");
         assert!(d[2].fix_command("x").contains("systemctl stop ModemManager"));
     }
 
@@ -393,7 +393,7 @@ mod tests {
 
     #[test]
     fn rule_detection_in_dir() {
-        let dir = std::env::temp_dir().join(format!("pm3gui-udev-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("pm3-studio-udev-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert!(!udev_rule_present(&[&dir]));
         std::fs::write(dir.join(UDEV_RULE_NAME), UDEV_RULE_DIALOUT).unwrap();
@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn by_id_dir() {
-        let dir = std::env::temp_dir().join(format!("pm3gui-byid-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("pm3-studio-byid-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert!(by_id_links(&dir).is_empty());
         assert!(by_id_links(&dir.join("no-existe")).is_empty());

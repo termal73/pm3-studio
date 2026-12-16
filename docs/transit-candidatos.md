@@ -1,7 +1,7 @@
 # Tarjetas de transporte candidatas
 
 Tarjetas que el cliente da509461b puede leer **sin claves del operador** y que tienen un
-descodificador público, pero que pm3gui todavía no interpreta. Es una lista de trabajo
+descodificador público, pero que PM3 Studio todavía no interpreta. Es una lista de trabajo
 para futuras versiones (paquete C, R-83). Nada de esta lista está implementado.
 
 Ya implementadas: Calypso/Intercode (Navigo, MOBIB, Lisboa Viva y otras redes Intercode),
@@ -14,7 +14,7 @@ Fuentes revisadas:
 - Firmware de Flipper Zero, commit `430e9978c6e744e58a19f50d28df90b85cf31612`, GPL-3.0,
   `applications/main/nfc/plugins/supported_cards/`.
 
-pm3gui es GPL-3.0-or-later, así que portar estos descodificadores es compatible si se cita
+PM3 Studio es GPL-3.0-or-later, así que portar estos descodificadores es compatible si se cita
 el fichero y el commit, como en los ya hechos.
 
 Criterios:
@@ -55,7 +55,7 @@ Se leen con `hf felica rqservice` y `hf felica rdbl`, igual que Suica.
 
 | Tarjeta | Región | Lectura en el cliente | Fuente | Notas |
 |---|---|---|---|---|
-| T-Money | Corea del Sur | `hf ksx6924 info`, `hf ksx6924 balance` (orden propia del cliente) | Metrodroid `tmoney/TMoneyTransitData.kt` | `preview`. El cliente ya muestra el saldo. pm3gui podría añadir el historial con `hf 14a apdu`. |
+| T-Money | Corea del Sur | `hf ksx6924 info`, `hf ksx6924 balance` (orden propia del cliente) | Metrodroid `tmoney/TMoneyTransitData.kt` | `preview`. El cliente ya muestra el saldo. PM3 Studio podría añadir el historial con `hf 14a apdu`. |
 | Beijing, Shanghai, T-Union, Wuhan Tong, Shenzhen Tong (PBOC) | China | `hf 14a apdu` (SELECT por AID o nombre: `PBOC`, `PAY.SZT`, `AP1.WHCTC`, `A000000632010105`) | Metrodroid `china/*.kt` | Saldo e historial en registros libres. Haría falta una secuencia de APDU propia. |
 | Snapper | Nueva Zelanda | `hf 14a apdu` (KS X 6924, SFI 3 y 4) | Metrodroid `snapper/SnapperTransitData.kt` | `preview`. Misma familia que T-Money. |
 | EZ-Link / NETS FlashPay (CEPAS) | Singapur | `hf 14b apdu` con las órdenes CEPAS | Metrodroid `ezlink/EZLinkTransitData.kt`, `CEPASPurse.kt`, `CEPASHistory.kt` | Saldo e historial libres. El cliente no tiene orden CEPAS dedicada. |

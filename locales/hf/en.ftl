@@ -338,7 +338,7 @@ hf-auc-dom-cashback = domestic cashback
 hf-auc-int-cashback = international cashback
 
 ## Crashes
-hf-crash-title = pm3gui closed because of an error
+hf-crash-title = PM3 Studio closed because of an error
 hf-crash-body = The previous session ended with an internal error. The report (no keys or payment data) is at:
     { $file }
     Attach it when reporting the problem.

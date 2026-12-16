@@ -57,7 +57,7 @@ impl FwState {
                 if let Some(d) = self.download.as_mut() {
                     d.progress = 1.0;
                     d.text = match r {
-                        Ok(p) => tr!("dl-done", path = p.to_string_lossy().to_string()),
+                        Ok(p) => tr!("dl-done", path = crate::platform::shown(&p.to_string_lossy())),
                         Err(e) => tr!("dl-failed", err = e),
                     };
                     d.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -222,7 +222,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         let dir = c.dir.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
                         let parent = c.dir.parent().and_then(|p| p.file_name()).map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
                         ui.label(RichText::new(tr!("client-path")).color(t.muted));
-                        ui.label(RichText::new(format!("…/{parent}/{dir}")).monospace()).on_hover_text(c.exe.to_string_lossy());
+                        ui.label(RichText::new(format!("…/{parent}/{dir}")).monospace()).on_hover_text(crate::platform::shown(&c.exe.to_string_lossy()));
                         ui.end_row();
                     }
                 });
@@ -266,7 +266,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         // Builds instalados
         {
             w::subheading(ui, &t, &tr!("builds"));
-            ui.label(RichText::new(crate::platform::builds_dir().to_string_lossy()).small().monospace().color(t.muted));
+            ui.label(RichText::new(crate::platform::shown(&crate::platform::builds_dir().to_string_lossy())).small().monospace().color(t.muted));
             let builds = crate::platform::installed_builds();
             if builds.is_empty() {
                 ui.label(RichText::new(tr!("no-builds")).color(t.muted));
@@ -339,8 +339,8 @@ pub fn wizard_dialog(app: &mut App, ctx: &egui::Context) {
         ui.add_space(6.0);
         egui::Grid::new("plan").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
             w::kv(ui, &t, &tr!("port"), &wz.plan.port, true);
-            w::kv(ui, &t, "bootrom", &wz.plan.bootrom.to_string_lossy(), true);
-            w::kv(ui, &t, "fullimage", &wz.plan.fullimage.to_string_lossy(), true);
+            w::kv(ui, &t, "bootrom", &crate::platform::shown(&wz.plan.bootrom.to_string_lossy()), true);
+            w::kv(ui, &t, "fullimage", &crate::platform::shown(&wz.plan.fullimage.to_string_lossy()), true);
         });
         if wz.replug {
             ui.add_space(8.0);

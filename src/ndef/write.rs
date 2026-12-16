@@ -475,11 +475,11 @@ mod tests {
     #[test]
     fn read_back_helpers() {
         let lines: Vec<String> =
-            ["[+] Saved 21 bytes to binary file `C:\\x\\pm3gui-ndef-verify.bin`".to_string()]
+            ["[+] Saved 21 bytes to binary file `C:\\x\\pm3-studio-ndef-verify.bin`".to_string()]
                 .to_vec();
         assert_eq!(
             saved_binary_path(&lines).as_deref(),
-            Some("C:\\x\\pm3gui-ndef-verify.bin")
+            Some("C:\\x\\pm3-studio-ndef-verify.bin")
         );
         let rows = vec![
             "[=] #  1        |lck| ascii".to_string(),

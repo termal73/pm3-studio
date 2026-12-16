@@ -506,14 +506,14 @@ pub fn inspect_dump(data: &[u8], name: &str) -> Option<(String, Option<String>)>
             "fudan" => "Fudan",
             "lto" => "LTO-CM",
             "felica lite" => "FeliCa Lite",
-            "pm3gui emv summary" | "pm3gui emv full" => "EMV",
-            desfire::REPORT_TYPE => "MIFARE DESFire",
+            "pm3-studio emv summary" | "pm3-studio emv full" | "pm3gui emv summary" | "pm3gui emv full" => "EMV",
+            desfire::REPORT_TYPE | desfire::LEGACY_REPORT_TYPE => "MIFARE DESFire",
             _ => return None,
         };
         let c = &v["Card"];
         let uid = match ft {
-            desfire::REPORT_TYPE => v["info"]["uid"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64()).map(|x| format!("{x:02X}")).collect::<String>()),
-            "pm3gui emv summary" | "pm3gui emv full" => None,
+            desfire::REPORT_TYPE | desfire::LEGACY_REPORT_TYPE => v["info"]["uid"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64()).map(|x| format!("{x:02X}")).collect::<String>()),
+            "pm3-studio emv summary" | "pm3-studio emv full" | "pm3gui emv summary" | "pm3gui emv full" => None,
             _ => ["UID", "CSN", "IDm"].iter().find_map(|k| c[*k].as_str()).map(str::to_string),
         };
         return Some((card.to_string(), uid.filter(|u| !u.is_empty())));

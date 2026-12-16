@@ -172,7 +172,7 @@ fn agent(redirects: u32) -> ureq::Agent {
         .redirects(redirects)
         .timeout_connect(std::time::Duration::from_secs(10))
         .timeout_read(std::time::Duration::from_secs(60))
-        .user_agent("pm3gui")
+        .user_agent("pm3-studio")
         .build()
 }
 

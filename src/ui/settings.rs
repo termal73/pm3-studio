@@ -60,7 +60,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.set_width(ui.available_width());
             w::subheading(ui, &t, &tr!("client-section"));
             let detected = app.client();
-            ui.label(RichText::new(detected.as_ref().map(|c| c.exe.to_string_lossy().to_string()).unwrap_or_else(|| tr!("err-no-client"))).monospace().color(if detected.is_some() { t.text } else { t.danger }));
+            ui.label(RichText::new(detected.as_ref().map(|c| crate::platform::shown(&c.exe.to_string_lossy())).unwrap_or_else(|| tr!("err-no-client"))).monospace().color(if detected.is_some() { t.text } else { t.danger }));
             ui.horizontal(|ui| {
                 // diálogo no bloqueante (crate::filedlg)
                 if ui.add_enabled(!crate::filedlg::is_open_keyed("settings-client"), egui::Button::new(format!("{}  {}", ic::FOLDER_OPEN, tr!("choose-client")))).clicked() {
@@ -103,7 +103,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         crate::theme::card(ui, &t, |ui| {
             ui.set_width(ui.available_width());
             w::subheading(ui, &t, &tr!("data-folder"));
-            ui.label(RichText::new(crate::platform::data_dir().to_string_lossy()).monospace().small());
+            ui.label(RichText::new(crate::platform::shown(&crate::platform::data_dir().to_string_lossy())).monospace().small());
             if ui.button(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-folder"))).clicked() {
                 crate::platform::open_external(&crate::platform::data_dir().to_string_lossy());
             }

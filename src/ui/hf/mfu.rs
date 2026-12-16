@@ -199,7 +199,7 @@ fn emu_card(app: &mut App, ui: &mut egui::Ui) {
         let ok = app.connected() && !app.busy();
         ui.horizontal(|ui| {
             if ui.add_enabled(ok, egui::Button::new(format!("{}  {}", ic::UPLOAD, tr!("hf-eload")))).clicked()
-                && let Some(p) = view::temp_file(&format!("pm3gui-emu-{}.bin", d.uid()), &d.to_bin())
+                && let Some(p) = view::temp_file(&format!("pm3-studio-emu-{}.bin", d.uid()), &d.to_bin())
             {
                 view::start(app, &format!("hf mfu eload -f \"{}\"", p.display()), "hf mfu", "eload");
             }

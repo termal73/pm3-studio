@@ -40,7 +40,7 @@ fn main() {
     crash::install();
     crash::notify_previous();
     if let Err(e) = ui::run() {
-        eprintln!("pm3gui: {e}");
+        eprintln!("pm3-studio: {e}");
         std::process::exit(1);
     }
 }

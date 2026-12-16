@@ -1,5 +1,5 @@
 ﻿[package]
-name = "pm3gui"
+name = "pm3-studio"
 version = "0.1.0"
 edition = "2024"
 description = "Interfaz grÃ¡fica nativa para Proxmark3 (Iceman/RRG)"

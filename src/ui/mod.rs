@@ -220,10 +220,14 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         let e2e = chrome::E2e::from_env();
         let mut settings = Settings::load();
-        // PM3GUI_E2E_REAL=1: capturas contra el dispositivo real (solo órdenes de lectura).
+        // PM3STUDIO_E2E_REAL=1: capturas contra el dispositivo real (solo órdenes de lectura).
         if e2e.is_some() {
-            let real = std::env::var("PM3GUI_E2E_REAL").ok().as_deref() == Some("1");
+            crate::platform::set_neutral_paths(true);
+            let real = crate::platform::env_flag("E2E_REAL");
             settings.backend = if real { Backend::Persistent } else { Backend::Mock };
+        } else if crate::platform::env_flag("MOCK") {
+            // PM3STUDIO_MOCK=1: sin hardware, con respuestas simuladas.
+            settings.backend = Backend::Mock;
         }
         i18n::set_lang(i18n::resolve(settings.lang));
         let os_dark = crate::sysinfo::os_prefers_dark();
@@ -421,7 +425,7 @@ impl App {
     }
 
     pub fn push_console_text(&mut self, s: &str) {
-        self.term.feed_str(s);
+        self.term.feed_str(&crate::platform::shown(s));
         self.drain_term();
     }
 
@@ -451,7 +455,11 @@ impl App {
                     }
                 }
                 SessionEvent::Output { job, bytes } => {
-                    self.term.feed(&bytes);
+                    // En modo capturas, sin rutas reales en la consola.
+                    match std::str::from_utf8(&bytes).map(|s| (s, crate::platform::shown(s))) {
+                        Ok((s, n)) if n != s => self.term.feed_str(&n),
+                        _ => self.term.feed(&bytes),
+                    }
                     self.drain_term();
                     let text = String::from_utf8_lossy(&bytes).to_string();
                     match self.jobs.get(&job) {
@@ -687,11 +695,11 @@ impl eframe::App for App {
 pub fn run() -> eframe::Result<()> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("pm3gui")
+            .with_title("PM3 Studio")
             .with_decorations(false)
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([980.0, 640.0]),
         ..Default::default()
     };
-    eframe::run_native("pm3gui", opts, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    eframe::run_native("PM3 Studio", opts, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }

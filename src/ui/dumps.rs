@@ -79,7 +79,7 @@ pub fn import_paths(app: &mut App, paths: Vec<std::path::PathBuf>) {
                 app.dumps.import_report.push((name, msg, true));
             }
             Ok(Imported::Keys(k)) => {
-                let p = dir.join("pm3gui-user-keys.dic");
+                let p = dir.join("pm3-studio-user-keys.dic");
                 let mut cur = std::fs::read_to_string(&p).unwrap_or_default();
                 let have = export::parse_key_list(&cur);
                 let mut added = 0;

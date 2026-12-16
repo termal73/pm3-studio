@@ -347,7 +347,7 @@ impl LiteDump {
                 blocks.insert(format!("{n:02X}"), serde_json::Value::String(hex(b)));
             }
         }
-        let v = serde_json::json!({"Created": "pm3gui", "FileType": "felica lite", "Card": {"IDm": hex(&self.idm), "PMm": hex(&self.pmm)}, "blocks": blocks});
+        let v = serde_json::json!({"Created": "PM3 Studio", "FileType": "felica lite", "Card": {"IDm": hex(&self.idm), "PMm": hex(&self.pmm)}, "blocks": blocks});
         serde_json::to_string_pretty(&v).unwrap_or_default()
     }
 

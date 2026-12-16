@@ -1,4 +1,4 @@
-//! Respuestas simuladas de las órdenes HF (`PM3GUI_MOCK=1` y
+//! Respuestas simuladas de las órdenes HF (`PM3STUDIO_MOCK=1` y
 //! capturas e2e). Reproducen el formato del cliente da509461b con datos
 //! sintéticos: UID inventados, PAN de prueba público 4111…, nada real.
 

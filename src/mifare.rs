@@ -239,7 +239,7 @@ impl Dump {
         }
         let b0 = &self.blocks[0];
         let v = serde_json::json!({
-            "Created": "pm3gui",
+            "Created": "PM3 Studio",
             "FileType": "mfc v2",
             "Card": {
                 "UID": hex(&b0[0..4]),

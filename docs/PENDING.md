@@ -1,6 +1,6 @@
-# pm3gui: trabajo pendiente (especificación para los paquetes A, B y C)
+# PM3 Studio: trabajo pendiente (especificación para los paquetes A, B y C)
 
-Este documento contiene todo lo que falta por hacer en pm3gui. Lo leerán agentes que no tienen otro contexto, así que contiene todo lo necesario.
+Este documento contiene todo lo que falta por hacer en PM3 Studio. Lo leerán agentes que no tienen otro contexto, así que contiene todo lo necesario.
 
 - Las partes 1 a 5 son el marco común: estado actual, reglas globales, convenciones del código y reparto en paquetes.
 - El **Anexo R** reproduce **íntegro y sin resumir** el texto de cada requisito (R-08 … R-86) tal como lo pidió el usuario, en inglés. **Es normativo**: si una lista de este documento y el anexo discrepan, manda el anexo. Cada tarea de los paquetes remite a su R-xx; léelo entero antes de empezar esa tarea.
@@ -16,7 +16,7 @@ Hay una app Rust (eframe/egui 0.38) para Windows y Linux, verificada con `cargo 
 
 | Área | Qué hay | Dónde |
 |---|---|---|
-| Sesión con el cliente | Proceso `proxmark3` persistente por stdin, con un centinela `rem PM3GUI_<n>` → `remark: PM3GUI_<n>` para saber cuándo acaba cada orden. Backends Persistent, Spawn (`-c`) y Mock. Cancelación. `--incognito`. | `src/session.rs` |
+| Sesión con el cliente | Proceso `proxmark3` persistente por stdin, con un centinela `rem PM3STUDIO_<n>` → `remark: PM3STUDIO_<n>` para saber cuándo acaba cada orden. Backends Persistent, Spawn (`-c`) y Mock. Cancelación. `--incognito`. | `src/session.rs` |
 | Dispositivo | Detección por VID/PID (`device::classify`, `pick_port`), conexión automática, conexión en caliente, tarjeta de `hw version`, `hw tune` con veredicto, nota RDV4, panel "Solucionar" de Linux | `src/device.rs`, `src/ui/device.rs`, `src/parse/hw.rs` |
 | LF | `lf search` analizado y auto-detección que salta al protocolo. Hay un **panel genérico por protocolo**, generado desde commands.json: lectura (salida clave/valor), formulario de clonado con confirmación, formulario de simulación y prueba de lector (`brute`) plegada con casilla "Entiendo". Hay un panel T55xx (detect/dump). **No hay** paneles específicos por protocolo: ni decodificadores propios, ni codificadores, ni formatos impresos, ni lotes, ni Flipper `.rfid`. | `src/ui/lf.rs`, `src/parse/lf.rs` |
 | HF | `hf search` analizado (UID/ATQA/SAK/tipos/mágicas/PRNG). Hay un **panel genérico por familia**, generado desde commands.json: botones de lectura sin parámetros, salida clave/valor, simulación, lista de órdenes y banner de límites (`limits_key`). Hay un **panel MIFARE Classic completo**: autopwn con progreso, editor de sectores con roles y bits de acceso, abrir/guardar, restauración normal/gen1 `cload`/gen2 y `csetblk`. El modelo `mifare::Dump` ya admite Mini/1K/2K/4K. | `src/ui/hf.rs`, `src/parse/hf.rs`, `src/mifare.rs` |
@@ -39,7 +39,7 @@ Hay una app Rust (eframe/egui 0.38) para Windows y Linux, verificada con `cargo 
 - `hf mf autopwn` se puede ejecutar **una vez** y solo si hay una tarjeta presente. No lo repitas en bucle.
 - Se permite un `lf em 410x sim` corto, un `hf 14a sim` (arrancar y parar desde la GUI) y un sniff corto. También una simulación breve de Thinfilm o Texkom desde la GUI.
 - Prueba las escrituras, el clonado y el flasheo con el backend Mock o el modo de prueba (`settings.dry_run`: las órdenes destructivas no se envían).
-- Al terminar no puede quedar ningún `proxmark3.exe` ni `pm3gui.exe` vivo ocupando el puerto.
+- Al terminar no puede quedar ningún `proxmark3.exe` ni `pm3-studio.exe` vivo ocupando el puerto.
 - Hardware de cada familia: el apartado "Hardware" de cada R-xx dice qué se puede ejecutar y prevalece si es más restrictivo.
 
 ### 2.2 Órdenes del cliente
@@ -86,7 +86,7 @@ Cada familia tiene un panel de límites que dice qué **no** puede hacer la Easy
 - Informe final: funciones hechas, cobertura por protocolo o familia, qué se verificó con hardware (con extractos, enmascarados si son datos sensibles), capturas revisadas (descríbelas antes de borrarlas), limitaciones y Limpieza.
 
 ### 2.9 Identidad de los commits
-- Autor exacto `Cristian <>`: `git -c user.name=Cristian -c user.email= commit …`. **Nunca** uses un correo de trabajo.
+- Autor de los commits: el del mantenedor, sin correo corporativo.
 - Última línea del mensaje: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Mensajes en español, con commits pequeños por tarea. No subas `dist/`, `target/`, `.omc/` ni volcados de tarjetas reales.
 
@@ -167,18 +167,18 @@ Widgets en `src/ui/widgets.rs`: `header`, `subheading`, `banner(ui,t,color,icon,
 - Pruebas unitarias **dentro de cada módulo** (`#[cfg(test)] mod tests`).
 - Muestras reales en `tests/samples/` con ANSI tal cual (`*.ansi.txt`). Cada paquete usa su subcarpeta: `tests/samples/hf/`, `tests/samples/lf/`, `tests/samples/transit/` (esta, solo sintéticos).
 - Carga: `include_str!("../../tests/samples/hf/x.ansi.txt")` + `crate::ansi::to_plain_lines`.
-- En pruebas, `platform::data_dir()` devuelve `%TEMP%/pm3gui-test-data`: nunca escribas en el directorio de datos real.
+- En pruebas, `platform::data_dir()` devuelve `%TEMP%/pm3-studio-test-data`: nunca escribas en el directorio de datos real.
 - Pruebas de cobertura del catálogo: si añades paneles, añade su prueba de cobertura. Por ejemplo, "cada subárbol `lf *` con `reader`/`demod` tiene una definición de protocolo", y lo mismo para `hf *`.
 
 ### 3.7 Datos de la app
-`platform::data_dir()`: `%LOCALAPPDATA%\pm3gui` o `~/.local/share/pm3gui`; se cambia con `PM3GUI_DATA_DIR`. Dentro están `dumps/`, `builds/`, `library.json` y `settings.json`. El almacén de claves y los ficheros de lotes también irán ahí (paquete B).
+`platform::data_dir()`: `%LOCALAPPDATA%\pm3-studio` o `~/.local/share/pm3-studio`; se cambia con `PM3STUDIO_DATA_DIR`. Dentro están `dumps/`, `builds/`, `library.json` y `settings.json`. El almacén de claves y los ficheros de lotes también irán ahí (paquete B).
 
 ### 3.8 Modo e2e (revisión visual sin tocar el PC del usuario)
-- `PM3GUI_E2E=1`: guion de secciones que guarda PNG con `ViewportCommand::Screenshot`.
-- `PM3GUI_E2E_DIR=<carpeta>`: dónde se guardan.
-- `PM3GUI_E2E_ONLY=<sección>`: solo una sección.
-- `PM3GUI_E2E_REAL=1`: usa el backend Persistent con la Proxmark real; si no, Mock.
-- `PM3GUI_DATA_DIR`: directorio de datos aislado.
+- `PM3STUDIO_E2E=1`: guion de secciones que guarda PNG con `ViewportCommand::Screenshot`.
+- `PM3STUDIO_E2E_DIR=<carpeta>`: dónde se guardan.
+- `PM3STUDIO_E2E_ONLY=<sección>`: solo una sección.
+- `PM3STUDIO_E2E_REAL=1`: usa el backend Persistent con la Proxmark real; si no, Mock.
+- `PM3STUDIO_DATA_DIR`: directorio de datos aislado.
 - Los pasos están en `src/ui/chrome.rs` (`struct E2E`). Cada paquete añade los pasos de sus paneles en su propio bloque.
 
 ---
@@ -430,7 +430,7 @@ Hardware del paquete C: solo lectura (`hf search`, `hf 14b info`, `hf mfdes info
 - [ ] Analizadores con muestras reales y pruebas de ida y vuelta.
 - [ ] `cargo build --release`, `cargo clippy --all-targets` y `cargo test` en verde.
 - [ ] Ficheros compartidos tocados solo en tus líneas `[A]`/`[B]`/`[C]`.
-- [ ] Commit `Cristian <>` + trailer; sin artefactos; Limpieza hecha.
+- [ ] Commit con el autor del mantenedor + trailer; sin artefactos; Limpieza hecha.
 
 ---
 
