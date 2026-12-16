@@ -101,6 +101,18 @@ fn mask_after(line: &str, from: usize) -> String {
     format!("{a}{masked}")
 }
 
+/// Filtro de la consola: enmascara salvo que el usuario haya pulsado
+/// "Mostrar" en el panel EMV (solo dura la sesión).
+pub fn console(reveal: bool, text: &str) -> std::borrow::Cow<'_, str> {
+    if reveal {
+        std::borrow::Cow::Borrowed(text)
+    } else if text.contains('\n') {
+        std::borrow::Cow::Owned(redact(text))
+    } else {
+        std::borrow::Cow::Owned(redact_line(text))
+    }
+}
+
 /// Una línea suelta: campos con nombre, Luhn y TLV dentro del hex.
 pub fn redact_line(line: &str) -> String {
     let t = crate::ansi::strip_level(line).trim_start();
@@ -239,6 +251,14 @@ mod tests {
     use super::*;
 
     // Todos los PAN de estas pruebas son números de prueba públicos (Visa 4111…).
+    #[test]
+    fn console_filter() {
+        let l = "[=] PAN...................... 4111 1111 1111 1111";
+        assert_eq!(console(true, l), l);
+        assert!(console(false, l).ends_with("•••• •••• •••• 1111"));
+        assert!(!console(false, &format!("{l}\n[=] otra")).contains("4111 1111 1111 1111"));
+    }
+
     #[test]
     fn luhn_and_pan() {
         assert!(luhn_ok("4111111111111111"));
