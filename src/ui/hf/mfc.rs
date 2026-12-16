@@ -41,6 +41,10 @@ pub struct MfcExtra {
     pub collapsed: std::collections::HashSet<usize>,
     pub full_view: bool,
     pub magic_out: Vec<String>,
+    /// Bloque seleccionado en la rejilla hex.
+    pub sel_block: Option<usize>,
+    /// Modo e2e: desplaza la vista hasta el editor.
+    pub e2e_editor: bool,
 }
 
 /// Tamaño activo: forzado › `hf mf info` › `hf search` › volcado › 1K.
@@ -163,39 +167,21 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
     view::title(ui, &t, "MIFARE Classic", "hf mf"); // i18n-ok: nombre de producto
     size_row(app, ui);
     ui.add_space(8.0);
+    // De arriba abajo: analizar, recuperar claves, clonar, editar, avanzado.
     info_card(app, ui);
     autopwn_card(app, ui);
-    crate::ui::context::panel(app, ui, "hf mf", Some(export_tab));
-    view::verify_card_for(app, ui, "hf mf");
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        let open = !app.hf.dlg.is_open();
-        if ui.add_enabled(open, egui::Button::new(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-dump")))).clicked() {
-            view::open_file(app, ui.ctx(), "mf-open", &["bin", "eml", "json", "nfc", "mct", "mfd"]);
-        }
-        let f = size(app).flag();
-        view::run_btn(app, ui, &format!("{}  {}", ic::DOWNLOAD, tr!("hf-mf-dump")), &format!("hf mf dump {f}"), "hf mf", "dump");
-        if app.hf.dump.is_some() {
-            if ui.add_enabled(open, egui::Button::new(format!("{}  {}", ic::FLOPPY_DISK, tr!("save-as")))).clicked() {
-                save_dialog(app, ui.ctx());
-            }
-            if app.hf.dump != app.hf.original {
-                w::badge(ui, &t, &tr!("modified"), t.hex_modified);
-            }
-            if let Some(p) = &app.hf.dump_path {
-                ui.label(RichText::new(p.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default()).monospace().color(t.muted));
-            }
-        }
-    });
+    if app.hf.mfc.e2e_editor {
+        ui.scroll_to_cursor(Some(egui::Align::TOP));
+    }
+    if app.hf.dump.is_some() {
+        clone_card(app, ui);
+        ui.add_space(12.0);
+    }
+    dump_toolbar(app, ui);
     ui.add_space(8.0);
     if app.hf.dump.is_none() {
         w::empty(ui, &t, ic::KEY, &tr!("mf-empty"), &tr!("mf-empty-hint"));
     } else {
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut app.hf.mfc.full_view, false, tr!("hf-view-sector"));
-            ui.selectable_value(&mut app.hf.mfc.full_view, true, tr!("hf-view-all"));
-        });
-        ui.add_space(6.0);
         if app.hf.mfc.full_view {
             full_view(app, ui);
         } else {
@@ -203,12 +189,47 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
         }
         ui.add_space(12.0);
         mad_card(app, ui);
-        write_card(app, ui);
-        ui.add_space(12.0);
         emu_card(app, ui);
     }
     ui.add_space(12.0);
+    crate::ui::context::panel(app, ui, "hf mf", Some(export_tab));
+    view::verify_card_for(app, ui, "hf mf");
+    ui.add_space(12.0);
     super::all_commands(app, ui, "hf mf");
+}
+
+/// Barra del volcado: qué hay abierto (fichero, UID, tamaño, cambios), vista y acciones.
+fn dump_toolbar(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    ui.horizontal(|ui| {
+        match (&app.hf.dump, &app.hf.dump_path) {
+            (Some(d), path) => {
+                let name = path.as_ref().and_then(|p| p.file_name()).map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| tr!("hf-ed-unsaved"));
+                let r = ui.label(RichText::new(name).monospace().strong().color(t.text));
+                if let Some(p) = path {
+                    r.on_hover_text(crate::platform::shown(&p.display().to_string()));
+                }
+                ui.label(RichText::new(format!("UID {}  {}", d.uid(), d.size.label())).color(t.muted)); // i18n-ok: término técnico
+                if app.hf.dump != app.hf.original {
+                    ui.label(RichText::new(tr!("modified")).color(t.hex_modified));
+                }
+            }
+            (None, _) => {
+                ui.label(RichText::new(tr!("hf-ed-none")).color(t.muted));
+            }
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let open = !app.hf.dlg.is_open();
+            if app.hf.dump.is_some() && ui.add_enabled(open, egui::Button::new(format!("{}  {}", ic::FLOPPY_DISK, tr!("save-as")))).clicked() {
+                save_dialog(app, ui.ctx());
+            }
+            let f = size(app).flag();
+            view::run_btn(app, ui, &format!("{}  {}", ic::DOWNLOAD, tr!("hf-mf-dump")), &format!("hf mf dump {f}"), "hf mf", "dump");
+            if ui.add_enabled(open, egui::Button::new(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-dump")))).clicked() {
+                view::open_file(app, ui.ctx(), "mf-open", &["bin", "eml", "json", "nfc", "mct", "mfd"]);
+            }
+        });
+    });
 }
 
 fn size_row(app: &mut App, ui: &mut egui::Ui) {
@@ -359,6 +380,8 @@ fn full_view(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     ui.horizontal(|ui| {
+        view_toggle(app, ui);
+        ui.separator();
         if ui.small_button(tr!("hf-collapse-all")).clicked() {
             app.hf.mfc.collapsed = (0..d.sectors()).collect();
         }
@@ -570,117 +593,248 @@ pub fn apply_save(s: &mut HfState, paths: &[PathBuf]) -> Result<Option<PathBuf>,
     Ok(Some(p.clone()))
 }
 
+/// Estado de un sector para la tira de sectores: claves conocidas, cambios y legibilidad.
+pub(crate) struct SectorState {
+    pub key_a: bool,
+    pub key_b: bool,
+    pub modified: bool,
+    /// Bloques sin leer o bits de acceso inválidos.
+    pub problem: bool,
+}
+
+pub(crate) fn sector_state(d: &Dump, orig: Option<&Dump>, s: usize) -> SectorState {
+    let first = mifare::first_block(s);
+    let blocks = first..first + mifare::blocks_in_sector(s);
+    let tb = mifare::trailer_of(s);
+    let known = |r: std::ops::Range<usize>| r.into_iter().all(|i| !d.unknown[tb][i]);
+    SectorState {
+        key_a: known(0..6),
+        key_b: known(10..16),
+        modified: orig.is_some_and(|o| blocks.clone().any(|b| o.blocks.get(b) != d.blocks.get(b) || o.unknown.get(b) != d.unknown.get(b))),
+        problem: d.access(s).is_err() || blocks.into_iter().any(|b| d.unknown[b].iter().all(|x| *x)),
+    }
+}
+
+/// Color de un byte según su papel: UID, claves, bits de acceso, cambiado o desconocido.
+fn byte_color(t: &crate::theme::Tokens, d: &Dump, orig: Option<&Dump>, b: usize, i: usize) -> (egui::Color32, bool) {
+    let unk = d.unknown[b][i];
+    let changed = orig.is_some_and(|o| o.blocks.get(b).is_some_and(|ob| ob[i] != d.blocks[b][i]) || o.unknown.get(b).is_some_and(|ou| ou[i] != unk));
+    let trailer = mifare::is_trailer(b);
+    let col = if unk {
+        t.hex_unknown
+    } else if changed {
+        t.hex_modified
+    } else if b == 0 && i < 4 {
+        t.hex_uid
+    } else if trailer && i < 6 {
+        t.hex_key_a
+    } else if trailer && i < 10 {
+        t.hex_access
+    } else if trailer {
+        t.hex_key_b
+    } else {
+        t.text
+    };
+    (col, changed)
+}
+
+/// Editor por sectores: tira de sectores, rejilla hex con cabecera de
+/// desplazamientos y columna ASCII, y el inspector del sector seleccionado.
 fn editor(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     let Some(d) = app.hf.dump.clone() else { return };
     let orig = app.hf.original.clone();
-    ui.columns(2, |cols| {
-        // Columna izquierda: selector de sector + bloques en hex.
-        let ui = &mut cols[0];
-        crate::theme::card(ui, &t, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-                for s in 0..d.sectors() {
-                    let sel = s == app.hf.sel_sector;
-                    let ok = d.access(s).is_ok();
-                    let txt = RichText::new(format!("{s:02}")).monospace().color(if sel {
-                        t.on_accent
-                    } else if ok {
-                        t.text
-                    } else {
-                        t.danger
-                    });
-                    let b = egui::Button::new(txt).fill(if sel { t.accent } else { t.raised }).min_size(egui::vec2(30.0, 24.0));
-                    if ui.add(b).clicked() {
-                        app.hf.sel_sector = s;
-                        app.hf.edit = None;
-                    }
-                }
-            });
-            ui.add_space(10.0);
-            let s = app.hf.sel_sector.min(d.sectors() - 1);
-            let first = mifare::first_block(s);
-            for b in first..first + mifare::blocks_in_sector(s) {
-                let trailer = mifare::is_trailer(b);
-                let row = ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{b:03}")).monospace().color(t.muted));
-                    ui.spacing_mut().item_spacing.x = 5.0;
-                    for i in 0..16 {
-                        let unk = d.unknown[b][i];
-                        let txt = if unk { "??".to_string() } else { format!("{:02X}", d.blocks[b][i]) };
-                        let changed = orig.as_ref().is_some_and(|o| o.blocks[b][i] != d.blocks[b][i] || o.unknown[b][i] != unk);
-                        let col = if unk {
-                            t.hex_unknown
-                        } else if changed {
-                            t.hex_modified
-                        } else if b == 0 && i < 4 {
-                            t.hex_uid
-                        } else if trailer && i < 6 {
-                            t.hex_key_a
-                        } else if trailer && i < 10 {
-                            t.hex_access
-                        } else if trailer {
-                            t.hex_key_b
-                        } else {
-                            t.text
-                        };
-                        let mut r = RichText::new(txt).monospace().color(col);
-                        if changed {
-                            r = r.underline();
-                        }
-                        ui.label(r);
-                        if i == 7 {
-                            ui.add_space(4.0);
-                        }
-                    }
-                    if ui.small_button(ic::PENCIL_SIMPLE).on_hover_text(tr!("edit-block")).clicked() {
-                        app.hf.edit = Some((b, mifare::hex(&d.blocks[b])));
-                    }
-                    if ui.small_button(ic::COPY).on_hover_text(tr!("copy-hex")).clicked() {
-                        ui.ctx().copy_text(mifare::hex(&d.blocks[b]));
-                    }
+    let s = app.hf.sel_sector.min(d.sectors() - 1);
+    crate::theme::card(ui, &t, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.allocate_ui(egui::vec2(ui.available_width() - 170.0, 40.0), |ui| sector_strip(app, ui, &d, orig.as_ref(), s));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| view_toggle(app, ui));
+        });
+        ui.add_space(10.0);
+        let wide = ui.available_width() > 900.0;
+        if wide {
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(560.0);
+                    hex_grid(app, ui, &d, orig.as_ref(), s);
                 });
-                if trailer {
-                    ui.painter().rect_filled(row.response.rect.expand(2.0), 3.0, t.hex_trailer);
+                ui.add_space(20.0);
+                ui.vertical(|ui| inspector(ui, &t, &d, s));
+            });
+        } else {
+            hex_grid(app, ui, &d, orig.as_ref(), s);
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(6.0);
+            inspector(ui, &t, &d, s);
+        }
+    });
+}
+
+/// Sectores en una sola fila (con desplazamiento horizontal en 4K): número y
+/// dos marcas A/B en el color de cada clave si se conoce.
+fn sector_strip(app: &mut App, ui: &mut egui::Ui, d: &Dump, orig: Option<&Dump>, sel: usize) {
+    let t = app.t.clone();
+    let n = d.sectors();
+    let cell = ((ui.available_width() - 2.0) / n as f32).clamp(34.0, 52.0);
+    egui::ScrollArea::horizontal().id_salt("mf-strip").auto_shrink([false, true]).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for s in 0..n {
+                let st = sector_state(d, orig, s);
+                let (r, resp) = ui.allocate_exact_size(egui::vec2(cell - 2.0, 38.0), egui::Sense::click());
+                let p = ui.painter();
+                if s == sel {
+                    p.rect_filled(r, t.small_radius(), t.accent_soft);
+                    p.rect_stroke(r, t.small_radius(), egui::Stroke::new(1.0, t.accent), egui::StrokeKind::Inside);
+                } else if resp.hovered() {
+                    p.rect_filled(r, t.small_radius(), blend(t.surface, t.text, 0.06));
+                }
+                let num = if st.problem { t.danger } else if s == sel { t.text } else { blend(t.muted, t.text, 0.4) };
+                p.text(egui::pos2(r.center().x, r.top() + 13.0), egui::Align2::CENTER_CENTER, format!("{s:02}"), egui::FontId::monospace(13.0), num);
+                // Marcas de clave A y B: llenas si se conoce, apagadas si no.
+                let y = r.bottom() - 9.0;
+                for (k, (have, col)) in [(st.key_a, t.hex_key_a), (st.key_b, t.hex_key_b)].into_iter().enumerate() {
+                    let x = r.center().x + if k == 0 { -5.0 } else { 5.0 };
+                    let rr = egui::Rect::from_center_size(egui::pos2(x, y), egui::vec2(7.0, 4.0));
+                    p.rect_filled(rr, 1.0, if have { col } else { blend(t.surface, t.text, 0.12) });
+                }
+                if st.modified {
+                    p.line_segment([egui::pos2(r.left() + 6.0, r.bottom() - 2.0), egui::pos2(r.right() - 6.0, r.bottom() - 2.0)], egui::Stroke::new(2.0, t.hex_modified));
+                }
+                let tip = format!(
+                    "{} {s:02}\n{}: {}\n{}: {}{}",
+                    tr!("sector"),
+                    tr!("key-a"),
+                    if st.key_a { tr!("hf-ed-known") } else { tr!("hf-ed-unknown") },
+                    tr!("key-b"),
+                    if st.key_b { tr!("hf-ed-known") } else { tr!("hf-ed-unknown") },
+                    if st.modified { format!("\n{}", tr!("modified")) } else { String::new() }
+                );
+                if resp.on_hover_text(tip).clicked() {
+                    app.hf.sel_sector = s;
+                    app.hf.edit = None;
+                    app.hf.mfc.sel_block = None;
                 }
             }
-            if ui.button(format!("{}  {}", ic::COPY, tr!("copy-sector"))).clicked() {
+        });
+    });
+}
+
+/// Rejilla hex del sector: cabecera 00..0F, número de bloque, bytes con su
+/// color de papel, separación a mitad de bloque y ASCII. Las acciones de fila
+/// (editar, copiar) solo aparecen en la fila señalada o seleccionada.
+fn hex_grid(app: &mut App, ui: &mut egui::Ui, d: &Dump, orig: Option<&Dump>, s: usize) {
+    let t = app.t.clone();
+    let font = egui::FontId::monospace(13.0);
+    let cw = ui.painter().layout_no_wrap("0".into(), font.clone(), t.text).size().x;
+    let num_w = cw * 4.0;
+    let byte_w = cw * 3.0;
+    let mid = cw;
+    let ascii_x = num_w + byte_w * 16.0 + mid + cw * 2.0;
+    let row_w = ascii_x + cw * 16.0 + 64.0;
+    let row_h = 24.0;
+    let first = mifare::first_block(s);
+    let x_of = |i: usize| num_w + byte_w * i as f32 + if i >= 8 { mid } else { 0.0 };
+    // Cabecera de desplazamientos.
+    let (hr, _) = ui.allocate_exact_size(egui::vec2(row_w, 18.0), egui::Sense::hover());
+    let p = ui.painter();
+    for i in 0..16 {
+        p.text(egui::pos2(hr.left() + 8.0 + x_of(i), hr.center().y), egui::Align2::LEFT_CENTER, format!("{i:02X}"), font.clone(), t.muted);
+    }
+    p.text(egui::pos2(hr.left() + 8.0 + ascii_x, hr.center().y), egui::Align2::LEFT_CENTER, "ASCII", egui::FontId::proportional(11.5), t.muted); // i18n-ok: término técnico
+    for b in first..first + mifare::blocks_in_sector(s) {
+        let (r, resp) = ui.allocate_exact_size(egui::vec2(row_w, row_h), egui::Sense::click());
+        let selected = app.hf.mfc.sel_block == Some(b) || app.hf.edit.as_ref().is_some_and(|e| e.0 == b);
+        let hovered = ui.rect_contains_pointer(r);
+        let p = ui.painter();
+        if selected {
+            p.rect_filled(r, t.small_radius(), t.accent_soft);
+        } else if hovered {
+            p.rect_filled(r, t.small_radius(), blend(t.surface, t.text, 0.05));
+        } else if mifare::is_trailer(b) {
+            p.rect_filled(r, t.small_radius(), t.hex_trailer);
+        }
+        let y = r.center().y;
+        p.text(egui::pos2(r.left() + 8.0, y), egui::Align2::LEFT_CENTER, format!("{b:03}"), font.clone(), t.muted);
+        let mut ascii = String::new();
+        for i in 0..16 {
+            let (col, changed) = byte_color(&t, d, orig, b, i);
+            let txt = if d.unknown[b][i] { "??".to_string() } else { format!("{:02X}", d.blocks[b][i]) };
+            let rect = p.text(egui::pos2(r.left() + 8.0 + x_of(i), y), egui::Align2::LEFT_CENTER, txt, font.clone(), col);
+            if changed {
+                p.line_segment([rect.left_bottom() + egui::vec2(0.0, 1.0), rect.right_bottom() + egui::vec2(0.0, 1.0)], egui::Stroke::new(1.0, t.hex_modified));
+            }
+            let c = d.blocks[b][i];
+            ascii.push(if d.unknown[b][i] { '?' } else if (0x20..0x7F).contains(&c) { c as char } else { '.' });
+        }
+        p.text(egui::pos2(r.left() + 8.0 + ascii_x, y), egui::Align2::LEFT_CENTER, ascii, font.clone(), t.muted);
+        let resp = resp.on_hover_text(core::block_label(b));
+        if resp.double_clicked() {
+            app.hf.edit = Some((b, mifare::hex(&d.blocks[b])));
+        } else if resp.clicked() {
+            app.hf.mfc.sel_block = Some(b);
+        }
+        if hovered || selected {
+            // Acciones de fila pintadas sobre la propia fila (no cambian el alto).
+            for (k, (icon, tip)) in [(ic::PENCIL_SIMPLE, tr!("edit-block")), (ic::COPY, tr!("copy-hex"))].into_iter().enumerate() {
+                let br = egui::Rect::from_min_size(egui::pos2(r.right() - 56.0 + k as f32 * 26.0, r.top() + 1.0), egui::vec2(24.0, row_h - 2.0));
+                let rb = ui.interact(br, ui.scope_id().with(("mf-row-act", b, k)), egui::Sense::click()).on_hover_text(tip);
+                ui.painter().text(br.center(), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(14.0), if rb.hovered() { t.text } else { t.muted });
+                if rb.clicked() {
+                    if k == 0 {
+                        app.hf.edit = Some((b, mifare::hex(&d.blocks[b])));
+                    } else {
+                        ui.ctx().copy_text(mifare::hex(&d.blocks[b]));
+                    }
+                }
+            }
+        }
+    }
+    if let Some((b, mut txt)) = app.hf.edit.clone() {
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(tr!("editing-block", n = b)).color(t.text));
+            ui.add(egui::TextEdit::singleline(&mut txt).font(egui::TextStyle::Monospace).desired_width(330.0));
+            if ui.button(tr!("apply")).clicked() {
+                match app.hf.dump.as_mut().map(|dm| dm.set_block_hex(b, &txt)) {
+                    Some(Ok(_)) => app.hf.edit = None,
+                    Some(Err(e)) => app.toast(e, ToastKind::Error),
+                    None => {}
+                }
+            } else if ui.button(tr!("cancel")).clicked() {
+                app.hf.edit = None;
+            } else if app.hf.edit.is_some() {
+                app.hf.edit = Some((b, txt));
+            }
+        });
+    }
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        legend(ui, &t);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.small_button(format!("{}  {}", ic::COPY, tr!("copy-sector"))).clicked() {
                 let txt: Vec<String> = (first..first + mifare::blocks_in_sector(s)).map(|b| mifare::hex(&d.blocks[b])).collect();
                 ui.ctx().copy_text(txt.join("\n"));
             }
-            if let Some((b, mut txt)) = app.hf.edit.clone() {
-                ui.add_space(8.0);
-                ui.label(RichText::new(tr!("editing-block", n = b)).color(t.accent));
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut txt).font(egui::TextStyle::Monospace).desired_width(330.0));
-                    if ui.button(tr!("apply")).clicked() {
-                        match app.hf.dump.as_mut().map(|dm| dm.set_block_hex(b, &txt)) {
-                            Some(Ok(_)) => app.hf.edit = None,
-                            Some(Err(e)) => app.toast(e, ToastKind::Error),
-                            None => {}
-                        }
-                    } else if ui.button(tr!("cancel")).clicked() {
-                        app.hf.edit = None;
-                    } else if app.hf.edit.is_some() {
-                        app.hf.edit = Some((b, txt));
-                    }
-                });
-            }
-            ui.add_space(6.0);
-            legend(ui, &t);
         });
-        // Columna derecha: claves y condiciones de acceso.
-        let ui = &mut cols[1];
-        access_card(ui, &t, &d, app.hf.sel_sector.min(d.sectors() - 1));
     });
+}
+
+/// Por sector / Todo, junto a la vista que cambia.
+fn view_toggle(app: &mut App, ui: &mut egui::Ui) {
+    ui.selectable_value(&mut app.hf.mfc.full_view, true, tr!("hf-view-all"));
+    ui.selectable_value(&mut app.hf.mfc.full_view, false, tr!("hf-view-sector"));
 }
 
 fn legend(ui: &mut egui::Ui, t: &crate::theme::Tokens) {
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
         for (c, k) in [(t.hex_uid, "lg-uid"), (t.hex_key_a, "lg-keya"), (t.hex_access, "lg-access"), (t.hex_key_b, "lg-keyb"), (t.hex_modified, "lg-modified"), (t.hex_unknown, "lg-unknown")] {
-            ui.label(RichText::new("■").color(c));
+            ui.label(RichText::new("■").small().color(c));
             ui.label(RichText::new(tr!(k)).small().color(t.muted));
+            ui.add_space(6.0);
         }
     });
 }
@@ -689,88 +843,113 @@ fn never(p: &str) -> String {
     if p == "nunca" { tr!("never") } else { p.to_string() }
 }
 
-fn access_card(ui: &mut egui::Ui, t: &crate::theme::Tokens, d: &Dump, s: usize) {
-    crate::theme::card(ui, t, |ui| {
-        ui.set_width(ui.available_width());
-        w::subheading(ui, t, &format!("{} {s}", tr!("sector")));
-        let tr_b = mifare::trailer_of(s);
-        egui::Grid::new("keys").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
-            let k = |r: std::ops::Range<usize>| if r.clone().all(|i| !d.unknown[tr_b][i]) { mifare::hex(&d.blocks[tr_b][r]) } else { "????????????".into() };
-            ui.label(RichText::new(tr!("key-a")).color(t.hex_key_a));
-            ui.label(RichText::new(k(0..6)).monospace().size(15.0));
-            ui.end_row();
-            ui.label(RichText::new(tr!("key-b")).color(t.hex_key_b));
-            ui.label(RichText::new(k(10..16)).monospace().size(15.0));
-            ui.end_row();
-            ui.label(RichText::new(format!("{} {}", tr!("access-bits"), ic::INFO)).color(t.hex_access)).on_hover_text(tr!("tip-access"));
-            ui.label(RichText::new(mifare::hex(&d.blocks[tr_b][6..10])).monospace());
-            ui.end_row();
-        });
-        ui.add_space(10.0);
-        match d.access(s) {
-            Err(_) => {
-                ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("access-invalid"))).color(t.danger));
-                ui.label(RichText::new(tr!("access-invalid-hint")).color(t.muted));
-            }
-            Ok(a) => {
-                let blocks = mifare::blocks_in_sector(s);
-                egui::Grid::new("acc").num_columns(6).striped(true).spacing([12.0, 5.0]).show(ui, |ui| {
-                    for h in [tr!("block"), "C1C2C3".into(), tr!("perm-read"), tr!("perm-write"), tr!("perm-inc"), tr!("perm-dec")] {
-                        ui.label(RichText::new(h).small().color(t.muted));
-                    }
-                    ui.end_row();
-                    for (g, grp) in a.groups.iter().enumerate().take(3) {
-                        let label = if blocks == 4 { format!("{}", mifare::first_block(s) + g) } else { format!("{}-{}", mifare::first_block(s) + g * 5, mifare::first_block(s) + g * 5 + 4) };
-                        ui.label(RichText::new(label).monospace());
-                        ui.label(RichText::new(format!("{}{}{}", grp.0 as u8, grp.1 as u8, grp.2 as u8)).monospace().color(t.hex_access));
-                        for p in mifare::data_permissions(*grp) {
-                            ui.label(never(p));
-                        }
-                        ui.end_row();
-                    }
-                });
-                ui.add_space(6.0);
-                for grp in a.groups.iter().take(3) {
-                    ui.label(RichText::new(format!("· {}", mifare::data_summary(*grp))).small().color(t.muted));
-                }
-                ui.add_space(10.0);
-                ui.label(RichText::new(tr!("trailer")).strong()).on_hover_text(tr!("tip-trailer"));
-                egui::Grid::new("acct").num_columns(5).spacing([12.0, 5.0]).show(ui, |ui| {
-                    for h in ["tw-a", "tr-bits", "tw-bits", "tr-b", "tw-b"] {
-                        ui.label(RichText::new(tr!(h)).small().color(t.muted));
-                    }
-                    ui.end_row();
-                    for p in mifare::trailer_permissions(a.groups[3]) {
-                        ui.label(never(p));
-                    }
-                    ui.end_row();
-                });
-                ui.label(RichText::new(mifare::trailer_summary(a.groups[3])).small().color(t.muted));
-            }
-        }
-        // Bloques de valor del sector.
-        let first = mifare::first_block(s);
-        for (b, blk) in d.blocks.iter().enumerate().skip(first).take(mifare::blocks_in_sector(s)) {
-            if !mifare::is_trailer(b)
-                && let Some((v, addr)) = export::value_block(blk)
-            {
-                ui.label(RichText::new(tr!("role-value", value = v, addr = addr as u32)).color(t.secondary));
-            }
-        }
+/// Inspector del sector: claves y bits en una fila, una sola tabla de
+/// permisos alineada y el resumen en lenguaje llano una vez.
+fn inspector(ui: &mut egui::Ui, t: &crate::theme::Tokens, d: &Dump, s: usize) {
+    let first = mifare::first_block(s);
+    let last = first + mifare::blocks_in_sector(s) - 1;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(format!("{} {s:02}", tr!("sector"))).size(16.0).strong().color(t.text));
+        ui.label(RichText::new(tr!("hf-ed-blocks", a = first, b = last)).color(t.muted));
     });
+    ui.add_space(6.0);
+    let tb = mifare::trailer_of(s);
+    let k = |r: std::ops::Range<usize>| if r.clone().all(|i| !d.unknown[tb][i]) { mifare::hex(&d.blocks[tb][r]) } else { "?".repeat(r.len() * 2) };
+    egui::Grid::new("mf-keys").num_columns(3).spacing([22.0, 2.0]).show(ui, |ui| {
+        ui.label(RichText::new(tr!("key-a")).small().color(t.muted));
+        ui.label(RichText::new(tr!("key-b")).small().color(t.muted));
+        ui.label(RichText::new(format!("{} {}", tr!("access-bits"), ic::INFO)).small().color(t.muted)).on_hover_text(tr!("tip-access"));
+        ui.end_row();
+        ui.label(RichText::new(k(0..6)).monospace().size(14.0).color(t.hex_key_a));
+        ui.label(RichText::new(k(10..16)).monospace().size(14.0).color(t.hex_key_b));
+        ui.label(RichText::new(mifare::hex(&d.blocks[tb][6..10])).monospace().size(14.0).color(t.hex_access));
+        ui.end_row();
+    });
+    ui.add_space(10.0);
+    match d.access(s) {
+        Err(_) => {
+            ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("access-invalid"))).color(t.danger));
+            ui.label(RichText::new(tr!("access-invalid-hint")).color(t.muted));
+        }
+        Ok(a) => {
+            let blocks = mifare::blocks_in_sector(s);
+            egui::Grid::new("acc").num_columns(6).spacing([16.0, 4.0]).show(ui, |ui| {
+                for h in [tr!("block"), "C1 C2 C3".into(), tr!("perm-read"), tr!("perm-write"), tr!("perm-inc"), tr!("perm-dec")] {
+                    ui.label(RichText::new(h).small().color(t.muted));
+                }
+                ui.end_row();
+                for (g, grp) in a.groups.iter().enumerate().take(3) {
+                    let label = if blocks == 4 { format!("{:03}", first + g) } else { format!("{:03}-{:03}", first + g * 5, first + g * 5 + 4) };
+                    ui.label(RichText::new(label).monospace().color(t.muted));
+                    ui.label(RichText::new(format!("{} {} {}", grp.0 as u8, grp.1 as u8, grp.2 as u8)).monospace().color(t.hex_access));
+                    for p in mifare::data_permissions(*grp) {
+                        ui.label(RichText::new(never(p)).color(if p == "nunca" { t.muted } else { t.text }));
+                    }
+                    ui.end_row();
+                }
+                ui.label(RichText::new(format!("{tb:03}")).monospace().color(t.muted));
+                let g = a.groups[3];
+                ui.label(RichText::new(format!("{} {} {}", g.0 as u8, g.1 as u8, g.2 as u8)).monospace().color(t.hex_access));
+                ui.label(RichText::new(tr!("trailer")).color(t.text)).on_hover_text(tr!("tip-trailer"));
+                ui.end_row();
+            });
+            ui.add_space(8.0);
+            // Resumen una sola vez: datos (si todos los grupos coinciden) y tráiler.
+            let same = a.groups[..3].iter().all(|g| *g == a.groups[0]);
+            let data = if same { mifare::data_summary(a.groups[0]) } else { tr!("hf-ed-data-varies") };
+            ui.label(RichText::new(tr!("hf-ed-data", s = data)).color(t.text));
+            let perms = mifare::trailer_permissions(a.groups[3]);
+            let detail: Vec<String> = ["tw-a", "tr-bits", "tw-bits", "tr-b", "tw-b"].iter().zip(perms).map(|(h, p)| format!("{}: {}", tr!(h), never(p))).collect();
+            ui.label(RichText::new(tr!("hf-ed-trailer", s = mifare::trailer_summary(a.groups[3]))).color(t.text)).on_hover_text(detail.join("\n"));
+        }
+    }
+    for (b, blk) in d.blocks.iter().enumerate().skip(first).take(mifare::blocks_in_sector(s)) {
+        if !mifare::is_trailer(b)
+            && let Some((v, addr)) = export::value_block(blk)
+        {
+            ui.label(RichText::new(tr!("role-value", value = v, addr = addr as u32)).color(t.secondary));
+        }
+    }
 }
 
-fn write_card(app: &mut App, ui: &mut egui::Ui) {
+/// Método de clonado según lo que se sabe de la tarjeta de destino.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloneMethod {
+    Normal,
+    Gen1,
+    Gen2,
+}
+
+/// Método recomendado: gen1a si responde a la puerta trasera, gen2/CUID si se
+/// detectó, tarjeta normal si se comprobó que no es mágica; `None` sin detectar.
+pub fn recommended(backdoor: Option<bool>, magic: &[Magic]) -> Option<CloneMethod> {
+    if backdoor == Some(true) || magic.iter().any(|m| m.has_backdoor()) {
+        Some(CloneMethod::Gen1)
+    } else if magic.contains(&Magic::Gen2Cuid) {
+        Some(CloneMethod::Gen2)
+    } else if backdoor == Some(false) {
+        Some(CloneMethod::Normal)
+    } else {
+        None
+    }
+}
+
+/// Clonar a otra tarjeta: detectar el tipo de la de destino y un método
+/// recomendado como acción principal; los demás quedan como secundarios.
+fn clone_card(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     let Some(d) = app.hf.dump.clone() else { return };
+    let magic: Vec<Magic> = app.hf.search.as_ref().map(|s| s.magic.clone()).unwrap_or_default();
+    let rec = recommended(app.hf.backdoor, &magic);
     crate::theme::card(ui, &t, |ui| {
         ui.set_width(ui.available_width());
-        w::subheading(ui, &t, &tr!("write-card"));
-        ui.label(RichText::new(tr!("write-card-hint")).color(t.muted));
-        ui.add_space(6.0);
-        let magic: Vec<Magic> = app.hf.search.as_ref().map(|s| s.magic.clone()).unwrap_or_default();
+        w::subheading(ui, &t, &tr!("mf-clone-title"));
+        ui.label(RichText::new(tr!("mf-clone-hint")).color(t.muted));
+        ui.add_space(8.0);
+        let ok = app.connected() && !app.busy();
         ui.horizontal(|ui| {
-            if ui.add_enabled(app.connected() && !app.busy(), egui::Button::new(tr!("probe-magic"))).on_hover_text("hf mf cgetblk --blk 0").clicked() {
+            let probe = if rec.is_none() { w::primary(ui, &t, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("probe-magic")), ok) } else { ui.add_enabled(ok, egui::Button::new(format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("probe-magic")))) };
+            if probe.on_hover_text("hf mf cgetblk --blk 0").clicked() {
                 app.run("hf mf cgetblk --blk 0", Job::MagicProbe);
             }
             match app.hf.backdoor {
@@ -783,29 +962,22 @@ fn write_card(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         ui.add_space(8.0);
-        // El fichero que se escribe es el volcado actual guardado en la carpeta de volcados.
-        let ok = app.connected() && !app.busy();
         let size = d.size.flag();
-        let gen1 = app.hf.backdoor == Some(true) || magic.iter().any(|m| m.has_backdoor());
-        ui.horizontal(|ui| {
-            if w::danger(ui, &t, &tr!("restore-normal"), ok).clicked()
-                && let Some((dump, keys)) = write_temp(app, &d)
-            {
-                let cmd = format!("hf mf restore {size} -f {} -k {}", crate::session::quote_path(&dump.display().to_string()), crate::session::quote_path(&keys.display().to_string()));
-                app.ask_confirm(tr!("restore-normal"), tr!("restore-normal-body"), vec![(cmd, Job::Write("hf mf restore".into()))], None);
-            }
-            if w::danger(ui, &t, &tr!("restore-gen1"), ok && gen1).on_hover_text(tr!("restore-gen1-tip")).clicked()
-                && let Some((dump, _)) = write_temp(app, &d)
-            {
-                let cmd = format!("hf mf cload {size} -f {}", crate::session::quote_path(&dump.display().to_string()));
-                app.ask_confirm(tr!("restore-gen1"), tr!("restore-gen1-body"), vec![(cmd, Job::Write("hf mf cload".into()))], None);
-            }
-            let gen2 = magic.contains(&Magic::Gen2Cuid);
-            if w::danger(ui, &t, &tr!("restore-gen2"), ok && gen2).on_hover_text(tr!("restore-gen2-tip")).clicked()
-                && let Some((dump, keys)) = write_temp(app, &d)
-            {
-                let cmd = format!("hf mf restore {size} -f {} -k {} --force", crate::session::quote_path(&dump.display().to_string()), crate::session::quote_path(&keys.display().to_string()));
-                app.ask_confirm(tr!("restore-gen2"), tr!("restore-gen2-body"), vec![(cmd, Job::Write("hf mf restore".into()))], Some("UID".into()));
+        let gen1 = rec == Some(CloneMethod::Gen1);
+        let gen2 = magic.contains(&Magic::Gen2Cuid);
+        ui.horizontal_wrapped(|ui| {
+            for m in [CloneMethod::Gen1, CloneMethod::Gen2, CloneMethod::Normal] {
+                let (label, enabled, why) = match m {
+                    CloneMethod::Gen1 => (if rec == Some(m) { tr!("clone-gen1-here") } else { tr!("restore-gen1") }, gen1, tr!("clone-gen1-why")),
+                    CloneMethod::Gen2 => (if rec == Some(m) { tr!("clone-gen2-here") } else { tr!("restore-gen2") }, gen2, tr!("clone-gen2-why")),
+                    CloneMethod::Normal => (tr!("restore-normal"), true, String::new()),
+                };
+                let text = format!("{}  {label}", ic::PENCIL_SIMPLE);
+                let resp = if rec == Some(m) { w::primary(ui, &t, &text, ok && enabled) } else { ui.add_enabled(ok && enabled, egui::Button::new(text).min_size(egui::vec2(0.0, 32.0))) };
+                let resp = if enabled { resp.on_hover_text(tr!(clone_tip(m))) } else { resp.on_disabled_hover_text(why) };
+                if resp.clicked() {
+                    clone_with(app, &d, m, size);
+                }
             }
         });
         if gen1 && let Some((b, _)) = app.hf.edit.clone() {
@@ -816,6 +988,34 @@ fn write_card(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     });
+}
+
+fn clone_tip(m: CloneMethod) -> &'static str {
+    match m {
+        CloneMethod::Gen1 => "restore-gen1-tip",
+        CloneMethod::Gen2 => "restore-gen2-tip",
+        CloneMethod::Normal => "restore-normal-tip",
+    }
+}
+
+/// Prepara los ficheros y pide confirmación con lo que va a pasar en claro.
+fn clone_with(app: &mut App, d: &Dump, m: CloneMethod, size: &str) {
+    let Some((dump, keys)) = write_temp(app, d) else { return };
+    let q = |p: &PathBuf| crate::session::quote_path(&p.display().to_string());
+    match m {
+        CloneMethod::Normal => {
+            let cmd = format!("hf mf restore {size} -f {} -k {}", q(&dump), q(&keys));
+            app.ask_confirm(tr!("restore-normal"), tr!("restore-normal-body"), vec![(cmd, Job::Write("hf mf restore".into()))], None);
+        }
+        CloneMethod::Gen1 => {
+            let cmd = format!("hf mf cload {size} -f {}", q(&dump));
+            app.ask_confirm(tr!("restore-gen1"), tr!("restore-gen1-body"), vec![(cmd, Job::Write("hf mf cload".into()))], None);
+        }
+        CloneMethod::Gen2 => {
+            let cmd = format!("hf mf restore {size} -f {} -k {} --force", q(&dump), q(&keys));
+            app.ask_confirm(tr!("restore-gen2"), tr!("restore-gen2-body"), vec![(cmd, Job::Write("hf mf restore".into()))], Some("UID".into()));
+        }
+    }
 }
 
 /// Guarda el volcado y sus claves junto a él para que el cliente los lea.
@@ -893,6 +1093,34 @@ pub fn magic_panel(app: &mut App, ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// El método recomendado sigue lo detectado en la tarjeta de destino.
+    #[test]
+    fn clone_method_follows_detection() {
+        assert_eq!(recommended(None, &[]), None);
+        assert_eq!(recommended(Some(true), &[]), Some(CloneMethod::Gen1));
+        assert_eq!(recommended(None, &[Magic::Gen1a]), Some(CloneMethod::Gen1));
+        assert_eq!(recommended(None, &[Magic::Gen2Cuid]), Some(CloneMethod::Gen2));
+        assert_eq!(recommended(Some(false), &[]), Some(CloneMethod::Normal));
+    }
+
+    /// Estado por sector de la tira: claves, cambios y sectores sin leer.
+    #[test]
+    fn sector_strip_state() {
+        let mut s = HfState::default();
+        s.load_demo();
+        let d = s.dump.clone().unwrap();
+        let st = sector_state(&d, s.original.as_ref(), 0);
+        assert!(st.key_a && st.key_b && !st.problem);
+        let mut m = d.clone();
+        m.blocks[5][0] ^= 0xFF;
+        assert!(sector_state(&m, Some(&d), 1).modified);
+        assert!(!sector_state(&m, Some(&d), 2).modified);
+        let mut u = d.clone();
+        let tb = mifare::trailer_of(3);
+        u.unknown[tb][10..16].iter_mut().for_each(|x| *x = true);
+        assert!(!sector_state(&u, None, 3).key_b);
+    }
 
     fn after_autopwn() -> HfState {
         let mut s = HfState::default();

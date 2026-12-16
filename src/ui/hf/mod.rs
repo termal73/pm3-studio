@@ -91,6 +91,19 @@ pub fn e2e_prepare(app: &mut App, state: &str) -> bool {
             app.hf.dlg.inject("mf-open", Vec::new());
         }
         "hf-mfc-after-cancel" => app.hf.family = Some("hf mf".into()),
+        "hf-editor" => {
+            app.hf.load_demo();
+            app.hf.mfc.sel_block = Some(5);
+            app.hf.mfc.e2e_editor = true;
+        }
+        "hf-clone" => {
+            // Destino detectado como gen1a y la confirmación de cload abierta.
+            app.hf.load_demo();
+            app.hf.backdoor = Some(true);
+            app.hf.mfc.e2e_editor = true;
+            let p = crate::platform::dumps_dir().join("pm3-studio-write-3AF73501.bin");
+            app.ask_confirm(tr!("restore-gen1"), tr!("restore-gen1-body"), vec![(format!("hf mf cload --1k -f {}", crate::session::quote_path(&p.display().to_string())), Job::Write("hf mf cload".into()))], None);
+        }
         "hf-cload" => {
             // Volcado recién leído (autopwn simulado lo guarda en disco) y la
             // orden cload abierta: el fichero aparece ya rellenado.

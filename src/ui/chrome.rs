@@ -309,7 +309,11 @@ pub fn confirm_dialog(app: &mut App, ctx: &egui::Context) {
         egui::Frame::new().fill(t.bg).corner_radius(t.small_radius()).inner_margin(10).show(ui, |ui| {
             ui.set_width(ui.available_width());
             for (cmd, _) in &c.commands {
-                ui.label(RichText::new(format!("pm3 --> {cmd}")).monospace().color(t.secondary));
+                // Rutas largas acortadas al nombre del fichero; la orden completa al pasar el ratón.
+                let r = ui.add(egui::Label::new(RichText::new(format!("pm3 --> {}", short_cmd(cmd))).monospace().color(t.secondary)).sense(Sense::click()));
+                if r.on_hover_text(format!("{}\n\n{}", crate::platform::shown(cmd), tr!("confirm-cmd-tip"))).clicked() {
+                    ui.ctx().copy_text(cmd.clone());
+                }
             }
         });
         if let Some(word) = &c.typed {
@@ -339,6 +343,24 @@ pub fn confirm_dialog(app: &mut App, ctx: &egui::Context) {
         Some(false) => app.confirm = None,
         None => {}
     }
+}
+
+/// La orden con cada ruta entre comillas reducida a su nombre de fichero.
+pub fn short_cmd(cmd: &str) -> String {
+    let mut out = String::new();
+    let mut rest = cmd;
+    while let Some(a) = rest.find('"') {
+        let Some(b) = rest[a + 1..].find('"') else { break };
+        let inner = &rest[a + 1..a + 1 + b];
+        out.push_str(&rest[..a]);
+        let name = inner.rsplit(['\\', '/']).next().unwrap_or(inner);
+        out.push('"');
+        out.push_str(name);
+        out.push('"');
+        rest = &rest[a + b + 2..];
+    }
+    out.push_str(rest);
+    out
 }
 
 pub fn toasts(app: &mut App, ctx: &egui::Context) {
@@ -409,7 +431,7 @@ impl E2e {
         }
         steps.push((Section::Hf, ThemePref::Dark, LangPref::En, "hf-dump"));
         // estados del área HF
-        for st in ["hf-actions", "hf-cload", "hf-mfu", "hf-mfdes", "hf-thinfilm"] {
+        for st in ["hf-actions", "hf-editor", "hf-clone", "hf-cload", "hf-mfu", "hf-mfdes", "hf-thinfilm"] {
             for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
                 steps.push((Section::Hf, theme, LangPref::Es, st));
             }
@@ -493,6 +515,7 @@ impl E2e {
             app.palette.open = false;
             app.confirm = None;
             app.fw.wizard = None;
+            app.hf.mfc.e2e_editor = false;
             match state {
                 "hf-dump" => app.hf.load_demo(),
                 s if super::hf::e2e_prepare(app, s) => {}
@@ -579,3 +602,13 @@ fn save_png(path: &std::path::Path, img: &egui::ColorImage) -> Result<(), String
 // Cabecera Lua y .cmd sintéticos para las capturas e2e de los formularios de scripts.
 const E2E_LUA: &str = "local author = 'PM3 Studio'\nlocal desc = [[\nFormats a MIFARE Classic tag with new keys (demo header).\n]]\nlocal arguments = [[\n    -h             this help\n    -k <key>       current six byte key (12 hexsymbols)\n    -n <key>       new key (12 hexsymbols)\n    -s <sector>    first sector in decimal\n    -f <file>      key file\n    -x             execute\n]]\n"; // i18n-ok: cabecera Lua de ejemplo
 const E2E_CMD: &str = "rem demo: clone and read back\nlf t55xx wipe\nlf em 410x clone --id 0102030405\nlf em 410x reader\nlf search"; // i18n-ok: script .cmd de ejemplo
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn short_paths_in_confirm() {
+        assert_eq!(super::short_cmd("hf mf cload --1k -f \"C:\\Users\\x\\dumps\\a b.bin\""), "hf mf cload --1k -f \"a b.bin\"");
+        assert_eq!(super::short_cmd("hf mf restore -f \"/home/u/d.bin\" -k \"/home/u/d-key.bin\" --force"), "hf mf restore -f \"d.bin\" -k \"d-key.bin\" --force");
+        assert_eq!(super::short_cmd("hw version"), "hw version");
+    }
+}
