@@ -1,0 +1,789 @@
+{
+ "_doc": "Overrides revisables del explorador de órdenes (paquete C, R-15). Cada entrada dice qué control usa una opción de la build da509461b y por qué. widget: number|decimal|hex|choice|binary|file|text (text = el texto libre es lo correcto).",
+ "build": "da509461b",
+ "options": [
+  {
+   "command": "analyse regex",
+   "option": "--pattern",
+   "widget": "text",
+   "why": "Expresión regular: texto libre."
+  },
+  {
+   "command": "analyse regex",
+   "option": "--text",
+   "widget": "text",
+   "why": "Texto sobre el que se aplica la expresión."
+  },
+  {
+   "command": "data bmap",
+   "option": "-m",
+   "widget": "text",
+   "why": "Plantilla de anchos separados por comas (p. ej. 2,5,1)."
+  },
+  {
+   "command": "data rawdemod",
+   "option": "<params>",
+   "widget": "text",
+   "why": "Argumentos de la suborden de demodulación (fs, ab, am, ...): dependen de la suborden."
+  },
+  {
+   "command": "data timescale",
+   "option": "--unit",
+   "widget": "text",
+   "why": "Nombre de la unidad que se muestra (hasta 10 caracteres)."
+  },
+  {
+   "command": "data xor",
+   "option": "--xor",
+   "widget": "text",
+   "why": "Cadena hex o de texto para el XOR, según la ayuda del cliente."
+  },
+  {
+   "command": "hf aliro read",
+   "option": "--step-up-scopes",
+   "widget": "text",
+   "why": "Lista de ámbitos separados por comas."
+  },
+  {
+   "command": "hf emrtd help",
+   "option": "--doc",
+   "widget": "text",
+   "why": "Número de documento alfanumérico (hasta 9 caracteres)."
+  },
+  {
+   "command": "hf emrtd help",
+   "option": "--date",
+   "widget": "text",
+   "why": "Fecha de nacimiento AAMMDD."
+  },
+  {
+   "command": "hf emrtd help",
+   "option": "--expiry",
+   "widget": "text",
+   "why": "Fecha de caducidad AAMMDD."
+  },
+  {
+   "command": "hf emrtd help",
+   "option": "--mrz",
+   "widget": "text",
+   "why": "Segunda línea de la MRZ (44 caracteres, A-Z, 0-9 y <)."
+  },
+  {
+   "command": "hf emrtd help",
+   "option": "--dir",
+   "widget": "text",
+   "why": "Ruta de una carpeta, no de un fichero."
+  },
+  {
+   "command": "hf emrtd info",
+   "option": "--doc",
+   "widget": "text",
+   "why": "Número de documento alfanumérico (hasta 9 caracteres)."
+  },
+  {
+   "command": "hf emrtd info",
+   "option": "--date",
+   "widget": "text",
+   "why": "Fecha de nacimiento AAMMDD."
+  },
+  {
+   "command": "hf emrtd info",
+   "option": "--expiry",
+   "widget": "text",
+   "why": "Fecha de caducidad AAMMDD."
+  },
+  {
+   "command": "hf emrtd info",
+   "option": "--mrz",
+   "widget": "text",
+   "why": "Segunda línea de la MRZ (44 caracteres, A-Z, 0-9 y <)."
+  },
+  {
+   "command": "hf emrtd info",
+   "option": "--dir",
+   "widget": "text",
+   "why": "Ruta de una carpeta, no de un fichero."
+  },
+  {
+   "command": "hf felica discnodes",
+   "option": "--method",
+   "widget": "choice",
+   "choices": [
+    "auto",
+    "request_code_list",
+    "search_service_code",
+    "request_service",
+    "read_without_encryption"
+   ],
+   "why": "Métodos que lista la descripción de la orden."
+  },
+  {
+   "command": "hf fido auth",
+   "option": "--cp",
+   "widget": "text",
+   "why": "Parámetro de desafío en texto (1 a 16 caracteres)."
+  },
+  {
+   "command": "hf fido auth",
+   "option": "--ap",
+   "widget": "text",
+   "why": "Parámetro de aplicación en texto (1 a 16 caracteres)."
+  },
+  {
+   "command": "hf fido reg",
+   "option": "--cp",
+   "widget": "text",
+   "why": "Parámetro de desafío en texto (1 a 16 caracteres)."
+  },
+  {
+   "command": "hf fido reg",
+   "option": "--ap",
+   "widget": "text",
+   "why": "Parámetro de aplicación en texto (1 a 16 caracteres)."
+  },
+  {
+   "command": "hf fmcos append",
+   "option": "--prot",
+   "widget": "choice",
+   "choices": [
+    "none",
+    "mac",
+    "enc"
+   ],
+   "why": "Protección de línea que lista la ayuda: none, mac, enc."
+  },
+  {
+   "command": "hf fmcos createfile",
+   "option": "--prot",
+   "widget": "choice",
+   "choices": [
+    "none",
+    "mac",
+    "enc"
+   ],
+   "why": "Protección de línea que lista la ayuda: none, mac, enc."
+  },
+  {
+   "command": "hf fmcos key",
+   "option": "--prot",
+   "widget": "choice",
+   "choices": [
+    "none",
+    "mac",
+    "enc"
+   ],
+   "why": "Protección de línea que lista la ayuda: none, mac, enc."
+  },
+  {
+   "command": "hf fmcos readbinary",
+   "option": "--prot",
+   "widget": "choice",
+   "choices": [
+    "none",
+    "mac",
+    "enc"
+   ],
+   "why": "Protección de línea que lista la ayuda: none, mac, enc."
+  },
+  {
+   "command": "hf fmcos readrecord",
+   "option": "--prot",
+   "widget": "choice",
+   "choices": [
+    "none",
+    "mac",
+    "enc"
+   ],
+   "why": "Protección de línea que lista la ayuda: none, mac, enc."
+  },
+  {
+   "command": "hf fmcos writebinary",
+   "option": "--prot",
+   "widget": "choice",
+   "choices": [
+    "none",
+    "mac",
+    "enc"
+   ],
+   "why": "Protección de línea que lista la ayuda: none, mac, enc."
+  },
+  {
+   "command": "hf fmcos writerecord",
+   "option": "--prot",
+   "widget": "choice",
+   "choices": [
+    "none",
+    "mac",
+    "enc"
+   ],
+   "why": "Protección de línea que lista la ayuda: none, mac, enc."
+  },
+  {
+   "command": "hf fmcos balance",
+   "option": "--type",
+   "widget": "choice",
+   "choices": [
+    "wallet",
+    "passbook"
+   ],
+   "why": "Tipos de saldo de la ayuda."
+  },
+  {
+   "command": "hf fmcos credit",
+   "option": "--type",
+   "widget": "choice",
+   "choices": [
+    "wallet",
+    "passbook"
+   ],
+   "why": "Tipos de saldo de la ayuda."
+  },
+  {
+   "command": "hf fmcos purchase",
+   "option": "--type",
+   "widget": "choice",
+   "choices": [
+    "wallet",
+    "passbook"
+   ],
+   "why": "Tipos de saldo de la ayuda."
+  },
+  {
+   "command": "hf fmcos createfile",
+   "option": "--type",
+   "widget": "choice",
+   "choices": [
+    "bin",
+    "fix",
+    "var",
+    "loop",
+    "wallet"
+   ],
+   "why": "Tipos de fichero de la ayuda."
+  },
+  {
+   "command": "hf fmcos key",
+   "option": "--type",
+   "widget": "choice",
+   "choices": [
+    "desenc",
+    "desdec",
+    "desmac",
+    "internal",
+    "overdraft",
+    "debit",
+    "purchase",
+    "credit",
+    "extauth",
+    "pin",
+    "lineprotect",
+    "unlockpin",
+    "changepin"
+   ],
+   "why": "Tipos de clave de los grupos A, B y C de la descripción."
+  },
+  {
+   "command": "hf fmcos tidcreatebin",
+   "option": "--type",
+   "widget": "choice",
+   "choices": [
+    "bin",
+    "keyfile"
+   ],
+   "why": "Tipos de la ayuda."
+  },
+  {
+   "command": "hf iclass encode",
+   "option": "--wiegand",
+   "widget": "text",
+   "why": "Nombre de formato de `wiegand list`; la lista depende de la build."
+  },
+  {
+   "command": "hf iclass tagsim",
+   "option": "--wiegand",
+   "widget": "text",
+   "why": "Nombre de formato de `wiegand list`; la lista depende de la build."
+  },
+  {
+   "command": "hf mf encodehid",
+   "option": "--wiegand",
+   "widget": "text",
+   "why": "Nombre de formato de `wiegand list`; la lista depende de la build."
+  },
+  {
+   "command": "lf hid brute",
+   "option": "--wiegand",
+   "widget": "text",
+   "why": "Nombre de formato de `wiegand list`; la lista depende de la build."
+  },
+  {
+   "command": "lf hid clone",
+   "option": "--wiegand",
+   "widget": "text",
+   "why": "Nombre de formato de `wiegand list`; la lista depende de la build."
+  },
+  {
+   "command": "lf hid sim",
+   "option": "--wiegand",
+   "widget": "text",
+   "why": "Nombre de formato de `wiegand list`; la lista depende de la build."
+  },
+  {
+   "command": "wiegand encode",
+   "option": "--wiegand",
+   "widget": "text",
+   "why": "Nombre de formato de `wiegand list`; la lista depende de la build."
+  },
+  {
+   "command": "hf jooki decode",
+   "option": "--data",
+   "widget": "text",
+   "why": "Parámetro base64 de la URL de Jooki."
+  },
+  {
+   "command": "hf jooki help",
+   "option": "--b64",
+   "widget": "text",
+   "why": "Parámetro base64 de la URL de Jooki."
+  },
+  {
+   "command": "hf jooki sim",
+   "option": "--b64",
+   "widget": "text",
+   "why": "Parámetro base64 de la URL de Jooki."
+  },
+  {
+   "command": "hf mf autopwn",
+   "option": "--suffix",
+   "widget": "text",
+   "why": "Sufijo libre para los nombres de los ficheros generados."
+  },
+  {
+   "command": "hf mf ndefread",
+   "option": "--aid",
+   "widget": "hex",
+   "bytes": [
+    2
+   ],
+   "why": "AID de MAD de 2 bytes (ejemplo del cliente: e103)."
+  },
+  {
+   "command": "hf mf ndefread",
+   "option": "--key",
+   "widget": "hex",
+   "bytes": [
+    6
+   ],
+   "why": "Clave de los sectores NDEF (6 bytes, ejemplo del cliente)."
+  },
+  {
+   "command": "nfc mf cread",
+   "option": "--aid",
+   "widget": "hex",
+   "bytes": [
+    2
+   ],
+   "why": "AID de MAD de 2 bytes (ejemplo del cliente: e103)."
+  },
+  {
+   "command": "nfc mf cread",
+   "option": "--key",
+   "widget": "hex",
+   "bytes": [
+    6
+   ],
+   "why": "Clave de los sectores NDEF (6 bytes, ejemplo del cliente)."
+  },
+  {
+   "command": "hf mfp ndefread",
+   "option": "--aid",
+   "widget": "hex",
+   "bytes": [
+    2
+   ],
+   "why": "AID de MAD de 2 bytes (ejemplo del cliente: e103)."
+  },
+  {
+   "command": "hf mfp ndefread",
+   "option": "--key",
+   "widget": "hex",
+   "bytes": [
+    16
+   ],
+   "why": "Clave de los sectores NDEF (16 bytes, ejemplo del cliente)."
+  },
+  {
+   "command": "nfc mf pread",
+   "option": "--aid",
+   "widget": "hex",
+   "bytes": [
+    2
+   ],
+   "why": "AID de MAD de 2 bytes (ejemplo del cliente: e103)."
+  },
+  {
+   "command": "nfc mf pread",
+   "option": "--key",
+   "widget": "hex",
+   "bytes": [
+    16
+   ],
+   "why": "Clave de los sectores NDEF (16 bytes, ejemplo del cliente)."
+  },
+  {
+   "command": "hf mfdes changekey",
+   "option": "--oldkey",
+   "widget": "hex",
+   "bytes": [
+    8,
+    16,
+    24
+   ],
+   "why": "Clave anterior: 8 (DES), 16 (2TDEA o AES) o 24 (3TDEA) bytes."
+  },
+  {
+   "command": "hf mfdes chk",
+   "option": "--startp2b",
+   "widget": "hex",
+   "bytes": [
+    2
+   ],
+   "why": "Clave inicial de 2 bytes para --pattern2b (ejemplo: FA00)."
+  },
+  {
+   "command": "hf mfp chk",
+   "option": "--startp2b",
+   "widget": "hex",
+   "bytes": [
+    2
+   ],
+   "why": "Clave inicial de 2 bytes para --pattern2b."
+  },
+  {
+   "command": "hf mfdes createapp",
+   "option": "--dfname",
+   "widget": "text",
+   "why": "Nombre DF ISO en texto (hasta 16 caracteres)."
+  },
+  {
+   "command": "hf mfdes selectapp",
+   "option": "--dfname",
+   "widget": "text",
+   "why": "Nombre DF ISO en texto (hasta 16 caracteres)."
+  },
+  {
+   "command": "hf mfdes value",
+   "option": "--op",
+   "widget": "choice",
+   "choices": [
+    "get",
+    "credit",
+    "limcredit",
+    "debit",
+    "clear"
+   ],
+   "why": "Operaciones de la ayuda."
+  },
+  {
+   "command": "hf mfdes verifycert",
+   "option": "<profile>",
+   "widget": "choice",
+   "choices": [
+    "leaf",
+    "vde",
+    "orig",
+    "originality",
+    "picc"
+   ],
+   "why": "Perfiles de la ayuda."
+  },
+  {
+   "command": "hf mfdes verifycert",
+   "option": "--schann",
+   "widget": "choice",
+   "choices": [
+    "ev2"
+   ],
+   "why": "La ayuda dice que verifycert solo admite ev2."
+  },
+  {
+   "command": "hf mfu cauth",
+   "option": "--pair",
+   "widget": "text",
+   "why": "Par de nonces ERndB:ERndARndBp en hex separado por dos puntos; se puede repetir."
+  },
+  {
+   "command": "hf mfu countertear",
+   "option": "--hex",
+   "widget": "hex",
+   "bytes": [
+    3
+   ],
+   "why": "Incremento del contador: 3 bytes (por defecto 010000)."
+  },
+  {
+   "command": "hf saflok encode",
+   "option": "--expire",
+   "widget": "text",
+   "why": "Fecha AAAA-MM-DDTHH:mm."
+  },
+  {
+   "command": "hf saflok encode",
+   "option": "--created",
+   "widget": "text",
+   "why": "Fecha AAAA-MM-DDTHH:mm."
+  },
+  {
+   "command": "hf saflok modify",
+   "option": "--expire",
+   "widget": "text",
+   "why": "Fecha AAAA-MM-DDTHH:mm."
+  },
+  {
+   "command": "hf saflok modify",
+   "option": "--created",
+   "widget": "text",
+   "why": "Fecha AAAA-MM-DDTHH:mm."
+  },
+  {
+   "command": "hf vas decrypt",
+   "option": "--pid",
+   "widget": "text",
+   "why": "Identificador de tipo de pase (texto)."
+  },
+  {
+   "command": "hf vas reader",
+   "option": "--pid",
+   "widget": "text",
+   "why": "Identificador de tipo de pase (texto, repetible)."
+  },
+  {
+   "command": "hf vas reader",
+   "option": "--url",
+   "widget": "text",
+   "why": "URL que se ofrece al móvil."
+  },
+  {
+   "command": "hw connect",
+   "option": "--port",
+   "widget": "text",
+   "why": "Puerto serie (COMx en Windows, /dev/ttyACMx en Linux)."
+  },
+  {
+   "command": "hw standalone",
+   "option": "-b",
+   "widget": "choice",
+   "choices": [
+    "14a",
+    "14b",
+    "15",
+    "iclass"
+   ],
+   "why": "Argumentos de UniSniff de la ayuda."
+  },
+  {
+   "command": "lf em 4x05 chk",
+   "option": "--em",
+   "widget": "hex",
+   "bytes": [
+    4,
+    5
+   ],
+   "why": "ID EM4100 de 5 bytes del que se calcula la contraseña; el ejemplo de la ayuda pasa la contraseña de 4 bytes."
+  },
+  {
+   "command": "lf em 4x50 help",
+   "option": "--mode",
+   "widget": "choice",
+   "choices": [
+    "range",
+    "charset",
+    "smart"
+   ],
+   "why": "Modos de la ayuda."
+  },
+  {
+   "command": "lf presco clone",
+   "option": "-d",
+   "widget": "number",
+   "min": 0,
+   "max": 999999999,
+   "why": "ID Presco de 9 cifras decimales."
+  },
+  {
+   "command": "lf presco sim",
+   "option": "-d",
+   "widget": "number",
+   "min": 0,
+   "max": 999999999,
+   "why": "ID Presco de 9 cifras decimales."
+  },
+  {
+   "command": "lf relay",
+   "option": "--ip",
+   "widget": "text",
+   "why": "Dirección IPv4."
+  },
+  {
+   "command": "lf t55xx dangerraw",
+   "option": "--data",
+   "widget": "binary",
+   "why": "Cadena de bits."
+  },
+  {
+   "command": "mqtt help",
+   "option": "--addr",
+   "widget": "text",
+   "why": "Dirección del servidor MQTT."
+  },
+  {
+   "command": "mqtt help",
+   "option": "--port",
+   "widget": "number",
+   "min": 1,
+   "max": 65535,
+   "why": "Puerto TCP."
+  },
+  {
+   "command": "mqtt help",
+   "option": "--topic",
+   "widget": "text",
+   "why": "Tema MQTT."
+  },
+  {
+   "command": "mqtt receive",
+   "option": "--addr",
+   "widget": "text",
+   "why": "Dirección del servidor MQTT."
+  },
+  {
+   "command": "mqtt receive",
+   "option": "--port",
+   "widget": "number",
+   "min": 1,
+   "max": 65535,
+   "why": "Puerto TCP."
+  },
+  {
+   "command": "mqtt receive",
+   "option": "--topic",
+   "widget": "text",
+   "why": "Tema MQTT."
+  },
+  {
+   "command": "mqtt help",
+   "option": "--msg",
+   "widget": "text",
+   "why": "Mensaje MQTT."
+  },
+  {
+   "command": "rem",
+   "option": "<string>",
+   "widget": "text",
+   "why": "Comentario libre que se añade al registro."
+  },
+  {
+   "command": "script run",
+   "option": "<params>",
+   "widget": "text",
+   "why": "Argumentos del script; el explorador genera un formulario por script."
+  },
+  {
+   "command": "smart pcsc",
+   "option": "--host",
+   "widget": "text",
+   "why": "Nombre o IP del host vpcd."
+  },
+  {
+   "command": "usart tx",
+   "option": "--data",
+   "widget": "text",
+   "why": "Cadena que se envía."
+  },
+  {
+   "command": "usart txrx",
+   "option": "--data",
+   "widget": "text",
+   "why": "Cadena que se envía."
+  },
+  {
+   "command": "hf mf restore",
+   "option": "--file",
+   "widget": "file",
+   "library": "dumps",
+   "why": "Volcado MIFARE Classic de la biblioteca."
+  },
+  {
+   "command": "hf mf eload",
+   "option": "--file",
+   "widget": "file",
+   "library": "dumps",
+   "why": "Volcado MIFARE Classic de la biblioteca."
+  },
+  {
+   "command": "hf mf cload",
+   "option": "--file",
+   "widget": "file",
+   "library": "dumps",
+   "why": "Volcado MIFARE Classic de la biblioteca."
+  },
+  {
+   "command": "hf mf gload",
+   "option": "--file",
+   "widget": "file",
+   "library": "dumps",
+   "why": "Volcado MIFARE Classic de la biblioteca."
+  },
+  {
+   "command": "hf mf chk",
+   "option": "--file",
+   "widget": "file",
+   "library": "keys",
+   "why": "Diccionario de claves de la biblioteca."
+  },
+  {
+   "command": "hf mf fchk",
+   "option": "--file",
+   "widget": "file",
+   "library": "keys",
+   "why": "Diccionario de claves de la biblioteca."
+  },
+  {
+   "command": "hf mf autopwn",
+   "option": "--file",
+   "widget": "file",
+   "library": "keys",
+   "why": "Diccionario de claves de la biblioteca."
+  },
+  {
+   "command": "trace list",
+   "option": "--type",
+   "widget": "choice",
+   "choices": [
+    "raw",
+    "14a",
+    "14b",
+    "15",
+    "7816",
+    "calypso",
+    "cryptorf",
+    "des",
+    "felica",
+    "ht1",
+    "ht2",
+    "hts",
+    "htu",
+    "iclass",
+    "legic",
+    "lto",
+    "mf",
+    "seos",
+    "thinfilm",
+    "topaz",
+    "mfp",
+    "fmcos20"
+   ],
+   "why": "Protocolos de los ejemplos de `trace list` en esta build."
+  }
+ ]
+}

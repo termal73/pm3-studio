@@ -4,6 +4,7 @@ use super::widgets as w;
 use super::{App, Job, Section, ToastKind}; // [C] ToastKind
 use crate::commands::{self, Catalog, Command, FormState};
 use crate::icons as ic;
+use crate::theme::blend;
 use crate::tr;
 use eframe::egui::{self, RichText};
 use std::path::{Path, PathBuf};
@@ -17,7 +18,6 @@ pub struct ExplorerState {
     pub result: Option<(Vec<String>, Duration)>,
     pub running: bool,
     pub script: Option<Script>,
-    pub script_args: String,
     scripts: Option<Vec<Script>>,
 }
 
@@ -43,8 +43,192 @@ pub struct Script {
     pub desc: String,
     pub author: String,
     pub usage: String,
-    pub args: Vec<(String, String)>,
     pub destructive: bool,
+    /// Formulario tipado generado de `arguments`/`usage` (o del override).
+    pub form: Vec<commands::OptSpec>,
+    /// Pide datos durante la ejecución: se lanza desde la consola.
+    pub interactive: bool,
+    /// Motivo del override de `assets/overrides/scripts.json`, si lo hay.
+    pub note: Option<String>,
+}
+
+impl Script {
+    /// La orden `script run <nombre>` como un `Command` para reutilizar el formulario tipado.
+    pub fn as_command(&self) -> Command {
+        Command {
+            name: format!("script run {}", self.name),
+            description: self.desc.clone(),
+            notes: Vec::new(),
+            offline: false,
+            // `-h` solo imprime la ayuda, que ya se muestra arriba.
+            options: self.form.iter().filter(|o| o.short.as_deref() != Some("-h")).cloned().collect(),
+            usage: self.usage.clone(),
+            destructive: self.destructive,
+        }
+    }
+}
+
+/// Overrides revisables de los scripts (`assets/overrides/scripts.json`).
+pub const SCRIPT_OVERRIDES_JSON: &str = include_str!("../../assets/overrides/scripts.json");
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct ScriptOverride {
+    pub name: String,
+    /// `parsed` (el formulario de la cabecera es correcto), `args` (formulario de `args`) o `none` (sin argumentos).
+    pub form: String,
+    /// Pide datos por la entrada estándar durante la ejecución (`io.read`).
+    #[serde(default)]
+    pub interactive: bool,
+    #[serde(default)]
+    pub args: Vec<ScriptArg>,
+    /// Corrige la detección de scripts destructivos.
+    #[serde(default)]
+    pub destructive: Option<bool>,
+    pub why: String,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct ScriptArg {
+    pub flag: String,
+    /// Marcador del valor (`hex`, `dec`, `fn`...); ausente si es un interruptor.
+    #[serde(default)]
+    pub value: Option<String>,
+    pub desc: String,
+}
+
+#[derive(serde::Deserialize)]
+struct ScriptOverrideFile {
+    scripts: Vec<ScriptOverride>,
+}
+
+pub fn script_overrides() -> &'static [ScriptOverride] {
+    static LIST: std::sync::OnceLock<Vec<ScriptOverride>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| serde_json::from_str::<ScriptOverrideFile>(SCRIPT_OVERRIDES_JSON).map(|f| f.scripts).unwrap_or_default())
+}
+
+/// Marcador de valor de un argumento de script según su nombre y su ayuda.
+fn script_value_kind(ph: &str, desc: &str) -> (commands::ValueKind, Option<commands::HexLen>) {
+    use commands::{HexLen, ValueKind};
+    let p = ph.to_lowercase();
+    let d = desc.to_lowercase();
+    // "(8 hexsymbols)", "(8-20 hexsymbols)": dígitos hex, la mitad en bytes.
+    let symbols = d.find("hexsymbols").map(|i| {
+        let before: String = d[..i].chars().rev().take_while(|c| c.is_ascii_digit() || *c == '-' || *c == ' ').collect::<String>().chars().rev().collect();
+        let n: Vec<usize> = before.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect();
+        match n.as_slice() {
+            [a, b] => HexLen::Range(a / 2, b / 2),
+            [a] => HexLen::OneOf(vec![a / 2]),
+            _ => HexLen::Max(usize::MAX),
+        }
+    });
+    let has = |words: &[&str], s: &str| words.iter().any(|w| s.contains(w));
+    if has(&["file", ".json", ".bin", ".eml", ".dic"], &p) || (has(&["file"], &d) && !has(&["hex"], &p)) {
+        (ValueKind::File, None)
+    } else if p.contains("hex") || d.contains("hex") || has(&["uid", "key", "passwd", "pack", "signature", "otp", "access"], &p) {
+        let len = symbols.filter(|l| *l != HexLen::Max(usize::MAX));
+        (ValueKind::Hex, len.or_else(|| commands::hex_len_from(&d, &[])))
+    } else if has(&["dec", "num", "count", "year", "timeout", "blk", "block", "sector", "offset", "length", "steps", "delay", "start", "end", "id", " us", "facility", "addr", "type"], &format!(" {p}")) {
+        (ValueKind::Number, None)
+    } else {
+        (ValueKind::Text, None)
+    }
+}
+
+/// Construye el formulario a partir de las líneas de `arguments` y de `usage`.
+pub fn script_form(arguments: &str, usage: &str) -> Vec<commands::OptSpec> {
+    let mut out: Vec<commands::OptSpec> = Vec::new();
+    for raw in arguments.lines() {
+        let l = raw.trim();
+        if l.is_empty() || l == "end" {
+            continue;
+        }
+        // Primer bloque: "-k <key>" (hasta '>'), o hasta dos espacios o un tabulador.
+        let cut = match (l.starts_with('-'), l.find(" <"), l.find('>')) {
+            (true, Some(a), Some(b)) if a < b && !l[..a].contains(' ') => b + 1,
+            _ => l.find("  ").or_else(|| l.find('\t')).unwrap_or(l.len()),
+        };
+        let (head, rest) = l.split_at(cut);
+        let mut words = head.split_whitespace();
+        let Some(first) = words.next() else { continue };
+        let flag = if first.starts_with('-') {
+            first.trim_end_matches([':', ',']).to_string()
+        } else if first.len() == 1 && first.chars().all(|c| c.is_ascii_alphabetic()) && !rest.trim().is_empty() {
+            format!("-{first}")
+        } else {
+            // Línea de continuación de la anterior (tablas de tipos, notas).
+            if let Some(o) = out.last_mut() {
+                o.description.push(' ');
+                o.description.push_str(l);
+            }
+            continue;
+        };
+        if flag.len() < 2 || flag == "--" || out.iter().any(|o| o.short.as_deref() == Some(flag.as_str())) {
+            continue;
+        }
+        let desc = rest.trim().trim_start_matches([':', '-']).trim().to_string();
+        let second: Vec<&str> = words.collect();
+        let mut ph = (!second.is_empty()).then(|| second.join(" ").trim_matches(['<', '>']).to_string());
+        // La ayuda nunca lleva valor.
+        if flag == "-h" {
+            ph = None;
+        } else if ph.is_none() {
+            // `usage`: "-k <key>" o "-f facility".
+            let toks: Vec<&str> = usage.split_whitespace().map(|t| t.trim_matches(['[', ']'])).collect();
+            if let Some(i) = toks.iter().position(|t| *t == flag)
+                && let Some(next) = toks.get(i + 1)
+                && !next.starts_with('-')
+                && !next.is_empty()
+                && *next != "|"
+            {
+                ph = Some(next.trim_matches(['<', '>']).to_string());
+            }
+        }
+        let mut o = commands::OptSpec { short: Some(flag), description: desc, ..Default::default() };
+        if let Some(p) = ph {
+            let (kind, hex_len) = script_value_kind(&p, &o.description);
+            o.kind = Some(kind);
+            o.hex_len = hex_len;
+            o.placeholder = Some(p);
+        }
+        out.push(o);
+    }
+    out
+}
+
+/// ¿Tiene el script un formulario útil (algún argumento además de `-h`)?
+pub fn has_form(s: &Script) -> bool {
+    s.form.iter().any(|o| o.short.as_deref() != Some("-h"))
+}
+
+/// Aplica el override de un script si existe.
+pub fn apply_script_override(s: &mut Script, list: &[ScriptOverride]) -> bool {
+    let Some(ov) = list.iter().find(|o| o.name == s.name) else { return false };
+    if ov.form == "parsed" {
+        // Se queda el formulario de la cabecera.
+    } else if ov.form == "args" {
+        s.form = ov
+            .args
+            .iter()
+            .map(|a| {
+                let mut o = commands::OptSpec { short: Some(a.flag.clone()), description: a.desc.clone(), ..Default::default() };
+                if let Some(p) = &a.value {
+                    let (kind, hex_len) = script_value_kind(p, &a.desc);
+                    o.kind = Some(kind);
+                    o.hex_len = hex_len;
+                    o.placeholder = Some(p.clone());
+                }
+                o
+            })
+            .collect();
+    } else {
+        s.form.clear();
+    }
+    s.interactive = ov.interactive;
+    if let Some(d) = ov.destructive {
+        s.destructive = d;
+    }
+    s.note = Some(ov.why.clone());
+    true
 }
 
 /// Cabecera de un script Lua de RRG: `author`, `version`, `desc`, `example`, `usage`, `arguments`.
@@ -61,21 +245,13 @@ pub fn parse_lua_header(name: &str, src: &str) -> Script {
         }
         String::new()
     };
-    let arguments = field("arguments");
-    let args = arguments
-        .lines()
-        .filter_map(|l| {
-            let l = l.trim();
-            l.starts_with('-').then(|| {
-                let (flag, d) = l.split_once(char::is_whitespace).unwrap_or((l, ""));
-                (flag.to_string(), d.trim().to_string())
-            })
-        })
-        .collect();
+    let arguments = Some(field("arguments")).filter(|a| !a.is_empty()).unwrap_or_else(|| field("options"));
     let desc = field("desc");
     let low = format!("{name} {desc}").to_lowercase();
     let destructive = ["write", "wipe", "format", "clone", "brute", "restore", "burn", "lock", "setuid", "dumptoemul"].iter().any(|k| low.contains(k));
-    Script { name: name.to_string(), path: PathBuf::new(), kind: ScriptKind::Lua, desc, author: field("author"), usage: field("usage"), args, destructive }
+    let usage = field("usage");
+    let form = script_form(&arguments, &usage);
+    Script { name: name.to_string(), path: PathBuf::new(), kind: ScriptKind::Lua, desc, author: field("author"), usage, destructive, form, interactive: false, note: None }
 }
 
 pub fn scan_scripts(client_dir: &Path) -> Vec<Script> {
@@ -93,11 +269,14 @@ pub fn scan_scripts(client_dir: &Path) -> Vec<Script> {
                 ScriptKind::Lua => parse_lua_header(&name, &src),
                 _ => {
                     let destructive = src.lines().any(commands::raw_line_is_destructive);
-                    Script { name: name.clone(), path: PathBuf::new(), kind: kind.clone(), desc: src.lines().take(12).collect::<Vec<_>>().join("\n"), author: String::new(), usage: String::new(), args: vec![], destructive }
+                    // `.cmd`: el contenido entero (las órdenes que ejecuta).
+                    let desc = if kind == ScriptKind::Cmd { src.trim().to_string() } else { src.lines().take(12).collect::<Vec<_>>().join("\n") };
+                    Script { name: name.clone(), path: PathBuf::new(), kind: kind.clone(), desc, author: String::new(), usage: String::new(), destructive, form: Vec::new(), interactive: false, note: None }
                 }
             };
             s.path = p;
             s.kind = kind.clone();
+            apply_script_override(&mut s, script_overrides());
             v.push(s);
         }
     }
@@ -204,7 +383,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         if ui.selectable_label(app.cmds.script.as_ref().is_some_and(|x| x.path == s.path), RichText::new(format!("{} .{tag}", s.name)).monospace().color(col)).clicked() {
                             app.cmds.script = Some(s.clone());
                             app.cmds.selected = None;
-                            app.cmds.script_args.clear();
+                            app.cmds.form = None;
                         }
                     }
                 });
@@ -275,6 +454,28 @@ fn command_panel(app: &mut App, ui: &mut egui::Ui, cmd: &Command) {
     // [/C]
     let st = app.cmds.form.get_or_insert_with(|| FormState::for_command(cmd));
     let line = w::command_form(ui, &t, cmd, st, "explorer");
+    // [C] Opciones de fichero enlazadas a la biblioteca por un override.
+    for (i, o) in cmd.options.iter().enumerate() {
+        let Some(lib) = o.library.as_deref() else { continue };
+        let want = if lib == "keys" { crate::library::Kind::Keys } else { crate::library::Kind::MifareClassic };
+        let files: Vec<(String, String)> = app.dumps.lib.entries.iter().filter(|e| e.kind == want).map(|e| (e.path.to_string_lossy().to_string(), if e.label.is_empty() { e.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default() } else { e.label.clone() })).collect();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("{}  {}", ic::ARCHIVE, tr!("ovr-from-library", opt = o.display_name()))).small().color(t.muted));
+            let Some(st) = app.cmds.form.as_mut() else { return };
+            if files.is_empty() {
+                ui.label(RichText::new(tr!("ovr-library-empty")).small().color(t.muted));
+                return;
+            }
+            egui::ComboBox::from_id_salt(("ovr-lib", i)).selected_text(tr!("ovr-choose")).show_ui(ui, |ui| {
+                for (path, label) in &files {
+                    if ui.selectable_label(st.values[i] == *path, label).on_hover_text(path).clicked() {
+                        st.values[i] = path.clone();
+                    }
+                }
+            });
+        });
+    }
+    // [/C]
     ui.add_space(8.0);
     match &line {
         Ok(l) => w::mono_block(ui, &t, &format!("pm3 --> {l}")),
@@ -360,35 +561,70 @@ fn script_panel(app: &mut App, ui: &mut egui::Ui, s: &Script) {
         return;
     }
     ui.add_space(6.0);
-    w::mono_block(ui, &t, &s.desc);
-    if !s.usage.is_empty() {
-        w::mono_block(ui, &t, &s.usage);
-    }
-    if !s.args.is_empty() {
-        ui.add_space(6.0);
-        egui::Grid::new("sargs").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
-            for (f, d) in &s.args {
-                ui.label(RichText::new(f).monospace().color(t.accent));
-                ui.label(RichText::new(d).color(t.muted));
-                ui.end_row();
+    if s.kind == ScriptKind::Cmd {
+        // `.cmd`: las órdenes que ejecuta, con las que escriben marcadas.
+        ui.label(RichText::new(tr!("ovr-cmd-contents")).small().color(t.muted));
+        egui::Frame::new().fill(blend(t.bg, t.surface, 0.5)).corner_radius(t.small_radius()).inner_margin(10).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            for l in s.desc.lines() {
+                let bad = commands::raw_line_is_destructive(l);
+                let c = if bad { t.danger } else if l.trim_start().starts_with("rem") { t.muted } else { t.secondary };
+                ui.label(RichText::new(l).monospace().color(c));
             }
         });
+    } else {
+        ui.label(RichText::new(&s.desc).color(t.text));
+    }
+    if let Some(n) = &s.note {
+        ui.label(RichText::new(n).small().color(t.muted));
+    }
+    if s.interactive {
+        ui.label(RichText::new(format!("{}  {}", ic::TERMINAL_WINDOW, tr!("ovr-interactive"))).color(t.warning));
     }
     ui.add_space(8.0);
-    let line = match s.kind {
-        ScriptKind::Cmd => format!("script run {}.cmd", s.name),
-        _ => format!("script run {} {}", s.name, app.cmds.script_args.trim()).trim().to_string(),
+    let cmd = s.as_command();
+    let line = if s.kind == ScriptKind::Cmd {
+        Ok(format!("script run {}.cmd", s.name))
+    } else if has_form(s) {
+        // [C] Precarga desde la última tarjeta leída.
+        if !app.card.is_empty() && ui.button(format!("{}  {}", ic::IDENTIFICATION_CARD, tr!("ovr-prefill"))).on_hover_text(app.card.summary()).clicked() {
+            let st = app.cmds.form.get_or_insert_with(|| FormState::for_command(&cmd));
+            let n = app.card.prefill(&cmd, st);
+            let (msg, kind) = if n == 0 { (tr!("ovr-prefill-none"), ToastKind::Info) } else { (tr!("ovr-prefill-n", n = n), ToastKind::Ok) };
+            app.toast(msg, kind);
+        }
+        let st = app.cmds.form.get_or_insert_with(|| FormState::for_command(&cmd));
+        if st.values.len() != cmd.options.len() {
+            *st = FormState::for_command(&cmd);
+        }
+        w::command_form(ui, &t, &cmd, st, "script")
+    } else {
+        ui.label(RichText::new(tr!("ovr-no-args")).small().color(t.muted));
+        Ok(format!("script run {}", s.name))
     };
-    if s.kind != ScriptKind::Cmd {
-        ui.add(egui::TextEdit::singleline(&mut app.cmds.script_args).hint_text(tr!("script-args")).font(egui::TextStyle::Monospace).desired_width(f32::INFINITY));
-    }
+    ui.add_space(8.0);
+    let line = match line {
+        Ok(l) => l,
+        Err(errs) => {
+            for (i, e) in errs {
+                let n = cmd.options.get(i).map(|o| o.display_name()).unwrap_or_default();
+                ui.label(RichText::new(format!("{n}: {e}")).color(t.danger));
+            }
+            return;
+        }
+    };
     w::mono_block(ui, &t, &format!("pm3 --> {line}"));
     if w::primary(ui, &t, &format!("{}  {}", ic::PLAY, tr!("run")), app.connected() && !app.busy()).clicked() {
+        let job = if s.interactive { Job::Console } else if s.destructive { Job::Write(s.name.clone()) } else { Job::Explorer };
         if s.destructive {
-            app.ask_confirm(tr!("confirm-write-title"), tr!("confirm-script-body"), vec![(line, Job::Write(s.name.clone()))], None);
+            app.ask_confirm(tr!("confirm-write-title"), tr!("confirm-script-body"), vec![(line, job)], None);
         } else {
-            app.cmds.running = true;
-            app.run(&line, Job::Explorer);
+            app.cmds.running = !s.interactive;
+            app.run(&line, job);
+        }
+        // Los scripts interactivos leen la entrada estándar: se responde desde la consola.
+        if s.interactive {
+            app.set_section(Section::Console);
         }
     }
     if let Some((lines, _)) = &app.cmds.result {
@@ -471,6 +707,7 @@ pub fn palette(app: &mut App, ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::ValueKind;
 
     #[test]
     fn lua_header() {
@@ -478,8 +715,10 @@ mod tests {
         let s = parse_lua_header("hf_mf_dumptoemul", src);
         assert_eq!(s.author, "Iceman");
         assert!(s.desc.contains("dumps a tag"));
-        assert_eq!(s.args.len(), 2);
-        assert_eq!(s.args[1].0, "-i");
+        assert_eq!(s.form.len(), 2);
+        assert_eq!(s.form[1].short.as_deref(), Some("-i"));
+        assert_eq!(s.form[1].kind, Some(ValueKind::File));
+        assert!(s.form[0].is_flag());
         assert!(s.destructive);
     }
 
@@ -497,21 +736,130 @@ mod tests {
     /// Cobertura: todas las opciones de todas las órdenes tienen un control.
     #[test]
     fn every_option_has_a_widget() {
+        // Cobertura: cada opción tiene un control específico o un override que dice
+        // que el texto libre es correcto. Sin ninguna excepción.
         let cat = Catalog::bundled();
-        let (mut total, mut typed, mut free) = (0, 0, 0);
+        let (mut total, mut specific, mut free_ok) = (0, 0, 0);
+        let mut missing = Vec::new();
         for c in cat.commands.values() {
             for o in c.options.iter().filter(|o| !o.is_help()) {
                 total += 1;
-                if o.is_flag() || !o.choices.is_empty() || o.kind.is_some() {
-                    typed += 1;
+                let typed = o.is_flag() || !o.choices.is_empty() || matches!(o.kind, Some(ValueKind::Hex | ValueKind::Number | ValueKind::Decimal | ValueKind::File | ValueKind::Binary));
+                if typed {
+                    specific += 1;
+                } else if o.free_text.is_some() {
+                    free_ok += 1;
                 } else {
-                    free += 1;
+                    missing.push(format!("{} {}", c.name, o.display_name()));
                 }
             }
         }
-        assert_eq!(typed + free, total);
-        eprintln!("cobertura: {} órdenes, {total} opciones, {typed} tipadas ({}%), {free} texto libre", cat.commands.len(), typed * 100 / total);
-        assert!(total > 3500, "{total}");
-        assert!(typed * 100 / total >= 90, "{typed}/{total}");
+        let applied = commands::apply_overrides(&mut Catalog::bundled(), commands::overrides());
+        eprintln!(
+            "cobertura: {} órdenes, {total} opciones, {specific} con control específico ({:.1} %), {free_ok} texto libre por override, {} overrides",
+            cat.commands.len(),
+            specific as f64 * 100.0 / total as f64,
+            commands::overrides().len()
+        );
+        assert!(missing.is_empty(), "{} opciones sin control ni override:\n{}", missing.len(), missing.join("\n"));
+        // Cada override es de una orden y una opción que existen en esta build.
+        assert_eq!(applied, commands::overrides().len());
+        assert_eq!(specific + free_ok, total);
+    }
+
+    /// Firma del formulario de un script: `-d<hex>`, `-s`...
+    fn form_sig(s: &Script) -> Vec<String> {
+        s.form.iter().map(|o| format!("{}{}", o.short.clone().unwrap_or_default(), o.placeholder.as_ref().map(|p| format!("<{p}>")).unwrap_or_default())).collect()
+    }
+
+    fn kind_tag(k: &ScriptKind) -> &'static str {
+        match k {
+            ScriptKind::Lua => "lua",
+            ScriptKind::Cmd => "cmd",
+            ScriptKind::Python => "py",
+        }
+    }
+
+    #[test]
+    fn every_script_has_a_form_or_override() {
+        #[derive(serde::Deserialize)]
+        struct Entry {
+            name: String,
+            kind: String,
+            form: Vec<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct File {
+            manifest: Vec<Entry>,
+        }
+        let file: File = serde_json::from_str(SCRIPT_OVERRIDES_JSON).unwrap();
+        let ovs = script_overrides();
+        // Cada override nombra un script de la build y tiene un formulario coherente.
+        for o in ovs {
+            assert!(file.manifest.iter().any(|m| m.name == o.name), "override de un script que no está: {}", o.name);
+            assert!(matches!(o.form.as_str(), "parsed" | "args" | "none"), "{}", o.name);
+            assert_eq!(o.form == "args", !o.args.is_empty(), "{}", o.name);
+        }
+        let (mut lua, mut cmd, mut py, mut with_form) = (0, 0, 0, 0);
+        let mut missing = Vec::new();
+        for m in &file.manifest {
+            match m.kind.as_str() {
+                "lua" => lua += 1,
+                "cmd" => cmd += 1,
+                _ => py += 1,
+            }
+            let ov = ovs.iter().find(|o| o.name == m.name);
+            let parsed = m.form.iter().any(|f| f != "-h");
+            if parsed || ov.is_some_and(|o| o.form == "args") {
+                with_form += 1;
+            }
+            // .cmd muestra su contenido; .py se marca no disponible en Windows.
+            if m.kind == "lua" && !parsed && ov.is_none() {
+                missing.push(m.name.clone());
+            }
+        }
+        eprintln!(
+            "scripts: {lua} lua, {cmd} cmd, {py} py; {with_form} con formulario ({:.1} %), {} overrides",
+            with_form as f64 * 100.0 / (lua + cmd + py) as f64,
+            ovs.len()
+        );
+        assert!(missing.is_empty(), "scripts sin formulario ni override: {missing:?}");
+        // Con el cliente instalado, el manifiesto debe coincidir con lo que hay en disco.
+        if let Ok(dir) = std::env::var("PM3GUI_CLIENT_DIR") {
+            let found = scan_scripts(Path::new(&dir));
+            let mut raw = found.clone();
+            for s in &mut raw {
+                if let Ok(src) = std::fs::read_to_string(&s.path)
+                    && s.kind == ScriptKind::Lua
+                {
+                    s.form = parse_lua_header(&s.name, &src).form;
+                }
+            }
+            let got: Vec<(String, &str, Vec<String>)> = raw.iter().map(|s| (s.name.clone(), kind_tag(&s.kind), form_sig(s))).collect();
+            let want: Vec<(String, &str, Vec<String>)> = file.manifest.iter().map(|m| (m.name.clone(), m.kind.as_str(), m.form.clone())).collect();
+            assert_eq!(got, want, "el manifiesto de scripts.json no coincide con {dir}");
+        }
+    }
+
+    #[test]
+    fn script_forms_from_headers() {
+        let f = script_form("    -h             - this help\n    -k <key>       - the current six byte key\n    -x             - execute\n", "");
+        assert_eq!(f.len(), 3);
+        assert_eq!(f[1].kind, Some(ValueKind::Hex));
+        assert!(f[2].is_flag());
+        // Sin guion y con el valor en `usage`.
+        let f = script_form("    -h      : this help\n    -f      : facility id\n    -c      : count,  number of cards to make\n", "script run x -f facility -b base_id_num -c count");
+        assert_eq!(f[1].placeholder.as_deref(), Some("facility"));
+        assert_eq!(f[1].kind, Some(ValueKind::Number));
+        // Las tablas de tipos son continuación, no opciones.
+        let f = script_form("    -t      tag type to impersonate\n                 1 = Mifare Mini S20 4-byte\n    -u      UID (8-20 hexsymbols), set UID on tag\n", "script run x -t <type> -u <uid>");
+        assert_eq!(f.len(), 2);
+        assert_eq!(f[1].hex_len, Some(commands::HexLen::Range(4, 10)));
+        let line = commands::build_line(&Script { name: "hf_x".into(), path: PathBuf::new(), kind: ScriptKind::Lua, desc: String::new(), author: String::new(), usage: String::new(), destructive: false, form: f.clone(), interactive: false, note: None }.as_command(), &{
+            let mut st = FormState::for_command(&Command { options: f, ..Command::default() });
+            st.values[1] = "04112233".into();
+            st
+        });
+        assert_eq!(line.unwrap(), "script run hf_x -u 04112233");
     }
 }

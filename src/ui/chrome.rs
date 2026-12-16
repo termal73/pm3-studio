@@ -433,6 +433,8 @@ impl E2e {
         for st in ["tr-hsl", "tr-orca", "tr-opal", "tr-myki", "tr-oyster"] {
             steps.push((Section::Hf, ThemePref::Dark, LangPref::Es, st));
         }
+        steps.push((Section::Commands, ThemePref::Dark, LangPref::Es, "ovr-cmd"));
+        steps.push((Section::Commands, ThemePref::Light, LangPref::En, "ovr-cmd"));
         // [/C]
         if let Some(o) = only {
             steps.retain(|s| format!("{:?}", s.0).to_lowercase().contains(&o) || s.3.contains(&o));
@@ -483,6 +485,12 @@ impl E2e {
                 "sim" => super::simulate::demo(app),
                 // [C]
                 "trace-demo" => app.trace.load_demo(),
+                "ovr-cmd" => {
+                    app.card.uid = Some("04A1B29F".into());
+                    app.card.proto = Some("mf".into());
+                    let cat = app.catalog.clone();
+                    app.cmds.select("hf mf ndefread", &cat);
+                }
                 "ndef-demo" => {
                     app.hf.family = Some("ndef".into());
                     app.ndefw.load_demo();

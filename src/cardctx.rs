@@ -200,13 +200,7 @@ mod tests {
             short: short.map(str::to_string),
             long: long.map(str::to_string),
             placeholder: Some("hex".into()),
-            kind: None,
-            choices: Vec::new(),
-            description: String::new(),
-            required: false,
-            repeatable: false,
-            positional: false,
-            hex_len: None,
+            ..Default::default()
         }
     }
 
