@@ -109,6 +109,10 @@ pub enum Job {
     /// Escritura confirmada: el resultado se interpreta y se notifica.
     Write(String),
     Quiet,
+    // [B]
+    /// Órdenes de los paneles LF (protocolos, chips, T5577).
+    LfX(crate::lf::LfJob),
+    // [/B]
 }
 
 pub struct Confirm {
@@ -440,6 +444,9 @@ impl App {
                     match self.jobs.get(&job) {
                         Some(Job::Autopwn) => self.hf.on_autopwn_chunk(&text),
                         Some(Job::Sim) => self.sim.on_chunk(&text),
+                        // [B]
+                        Some(Job::LfX(j)) => lf::on_chunk(&mut self.lf, j, &text),
+                        // [/B]
                         _ => {}
                     }
                 }
@@ -506,6 +513,9 @@ impl App {
                 }
             }
             Job::Console | Job::Quiet => {}
+            // [B]
+            Job::LfX(j) => lf::on_done(self, j, &lines),
+            // [/B]
         }
     }
 

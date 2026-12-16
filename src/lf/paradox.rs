@@ -104,14 +104,14 @@ impl LfProtocol for Paradox {
         d.extend([0, 0, 0, 0]);
         Some(to_bytes(&d))
     }
-    fn from_flipper(&self, data: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, data: &[u8]) -> Option<Values> {
         if data.len() != 6 {
             return None;
         }
         let d = from_bytes(data);
         Some(vals(&[("fc", to_num(&d[10..18]).to_string()), ("cn", to_num(&d[18..34]).to_string())]))
     }
-    fn from_blocks(&self, blocks: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, blocks: &[u32]) -> Option<Values> {
         values_from_raw(&to_bytes(&bits_of_blocks(blocks.get(..3)?)))
     }
 }
@@ -127,12 +127,12 @@ mod tests {
         let e = Paradox.encode(&v).unwrap();
         assert_eq!(e.raw, "0f55555695596a6a9999a59a");
         assert_eq!(encode_bytes(96, 40426).1, 0xb2);
-        assert_eq!(Paradox.from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Paradox.values_from_blocks(&e.blocks).unwrap(), v);
         let f = Paradox.to_flipper(&v).unwrap();
         assert_eq!(f.len(), 6);
-        assert_eq!(Paradox.from_flipper(&f).unwrap(), v);
+        assert_eq!(Paradox.values_from_flipper(&f).unwrap(), v);
         let d = Paradox.parse(&["[+] Paradox - ID: 004209dea FC: 96 Card: 40426, Checksum: b2, Raw: 0f55555695596a6a9999a59a".to_string()]).unwrap();
         assert_eq!(d.values, v);
-        assert_eq!(d.checks[0].1, true);
+        assert!(d.checks[0].1);
     }
 }

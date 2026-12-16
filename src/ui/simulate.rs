@@ -6,7 +6,6 @@ use super::{App, Job};
 use crate::commands::{Catalog, FormState};
 use crate::icons as ic;
 use crate::parse::hf::HfSearch;
-use crate::parse::lf::LfSearch;
 use crate::tr;
 use eframe::egui::{self, RichText};
 use std::time::Instant;
@@ -27,6 +26,42 @@ pub struct SimState {
     pub filter: String,
     pub ended_by_button: bool,
     partial: String,
+    /// Formularios rápidos: pestaña y valores por tipo.
+    pub quick: usize,
+    pub quick_vals: std::collections::HashMap<String, crate::lf::Values>,
+    pub uid14: String,
+    pub type14: u8,
+}
+
+/// Tipos de `hf 14a sim -t` y su ATQA/SAK en el firmware (armsrc/iso14443a.c, da509461b).
+#[rustfmt::skip]
+pub const SIM14A_TYPES: [(u8, &str, [u8; 2], u8); 15] = [
+    (1, "MIFARE Classic 1k", [0x00, 0x04], 0x08), // i18n-ok
+    (2, "MIFARE Ultralight", [0x00, 0x44], 0x00), // i18n-ok
+    (3, "MIFARE DESFire", [0x03, 0x44], 0x20), // i18n-ok
+    (4, "ISO/IEC 14443-4", [0x00, 0x04], 0x28), // i18n-ok
+    (5, "MIFARE Tnp3xxx", [0x0F, 0x01], 0x01), // i18n-ok
+    (6, "MIFARE Mini", [0x00, 0x44], 0x09), // i18n-ok
+    (7, "MFU EV1 / NTAG215", [0x00, 0x44], 0x00), // i18n-ok
+    (8, "MIFARE Classic 4k", [0x00, 0x02], 0x18), // i18n-ok
+    (9, "FM11RF005SH", [0x00, 0x03], 0x0A), // i18n-ok
+    (10, "ST25TA", [0x00, 0x42], 0x20), // i18n-ok
+    (11, "JCOP / EMV", [0x00, 0x04], 0x20), // i18n-ok
+    (12, "Seos 4K", [0x00, 0x01], 0x20), // i18n-ok
+    (13, "MIFARE Ultralight C", [0x00, 0x44], 0x00), // i18n-ok
+    (14, "MIFARE Ultralight AES", [0x00, 0x44], 0x00), // i18n-ok
+    (15, "MIFARE Plus", [0x00, 0x44], 0x20), // i18n-ok
+];
+
+/// ATQA que responde la simulación: el firmware fija los bits 6-7 según el tamaño del UID.
+pub fn sim14a_atqa(base: [u8; 2], uid_len: usize) -> [u8; 2] {
+    let lo = base[1] & 0xBF;
+    let lo = match uid_len {
+        7 => lo | 0x40,
+        10 => lo | 0x80,
+        _ => lo,
+    };
+    [base[0], lo]
 }
 
 /// Lo que interesa de cada línea de una simulación.
@@ -102,30 +137,11 @@ impl SimState {
         }
     }
 
-    pub fn prefill_from_lf(&mut self, s: &LfSearch) {
-        let Some(tag) = s.tags.first() else { return };
-        let k = tag.kind.to_lowercase();
-        if k.contains("em410x") || k.contains("em 410x") {
-            self.selected = Some("lf em 410x sim".into());
-            let cat = Catalog::bundled();
-            if let Some(c) = cat.get("lf em 410x sim") {
-                let mut st = FormState::for_command(c);
-                if let (Some(i), Some(id)) = (c.options.iter().position(|o| o.long.as_deref() == Some("--id")), tag.id.clone()) {
-                    st.values[i] = id;
-                }
-                self.forms.insert("lf em 410x sim".into(), st);
-            }
-        } else if k.contains("hid") {
-            self.selected = Some("lf hid sim".into());
-            let cat = Catalog::bundled();
-            if let (Some(c), Some(raw)) = (cat.get("lf hid sim"), tag.raw.clone()) {
-                let mut st = FormState::for_command(c);
-                if let Some(i) = c.options.iter().position(|o| o.long.as_deref() == Some("--raw")) {
-                    st.values[i] = raw;
-                }
-                self.forms.insert("lf hid sim".into(), st);
-            }
-        }
+    /// Formulario rápido de ISO 14443-A con UID y tipo (desde un `.nfc` de Flipper).
+    pub fn prefill_14a(&mut self, uid: &str, ty: u8) {
+        self.uid14 = uid.to_string();
+        self.type14 = ty;
+        self.quick = 3;
     }
 
     pub fn prefill_from_hf(&mut self, s: &HfSearch) {
@@ -189,6 +205,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let ui = &mut cols[0];
         crate::theme::card(ui, &t, |ui| {
             ui.set_width(ui.available_width());
+            quick(app, ui);
+            ui.add_space(10.0);
             w::subheading(ui, &t, &tr!("sim-source"));
             ui.add(egui::TextEdit::singleline(&mut app.sim.filter).hint_text(tr!("filter")).desired_width(f32::INFINITY));
             let all = sim_commands(&app.catalog);
@@ -250,22 +268,120 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     ui.label(RichText::new(k).monospace().color(t.success));
                 }
                 if ui.button(tr!("save-to-dict")).clicked() {
-                    let p = crate::platform::dumps_dir().join("pm3gui-user-keys.dic");
-                    let mut cur = std::fs::read_to_string(&p).unwrap_or_default();
-                    let have = crate::export::parse_key_list(&cur);
-                    for k in &app.sim.keys {
-                        if !have.contains(k) {
-                            cur.push_str(&format!("{k}\n"));
+                    let mut added = 0;
+                    for k in app.sim.keys.clone() {
+                        if app.keys.add(crate::keystore::Family::MfClassic, crate::keystore::KeyEntry::new(&k, "Crypto1", &tr!("lf-sq-key-label"))).is_ok() {
+                            added += 1;
                         }
                     }
-                    let _ = std::fs::write(&p, cur);
-                    app.toast(tr!("saved", file = p.to_string_lossy().to_string()), super::ToastKind::Ok);
+                    app.toast(tr!("lf-sq-keys-saved", n = added), super::ToastKind::Ok);
                 }
             }
         });
     });
     ui.add_space(10.0);
     ui.label(RichText::new(tr!("easy-sim-note")).small().color(t.muted));
+}
+
+/// Formularios con campos legibles: EM4100, HID, FDX-B e ISO 14443-A.
+fn quick(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    w::subheading(ui, &t, &tr!("lf-sq-quick"));
+    let tabs = ["EM4100", "HID Prox", "FDX-B", "ISO 14443-A"]; // i18n-ok: protocolos
+    ui.horizontal(|ui| {
+        for (i, n) in tabs.iter().enumerate() {
+            if ui.selectable_label(app.sim.quick == i, *n).clicked() {
+                app.sim.quick = i;
+            }
+        }
+    });
+    ui.add_space(6.0);
+    let ready = app.connected() && !app.busy();
+    let line = if app.sim.quick < 3 {
+        let prefix = ["lf em 410x", "lf hid", "lf fdxb"][app.sim.quick];
+        let Some(p) = crate::lf::by_prefix(prefix) else { return };
+        let mut v = app.sim.quick_vals.get(prefix).cloned().unwrap_or_else(|| p.fields().iter().map(|f| (f.id.to_string(), f.default.to_string())).collect());
+        egui::Grid::new(("simq", prefix)).num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
+            for f in p.fields().iter().filter(|f| !matches!(f.kind, crate::lf::FieldKind::Flag) || f.id == "animal") {
+                ui.label(RichText::new(super::lf::proto::label(f.label)).color(t.text));
+                let cur = v.entry(f.id.to_string()).or_insert_with(|| f.default.to_string());
+                match f.kind {
+                    crate::lf::FieldKind::Choice(opts) => {
+                        egui::ComboBox::from_id_salt(("simqc", prefix, f.id)).selected_text(RichText::new(cur.as_str()).monospace()).show_ui(ui, |ui| {
+                            for o in opts {
+                                ui.selectable_value(cur, o.to_string(), RichText::new(*o).monospace());
+                            }
+                        });
+                    }
+                    crate::lf::FieldKind::Flag => {
+                        let mut on = cur == "1";
+                        if ui.checkbox(&mut on, "").changed() {
+                            *cur = if on { "1".into() } else { "0".into() };
+                        }
+                    }
+                    _ => {
+                        ui.add(egui::TextEdit::singleline(cur).font(egui::TextStyle::Monospace).desired_width(180.0));
+                    }
+                }
+                ui.end_row();
+            }
+        });
+        app.sim.quick_vals.insert(prefix.to_string(), v.clone());
+        match crate::lf::validate(p.fields(), &v).and_then(|ok| p.encode(&ok).map(|_| ok).map_err(|e| vec![(String::new(), e)])) {
+            Ok(ok) => {
+                let a = p.sim_args(&ok);
+                Some((format!("{prefix} sim {a}").trim().to_string(), format!("{prefix} sim")))
+            }
+            Err(errs) => {
+                for (_, e) in errs {
+                    ui.label(RichText::new(e).small().color(t.danger));
+                }
+                None
+            }
+        }
+    } else {
+        if app.sim.type14 == 0 {
+            app.sim.type14 = 1;
+        }
+        let mut ty = app.sim.type14;
+        egui::Grid::new("simq14a").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
+            ui.label(RichText::new("UID").color(t.text));
+            ui.add(egui::TextEdit::singleline(&mut app.sim.uid14).font(egui::TextStyle::Monospace).desired_width(220.0).hint_text(tr!("lf-sq-uid-hint")));
+            ui.end_row();
+            ui.label(RichText::new(tr!("lf-sq-type")).color(t.text));
+            let cur = SIM14A_TYPES.iter().find(|x| x.0 == ty).map(|x| x.1).unwrap_or("");
+            egui::ComboBox::from_id_salt("simq14t").selected_text(format!("{ty}  {cur}")).show_ui(ui, |ui| {
+                for (n, name, _, _) in SIM14A_TYPES {
+                    ui.selectable_value(&mut ty, n, format!("{n}  {name}"));
+                }
+            });
+            ui.end_row();
+        });
+        app.sim.type14 = ty;
+        let uid: String = app.sim.uid14.chars().filter(|c| !c.is_whitespace() && *c != ':').collect::<String>().to_uppercase();
+        let len = uid.len() / 2;
+        let valid = uid.len().is_multiple_of(2) && uid.chars().all(|c| c.is_ascii_hexdigit()) && [4, 7, 10].contains(&len);
+        if let Some((_, _, atqa, sak)) = SIM14A_TYPES.iter().find(|x| x.0 == ty) {
+            let a = sim14a_atqa(*atqa, if valid { len } else { 4 });
+            ui.label(RichText::new(format!("ATQA {:02X}{:02X}   SAK {sak:02X}", a[0], a[1])).monospace().color(t.secondary));
+            ui.label(RichText::new(tr!("lf-sq-atqa-note")).small().color(t.muted));
+        }
+        if valid {
+            Some((format!("hf 14a sim -t {ty} -u {uid}"), "hf 14a sim".to_string()))
+        } else {
+            if !uid.is_empty() {
+                ui.label(RichText::new(tr!("lf-sq-uid-bad")).small().color(t.danger));
+            }
+            None
+        }
+    };
+    if let Some((l, name)) = line {
+        ui.label(RichText::new(format!("pm3 --> {l}")).monospace().color(t.secondary));
+        if w::primary(ui, &t, &format!("{}  {}", ic::PLAY, tr!("start-sim")), ready).clicked() {
+            app.sim.start(l.clone(), name);
+            app.run(&l, Job::Sim);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -288,6 +404,17 @@ mod tests {
             assert!(v.iter().any(|x| x == n), "{n}");
         }
         assert!(v.first().unwrap().starts_with("lf "));
+    }
+
+    #[test]
+    fn atqa_follows_uid_size() {
+        assert_eq!(sim14a_atqa([0x00, 0x04], 4), [0x00, 0x04]);
+        assert_eq!(sim14a_atqa([0x00, 0x44], 7), [0x00, 0x44]);
+        assert_eq!(sim14a_atqa([0x00, 0x44], 4), [0x00, 0x04]);
+        assert_eq!(sim14a_atqa([0x00, 0x04], 10), [0x00, 0x84]);
+        let cat = Catalog::bundled();
+        let c = cat.get("hf 14a sim").unwrap();
+        assert!(c.options.iter().any(|o| o.short.as_deref() == Some("-t")) && c.options.iter().any(|o| o.short.as_deref() == Some("-u")));
     }
 
     #[test]

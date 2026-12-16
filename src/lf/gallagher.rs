@@ -136,14 +136,14 @@ impl LfProtocol for Gallagher {
         d.extend(f.card.to_be_bytes());
         Some(d)
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
         if d.len() != 8 {
             return None;
         }
         let f = Fields { region: d[0] >> 4, issue: d[0] & 0xF, facility: u16::from_be_bytes([d[2], d[3]]), card: u32::from_be_bytes([d[4], d[5], d[6], d[7]]) };
         Some(f.values())
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let bits = bits_of_blocks(b.get(..3)?);
         if to_num(&bits[..16]) != 0x7FEA {
             return None;
@@ -189,8 +189,8 @@ mod tests {
         let v = f.values();
         let e = Gallagher.encode(&v).unwrap();
         assert_eq!(e.blocks.len(), 3);
-        assert_eq!(Gallagher.from_blocks(&e.blocks).unwrap(), v);
-        assert_eq!(Gallagher.from_flipper(&Gallagher.to_flipper(&v).unwrap()).unwrap(), v);
+        assert_eq!(Gallagher.values_from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Gallagher.values_from_flipper(&Gallagher.to_flipper(&v).unwrap()).unwrap(), v);
         let lines: Vec<String> = ["[+] GALLAGHER - Region: 1 Facility: 16640 Card No.: 201 Issue Level: 1", "[+]    CRC: 1E - 1E (ok)"].iter().map(|s| s.to_string()).collect();
         let d = Gallagher.parse(&lines).unwrap();
         assert_eq!(d.values, v);

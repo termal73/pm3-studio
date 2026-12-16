@@ -81,11 +81,10 @@ impl LfProtocol for Keri {
         let l = line_with(lines, "KERI - Internal ID:")?;
         let id = after_num(l, "Internal ID:")?;
         let mut d = Decoded { id: id.to_string(), fields: vec![("lf-p-internal".into(), id.to_string())], raw: after(l, "Raw:"), values: vals(&[("type", "i".into()), ("fc", "0".into()), ("cn", id.to_string())]), ..Default::default() };
-        if let Some(m) = line_with(lines, "Descrambled MS") {
-            if let (Some(fc), Some(cn)) = (after_num(m, "FC:"), after_num(m, "Card:")) {
+        if let Some(m) = line_with(lines, "Descrambled MS")
+            && let (Some(fc), Some(cn)) = (after_num(m, "FC:"), after_num(m, "Card:")) {
                 d.printed.push(("lf-p-ms".into(), format!("FC {fc} · {cn}")));
             }
-        }
         Some(d)
     }
     /// `sim` solo acepta el identificador interno.
@@ -98,11 +97,11 @@ impl LfProtocol for Keri {
     fn to_flipper(&self, v: &Values) -> Option<Vec<u8>> {
         Some(internal(v).to_be_bytes().to_vec())
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
         let id = u32::from_be_bytes(d.try_into().ok()?) & 0x7FFF_FFFF;
         Some(vals(&[("type", "i".into()), ("fc", "0".into()), ("cn", id.to_string())]))
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let data = ((*b.first()? as u64) << 32) | *b.get(1)? as u64;
         if data & 7 != 7 || data >> 35 != 0 {
             return None;
@@ -130,11 +129,11 @@ mod tests {
         let v2 = vals(&[("type", "i".into()), ("fc", "0".into()), ("cn", "12345".into())]);
         let e = Keri.encode(&v2).unwrap();
         assert_eq!(e.raw, "E000000080003039");
-        assert_eq!(Keri.from_blocks(&e.blocks).unwrap(), v2);
+        assert_eq!(Keri.values_from_blocks(&e.blocks).unwrap(), v2);
         // "Descrambled MS - FC: 6 Card: 12345" (lf keri clone -t m --fc 6 --cn 12345)
         let ms = ms_scramble(6, 12345);
         assert_eq!(ms_descramble(ms), (6, 12345));
-        assert_eq!(Keri.from_flipper(&Keri.to_flipper(&v).unwrap()).unwrap(), v);
+        assert_eq!(Keri.values_from_flipper(&Keri.to_flipper(&v).unwrap()).unwrap(), v);
         assert_eq!(sim_args(&v), "--id 112233");
     }
 }

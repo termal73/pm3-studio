@@ -142,11 +142,10 @@ impl LfProtocol for Fdxb {
                 d.fields.push(("lf-f-temperature".into(), format!("{c:.1} °C / {f:.1} °F")));
             }
         }
-        if let Some(l) = line_with(lines, "CRC-16") {
-            if let Some(ok) = status_ok(l) {
+        if let Some(l) = line_with(lines, "CRC-16")
+            && let Some(ok) = status_ok(l) {
                 d.checks.push(("lf-chk-crc".into(), ok));
             }
-        }
         Some(d)
     }
     fn flipper(&self) -> Option<&'static str> {
@@ -159,7 +158,7 @@ impl LfProtocol for Fdxb {
         d.extend(to_bytes(&s[80..104]));
         Some(d)
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
         if d.len() != 11 {
             return None;
         }
@@ -168,7 +167,7 @@ impl LfProtocol for Fdxb {
         s.extend(from_bytes(&d[8..]));
         values_from_stream(&s, false)
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let frame = bits_of_blocks(b.get(..4)?);
         if frame[..11] != [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] {
             return None;
@@ -193,13 +192,13 @@ mod tests {
         let e = Fdxb.encode(&v).unwrap();
         assert_eq!(e.printed[0].1, "999-000000112233");
         assert_eq!(e.blocks.len(), 4);
-        assert_eq!(Fdxb.from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Fdxb.values_from_blocks(&e.blocks).unwrap(), v);
         let f = Fdxb.to_flipper(&v).unwrap();
         assert_eq!(f.len(), 11);
-        assert_eq!(Fdxb.from_flipper(&f).unwrap(), v);
+        assert_eq!(Fdxb.values_from_flipper(&f).unwrap(), v);
         let ext = vals(&[("country", "724".into()), ("national", "274877906943".into()), ("animal", "0".into()), ("extended", "00012C".into())]);
         let e = Fdxb.encode(&ext).unwrap();
-        assert_eq!(Fdxb.from_blocks(&e.blocks).unwrap(), ext);
+        assert_eq!(Fdxb.values_from_blocks(&e.blocks).unwrap(), ext);
         assert_eq!(country_name(724), Some("Spain"));
         // Bio-Thermo: "temperature... 95.2 F / 35.1 C" → 0x16A (paridad + 106).
         let (f, c) = temperature(0x16A).unwrap();

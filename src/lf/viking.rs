@@ -53,10 +53,10 @@ impl LfProtocol for Viking {
     fn to_flipper(&self, v: &Values) -> Option<Vec<u8>> {
         Some(id_of(v).to_be_bytes().to_vec())
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
         (d.len() == 4).then(|| vals(&[("cn", hex(d))]))
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let r = ((*b.first()? as u64) << 32) | *b.get(1)? as u64;
         let id = (r >> 8) as u32;
         (raw(id) == r).then(|| vals(&[("cn", format!("{id:08X}"))]))
@@ -73,9 +73,9 @@ mod tests {
         let v = vals(&[("cn", "0001A337".into())]);
         let e = Viking.encode(&v).unwrap();
         assert_eq!(e.raw, "F200000001A337CF");
-        assert_eq!(Viking.from_blocks(&e.blocks).unwrap(), v);
-        assert_eq!(Viking.from_flipper(&Viking.to_flipper(&v).unwrap()).unwrap(), v);
+        assert_eq!(Viking.values_from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Viking.values_from_flipper(&Viking.to_flipper(&v).unwrap()).unwrap(), v);
         let d = Viking.parse(&["[+] Viking - Card 0001A337, Raw: F200000001A337CF".to_string()]).unwrap();
-        assert_eq!(d.checks[0].1, true);
+        assert!(d.checks[0].1);
     }
 }

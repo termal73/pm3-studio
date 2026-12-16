@@ -72,7 +72,7 @@ impl LfProtocol for Presco {
             None => format!("-c {}", v.get("code").cloned().unwrap_or_default()),
         }
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         (b.len() >= 4 && b[..3] == [0x10D0_0000, 0, 0]).then(|| vals(&[("code", format!("{:08X}", b[3])), ("digits", String::new())]))
     }
     fn notes(&self) -> &'static [&'static str] {
@@ -91,7 +91,7 @@ mod tests {
         let e = Presco.encode(&v).unwrap();
         assert_eq!(e.raw, "10D0000000000000000000001E8021D9");
         assert_eq!(e.printed[0].1, "30 · 8665");
-        assert_eq!(Presco.from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Presco.values_from_blocks(&e.blocks).unwrap(), v);
         assert_eq!(from_printed("1"), Some(1));
         assert_eq!(from_printed("1#"), Some(23));
         assert_eq!(Presco.args(&vals(&[("digits", "123456789".into())])), "-d 123456789");

@@ -3,44 +3,6 @@
 
 use super::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Chip {
-    /// Hitag 1 / Hitag 2 (`lf hitag`).
-    H2,
-    /// Hitag S / 8211 / 8268 / 8310 (`lf hitag hts`).
-    S,
-    /// Hitag µ / 8265 (`lf hitag htu`).
-    Mu,
-}
-
-impl Chip {
-    pub const ALL: [Chip; 3] = [Chip::H2, Chip::S, Chip::Mu];
-
-    pub fn prefix(self) -> &'static str {
-        match self {
-            Chip::H2 => "lf hitag",
-            Chip::S => "lf hitag hts",
-            Chip::Mu => "lf hitag htu",
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Chip::H2 => "Hitag 1 / 2",
-            Chip::S => "Hitag S (82xx)",
-            Chip::Mu => "Hitag µ (8265)",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Chip::H2 => "lf-ht-h2",
-            Chip::S => "lf-ht-s",
-            Chip::Mu => "lf-ht-mu",
-        }
-    }
-}
-
 /// Contraseña de fábrica de Hitag 2 ("MIKR"), documentada por el cliente.
 pub const HITAG2_DEFAULT_PWD: &str = "4D494B52";
 

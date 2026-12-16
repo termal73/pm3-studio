@@ -46,7 +46,7 @@ impl LfProtocol for Motorola {
         let raw = after(l, "Raw:")?;
         Some(Decoded { id: format!("{fc}:{cn}"), fields: vec![("lf-f-fc".into(), fc.to_string()), ("lf-f-cn".into(), cn.to_string())], raw: Some(raw.clone()), values: vals(&[("raw", raw)]), ..Default::default() })
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let r = blocks_hex(b.get(..2)?);
         r.starts_with("A0000000").then(|| vals(&[("raw", r)]))
     }
@@ -65,6 +65,6 @@ mod tests {
         let b = from_bytes(&parse_hex("A0000000A0002021").unwrap());
         assert_eq!(fc_cn(&b), (258, 2));
         let v = vals(&[("raw", "A0000000A0002021".into())]);
-        assert_eq!(Motorola.from_blocks(&Motorola.encode(&v).unwrap().blocks).unwrap(), v);
+        assert_eq!(Motorola.values_from_blocks(&Motorola.encode(&v).unwrap().blocks).unwrap(), v);
     }
 }

@@ -102,10 +102,10 @@ impl LfProtocol for GProxII {
     fn to_flipper(&self, v: &Values) -> Option<Vec<u8>> {
         Some(to_bytes(&encode_bits(num(v, "xor") as u8, num(v, "fmt"), num(v, "fc"), num(v, "cn")).ok()?))
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
         (d.len() == 12).then(|| values_of(&from_bytes(d)))?
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         values_of(&bits_of_blocks(b.get(..3)?))
     }
 }
@@ -120,9 +120,9 @@ mod tests {
         let v = vals(&[("xor", "102".into()), ("fmt", "26".into()), ("fc", "123".into()), ("cn", "11223".into())]);
         let e = GProxII.encode(&v).unwrap();
         assert_eq!(e.raw, "f98c7038c63356c7ac26398c");
-        assert_eq!(GProxII.from_blocks(&e.blocks).unwrap(), v);
-        assert_eq!(GProxII.from_flipper(&GProxII.to_flipper(&v).unwrap()).unwrap(), v);
+        assert_eq!(GProxII.values_from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(GProxII.values_from_flipper(&GProxII.to_flipper(&v).unwrap()).unwrap(), v);
         let v36 = vals(&[("xor", "7".into()), ("fmt", "36".into()), ("fc", "9999".into()), ("cn", "654321".into())]);
-        assert_eq!(GProxII.from_blocks(&GProxII.encode(&v36).unwrap().blocks).unwrap(), v36);
+        assert_eq!(GProxII.values_from_blocks(&GProxII.encode(&v36).unwrap().blocks).unwrap(), v36);
     }
 }

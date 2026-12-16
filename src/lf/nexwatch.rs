@@ -116,7 +116,7 @@ impl LfProtocol for NexWatch {
         let r = raw(num(v, "cn") as u32, num(v, "mode") as u8, magic_of(v.get("kind").map(String::as_str).unwrap_or("qc")));
         Some(r[4..].to_vec())
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
         if d.len() != 8 {
             return None;
         }
@@ -124,7 +124,7 @@ impl LfProtocol for NexWatch {
         r.extend_from_slice(d);
         values_of(&r)
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         values_of(&to_bytes(&bits_of_blocks(b.get(..3)?)))
     }
 }
@@ -143,8 +143,8 @@ mod tests {
         assert_eq!(hex(&raw(521_512_301, 1, magic_of(&v["kind"]))), "5600000000213C9F8F150C00");
         assert_eq!(descramble(scramble(0x1f15a56d)), 0x1f15a56d);
         let e = NexWatch.encode(&v).unwrap();
-        assert_eq!(NexWatch.from_blocks(&e.blocks).unwrap(), v);
-        assert_eq!(NexWatch.from_flipper(&NexWatch.to_flipper(&v).unwrap()).unwrap(), v);
+        assert_eq!(NexWatch.values_from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(NexWatch.values_from_flipper(&NexWatch.to_flipper(&v).unwrap()).unwrap(), v);
         assert!(NexWatch.args(&v).starts_with("--cn 521512301 --mode 1 --"));
     }
 }

@@ -72,10 +72,10 @@ impl LfProtocol for Pyramid {
         let cn = num(v, "cn");
         Some(vec![26, num(v, "fc") as u8, (cn >> 8) as u8, cn as u8])
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
         (d.len() == 4 && d[0] == 26).then(|| vals(&[("fc", d[1].to_string()), ("cn", u16::from_be_bytes([d[2], d[3]]).to_string())]))
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let bits = bits_of_blocks(b.get(..4)?);
         let pre = remove_parity(&bits[8..120], 8, 1)?;
         // pre[i] corresponde a pre[8 + i] del cliente: la Wiegand empieza en 72.
@@ -96,8 +96,8 @@ mod tests {
         let e = Pyramid.encode(&v).unwrap();
         assert_eq!(e.raw, "00010101010101010101016eb35e5da4");
         assert_eq!(e.printed[1].1, "2f657ae");
-        assert_eq!(Pyramid.from_blocks(&e.blocks).unwrap(), v);
-        assert_eq!(Pyramid.from_flipper(&Pyramid.to_flipper(&v).unwrap()).unwrap(), v);
+        assert_eq!(Pyramid.values_from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Pyramid.values_from_flipper(&Pyramid.to_flipper(&v).unwrap()).unwrap(), v);
         let d = Pyramid.parse(&["[+] Pyramid - len: 26, FC: 123 Card: 11223 - Wiegand: 2f657ae, Raw: 00010101010101010101016eb35e5da4".to_string()]).unwrap();
         assert_eq!(d.values, v);
     }

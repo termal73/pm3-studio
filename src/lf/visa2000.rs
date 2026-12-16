@@ -47,7 +47,7 @@ impl LfProtocol for Visa2000 {
         let cn = after_num(l, "Card")?;
         Some(Decoded { id: cn.to_string(), fields: vec![("lf-f-cn".into(), cn.to_string())], raw: after(l, "Raw:"), values: vals(&[("cn", cn.to_string())]), checks: vec![("lf-chk-checksum".into(), true)], ..Default::default() })
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         (b.len() >= 3 && b[..3] == blocks(b[1])).then(|| vals(&[("cn", b[1].to_string())]))
     }
     fn notes(&self) -> &'static [&'static str] {
@@ -65,6 +65,6 @@ mod tests {
         let v = vals(&[("cn", "112233".into())]);
         let e = Visa2000.encode(&v).unwrap();
         assert_eq!(e.raw, "564953320001B66900000183");
-        assert_eq!(Visa2000.from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Visa2000.values_from_blocks(&e.blocks).unwrap(), v);
     }
 }

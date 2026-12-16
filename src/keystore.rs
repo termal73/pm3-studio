@@ -205,6 +205,7 @@ impl Store {
     }
 
     /// Almacén solo en memoria (pruebas, vista previa).
+    #[allow(dead_code)] // API de contrato para A/C
     pub fn in_memory() -> Store {
         Store::default()
     }
@@ -226,7 +227,7 @@ impl Store {
     /// no la duplica y devuelve `Ok` sin cambios.
     pub fn add(&mut self, f: Family, mut e: KeyEntry) -> Result<(), String> {
         e.key_hex = normalize_hex(&e.key_hex);
-        if e.key_hex.is_empty() || !e.key_hex.chars().all(|c| c.is_ascii_hexdigit()) || e.key_hex.len() % 2 != 0 {
+        if e.key_hex.is_empty() || !e.key_hex.chars().all(|c| c.is_ascii_hexdigit()) || !e.key_hex.len().is_multiple_of(2) {
             return Err(crate::tr!("kst-err-hex"));
         }
         let (_, lens) = f.default_kind();
@@ -252,6 +253,7 @@ impl Store {
     }
 
     /// Cambia etiqueta, sitio o notas de una entrada existente.
+    #[allow(dead_code)] // API de contrato para A/C
     pub fn update(&mut self, f: Family, e: KeyEntry) -> Result<(), String> {
         if let Some((_, v)) = self.families.get_mut(&f.slug())
             && let Some(x) = v.iter_mut().find(|x| x.id == e.id)
@@ -282,7 +284,7 @@ impl Store {
             if k.is_empty() {
                 continue;
             }
-            let ok_hex = k.chars().all(|c| c.is_ascii_hexdigit()) && k.len() % 2 == 0;
+            let ok_hex = k.chars().all(|c| c.is_ascii_hexdigit()) && k.len().is_multiple_of(2);
             if !ok_hex || (!lens.is_empty() && !lens.contains(&(k.len() / 2))) {
                 skipped += 1;
                 continue;

@@ -56,6 +56,7 @@ impl Batch {
         true
     }
 
+    #[allow(dead_code)] // API de contrato para A/C
     pub fn set_note(&mut self, row: usize, text: &str) {
         if let Some(r) = self.rows.get_mut(row) {
             r.note = text.to_string();

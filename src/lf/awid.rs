@@ -109,10 +109,10 @@ impl LfProtocol for Awid {
         let pre = pre_bits(num(v, "fmt"), num(v, "fc"), num(v, "cn")).ok()?;
         Some(to_bytes(&pre))
     }
-    fn from_flipper(&self, data: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, data: &[u8]) -> Option<Values> {
         (data.len() == 9).then(|| values_from_pre(&from_bytes(data)[..66]))?
     }
-    fn from_blocks(&self, blocks: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, blocks: &[u32]) -> Option<Values> {
         let b = bits_of_blocks(blocks.get(..3)?);
         if to_num(&b[..8]) != 1 {
             return None;
@@ -135,11 +135,11 @@ mod tests {
         let v = vals(&[("fmt", "26".into()), ("fc", "224".into()), ("cn", "1337".into())]);
         let e = Awid.encode(&v).unwrap();
         assert!(e.printed.iter().any(|(_, x)| x == "3c00a73"));
-        assert_eq!(Awid.from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Awid.values_from_blocks(&e.blocks).unwrap(), v);
         // Flipper ida y vuelta.
         let f = Awid.to_flipper(&v).unwrap();
         assert_eq!(f.len(), crate::flipper::rfid::data_size("AWID").unwrap());
-        assert_eq!(Awid.from_flipper(&f).unwrap(), v);
+        assert_eq!(Awid.values_from_flipper(&f).unwrap(), v);
         let lines = vec!["[+] AWID - len: 26 FC: 224 Card: 1337 - Wiegand: 3c00a73, Raw: 2004800000000000000000".to_string()];
         let d = Awid.parse(&lines).unwrap();
         assert_eq!(d.values, v);

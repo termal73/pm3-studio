@@ -194,9 +194,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.button(format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("kst-import"))).on_hover_text(tr!("kst-import-tip")).clicked()
-                && let Some(ps) = rfd::FileDialog::new().add_filter(tr!("kst-filter"), &["dic", "nfc", "txt", "keys"]).pick_files()
-            {
+            let ikey = format!("kst-import-{}", fam.slug());
+            if ui.add_enabled(!super::lf::dlg::is_open(&ikey), egui::Button::new(format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("kst-import")))).on_hover_text(tr!("kst-import-tip")).clicked() {
+                super::lf::dlg::open(ui.ctx(), &ikey, super::lf::dlg::Pick::OpenMany, rfd::FileDialog::new().add_filter(tr!("kst-filter"), &["dic", "nfc", "txt", "keys"]));
+            }
+            // Cancelar el diálogo devuelve una lista vacía: no hace nada.
+            if let Some(ps) = super::lf::dlg::take(&ikey).filter(|p| !p.is_empty()) {
                 let mut added = 0;
                 let mut skipped = 0;
                 for p in ps {
@@ -208,11 +211,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
                 app.toast(tr!("kst-imported", n = added, skipped = skipped), ToastKind::Ok);
             }
-            ui.separator();
             ui.checkbox(&mut app.kst.export_ack, tr!("kst-export-ack"));
-            if ui.add_enabled(app.kst.export_ack && !entries.is_empty(), egui::Button::new(format!("{}  {}", ic::EXPORT, tr!("kst-export")))).clicked()
-                && let Some(p) = rfd::FileDialog::new().set_file_name(format!("{}.dic", fam.slug())).save_file()
-            {
+            let ekey = format!("kst-export-{}", fam.slug());
+            if ui.add_enabled(app.kst.export_ack && !entries.is_empty() && !super::lf::dlg::is_open(&ekey), egui::Button::new(format!("{}  {}", ic::EXPORT, tr!("kst-export")))).clicked() {
+                super::lf::dlg::open(ui.ctx(), &ekey, super::lf::dlg::Pick::Save, rfd::FileDialog::new().set_file_name(format!("{}.dic", fam.slug())));
+            }
+            if let Some(p) = super::lf::dlg::take(&ekey).and_then(|v| v.into_iter().next()) {
                 match std::fs::write(&p, app.keys.export_dic(fam.clone())) {
                     Ok(()) => app.toast(tr!("saved", file = p.to_string_lossy().to_string()), ToastKind::Ok),
                     Err(e) => app.toast(e.to_string(), ToastKind::Error),
@@ -230,7 +234,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ui.label(RichText::new(format!("{} · {}", if e.label.is_empty() { "—" } else { &e.label }, mask(&e.key_hex))).monospace().small());
             }
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new(tr!("delete")).color(egui::Color32::WHITE)).fill(t.danger)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(tr!("delete")).color(t.on_accent)).fill(t.danger)).clicked() {
                     done = Some(true);
                 }
                 if ui.button(tr!("cancel")).clicked() {

@@ -122,7 +122,7 @@ impl LfProtocol for Nedap {
         }
         Some(d)
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let bytes = to_bytes(&bits_of_blocks(b.get(..2)?));
         let (st, cc, id) = decode(&bytes)?;
         let long = b.len() >= 4 && to_bytes(&bits_of_blocks(&b[..4])) == generate(st, cc, id, true);
@@ -147,8 +147,8 @@ mod tests {
         assert_eq!(d.values, v);
         assert!(d.checks[0].1);
         assert_eq!(generate(1, 291, 12345, true).len(), 16);
-        assert_eq!(Nedap.from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Nedap.values_from_blocks(&e.blocks).unwrap(), v);
         let lv = vals(&[("st", "5".into()), ("cc", "4095".into()), ("id", "99999".into()), ("long", "1".into())]);
-        assert_eq!(Nedap.from_blocks(&Nedap.encode(&lv).unwrap().blocks).unwrap(), lv);
+        assert_eq!(Nedap.values_from_blocks(&Nedap.encode(&lv).unwrap().blocks).unwrap(), lv);
     }
 }

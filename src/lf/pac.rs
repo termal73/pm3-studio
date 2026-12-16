@@ -8,7 +8,7 @@ pub struct Pac;
 const FIELDS: &[Field] = &[Field::new("cn", "lf-f-pac-id", FieldKind::Text(8), "--cn", "")];
 
 fn oddparity8(x: u8) -> u8 {
-    (x.count_ones() % 2 == 0) as u8
+    x.count_ones().is_multiple_of(2) as u8
 }
 
 pub fn raw(id: &str) -> Option<[u8; 16]> {
@@ -92,10 +92,10 @@ impl LfProtocol for Pac {
     fn to_flipper(&self, v: &Values) -> Option<Vec<u8>> {
         parse_hex(&id_of(v)).filter(|b| b.len() == 4)
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
         (d.len() == 4).then(|| vals(&[("cn", hex(d))]))
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let bytes = to_bytes(&bits_of_blocks(b.get(..4)?));
         let id = card_id(&bytes)?;
         (raw(&id)?[..] == bytes[..]).then(|| vals(&[("cn", id)]))
@@ -112,7 +112,7 @@ mod tests {
         let v = vals(&[("cn", "CD4F5552".into())]);
         let e = Pac.encode(&v).unwrap();
         assert_eq!(e.raw, "FF2049906D8511C593155B56D5B2649F");
-        assert_eq!(Pac.from_blocks(&e.blocks).unwrap(), v);
-        assert_eq!(Pac.from_flipper(&Pac.to_flipper(&v).unwrap()).unwrap(), v);
+        assert_eq!(Pac.values_from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Pac.values_from_flipper(&Pac.to_flipper(&v).unwrap()).unwrap(), v);
     }
 }

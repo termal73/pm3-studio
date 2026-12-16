@@ -159,76 +159,6 @@ pub fn parse_lf_search(lines: &[String]) -> LfSearch {
     out
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct T55Detect {
-    pub chip: Option<String>,
-    pub modulation: Option<String>,
-    pub bit_rate: Option<String>,
-    pub block0: Option<String>,
-    pub password_set: Option<bool>,
-    pub password: Option<String>,
-    pub failed: bool,
-}
-
-pub fn parse_t55_detect(lines: &[String]) -> T55Detect {
-    let mut d = T55Detect::default();
-    for raw in lines {
-        let s = strip_level(raw).trim();
-        if s.starts_with("Could not detect modulation") {
-            d.failed = true;
-        }
-        if let Some((k, v)) = kv(s) {
-            match k.as_str() {
-                "Chip type" => d.chip = Some(v),
-                "Modulation" => d.modulation = Some(v),
-                "Bit rate" => d.bit_rate = Some(v),
-                "Block0" => d.block0 = v.split_whitespace().next().map(str::to_string),
-                "Password set" => d.password_set = Some(v.starts_with("Yes")),
-                "Password" => d.password = Some(v),
-                _ => {}
-            }
-        }
-    }
-    d
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct T55Block {
-    pub page: u8,
-    pub block: u8,
-    pub hex: String,
-    pub ascii: String,
-}
-
-/// Filas ` 00 | 00148040 | 0000...0000 | ..@.` de `lf t55xx dump`.
-pub fn parse_t55_dump(lines: &[String]) -> Vec<T55Block> {
-    let mut out = Vec::new();
-    let mut page = 0u8;
-    for raw in lines {
-        let s = strip_level(raw).trim();
-        if s.contains("Page 1") {
-            page = 1;
-        } else if s.contains("Page 0") {
-            page = 0;
-        }
-        let cols: Vec<&str> = s.split('|').map(str::trim).collect();
-        if cols.len() >= 3
-            && cols[0].len() == 2
-            && cols[0].chars().all(|c| c.is_ascii_digit())
-            && cols[1].len() == 8
-            && cols[1].chars().all(|c| c.is_ascii_hexdigit())
-        {
-            out.push(T55Block {
-                page,
-                block: cols[0].parse().unwrap_or(0),
-                hex: cols[1].to_string(),
-                ascii: cols.get(3).map(|s| s.to_string()).unwrap_or_default(),
-            });
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,19 +211,5 @@ mod tests {
         assert_eq!(em410x_id("[+] EM 410x ID 0F0368568B").as_deref(), Some("0F0368568B"));
         assert_eq!(em410x_id("[+] EM 410x XL ID 123456789ABCDEF0123456").as_deref(), Some("123456789ABCDEF0123456"));
         assert_eq!(em410x_id("[+] nothing"), None);
-    }
-
-    #[test]
-    fn t55() {
-        let s = "[=]  Chip type......... T55x7\n[=]  Modulation........ ASK\n[=]  Bit rate.......... 5 - RF/64\n[=]  Inverted.......... No\n[=]  Offset............ 33\n[=]  Seq. terminator... Yes\n[=]  Block0............ 00148040 (auto detect)\n[=]  Downlink mode..... default/fixed bit length\n[=]  Password set...... No\n";
-        let d = parse_t55_detect(&lines(s));
-        assert_eq!(d.chip.as_deref(), Some("T55x7"));
-        assert_eq!(d.block0.as_deref(), Some("00148040"));
-        assert_eq!(d.password_set, Some(false));
-        let dump = "[=] Reading Page 0:\n[=] blk | hex data | binary                           | ascii\n[=] ----+----------+----------------------------------+-------\n[+]  00 | 00148040 | 00000000000101001000000001000000 | ..@.\n[+]  01 | FF83C03A | 11111111100000111100000000111010 | ...:\n[=] Reading Page 1:\n[+]  00 | 00148040 | 00000000000101001000000001000000 | ..@.\n";
-        let b = parse_t55_dump(&lines(dump));
-        assert_eq!(b.len(), 3);
-        assert_eq!(b[1].hex, "FF83C03A");
-        assert_eq!(b[2].page, 1);
     }
 }

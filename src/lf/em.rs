@@ -140,10 +140,10 @@ impl LfProtocol for Em410x {
         }
         Some(d)
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
-        self.from_flipper_typed("EM4100", d)
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
+        self.values_from_flipper_typed("EM4100", d)
     }
-    fn from_flipper_typed(&self, key_type: &str, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper_typed(&self, key_type: &str, d: &[u8]) -> Option<Values> {
         let (clk, electra) = match key_type {
             "EM4100/32" => ("32", "0"),
             "EM4100/16" => ("16", "0"),
@@ -152,7 +152,7 @@ impl LfProtocol for Em410x {
         };
         (d.len() >= 5).then(|| vals(&[("id", hex(&d[..5])), ("clk", clk.into()), ("electra", electra.into())]))
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let id = decode_bits(&bits_of_blocks(b.get(..2)?))?;
         Some(vals(&[("id", format!("{id:010X}")), ("clk", "64".into()), ("electra", "0".into())]))
     }
@@ -167,15 +167,15 @@ mod tests {
         // pm3_tests.sh: "EM 410x ID 0F0368568B"
         let v = vals(&[("id", "0F0368568B".into()), ("clk", "64".into()), ("electra", "0".into())]);
         let e = Em410x.encode(&v).unwrap();
-        assert_eq!(Em410x.from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Em410x.values_from_blocks(&e.blocks).unwrap(), v);
         assert_eq!(e.printed.iter().find(|(k, _)| k == "DEZ 10").unwrap().1, format!("{:010}", 0x0368568Bu64));
         assert_eq!(unique_id(0x0F0368568B), 0xF0C0166AD1);
         let f = Em410x.to_flipper(&v).unwrap();
         assert_eq!(Em410x.flipper_type(&v), Some("EM4100"));
-        assert_eq!(Em410x.from_flipper_typed("EM4100", &f).unwrap(), v);
+        assert_eq!(Em410x.values_from_flipper_typed("EM4100", &f).unwrap(), v);
         let v32 = vals(&[("id", "0F0368568B".into()), ("clk", "32".into()), ("electra", "0".into())]);
         assert_eq!(Em410x.flipper_type(&v32), Some("EM4100/32"));
-        assert_eq!(Em410x.from_flipper_typed("EM4100/32", &f).unwrap(), v32);
+        assert_eq!(Em410x.values_from_flipper_typed("EM4100/32", &f).unwrap(), v32);
         let d = Em410x.parse(&["[+] EM 410x ID 0F0368568B".to_string(), "[+] EM410x ( RF/64 )".to_string()]).unwrap();
         assert_eq!(d.values, v);
     }

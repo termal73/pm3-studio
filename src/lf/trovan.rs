@@ -79,7 +79,7 @@ impl LfProtocol for Trovan {
         let id = parse_id(&p).ok()?;
         Some(Decoded { id: p.clone(), fields: vec![("lf-f-id".into(), p.clone())], values: vals(&[("id", format!("{id:010X}"))]), printed: vec![("lf-p-printed".into(), p)], ..Default::default() })
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let bits: Vec<u8> = bits_of_blocks(b.get(..2)?).iter().map(|x| x ^ 1).collect();
         let id = (0..13).flat_map(|r| (0..3).map(move |c| (r, c))).fold(0u64, |a, (r, c)| (a << 1) | bits[8 + r * 4 + c] as u64);
         (encode_bits(id) == bits).then(|| vals(&[("id", format!("{id:010X}"))]))
@@ -98,7 +98,7 @@ mod tests {
         let v = vals(&[("id", "01-2345-6789".into())]);
         let e = Trovan.encode(&v).unwrap();
         assert_eq!(e.printed[0].1, "01-2345-6789");
-        assert_eq!(Trovan.from_blocks(&e.blocks).unwrap(), vals(&[("id", "0123456789".into())]));
+        assert_eq!(Trovan.values_from_blocks(&e.blocks).unwrap(), vals(&[("id", "0123456789".into())]));
         // Cada fila de 4 bits tiene paridad impar.
         let b = encode_bits(0x0123456789);
         assert!((0..14).all(|r| b[8 + r * 4..12 + r * 4].iter().sum::<u8>() % 2 == 1));

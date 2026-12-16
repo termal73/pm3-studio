@@ -41,6 +41,21 @@ use std::collections::BTreeMap;
 /// Valores del codificador, por identificador de campo.
 pub type Values = BTreeMap<String, String>;
 
+/// Para qué se lanzó una orden LF (variante `Job::LfX` de la interfaz).
+#[derive(Clone, Debug, PartialEq)]
+pub enum LfJob {
+    /// `lf t55xx detect` / `lf em 4x05 info` antes de clonar.
+    CloneDetect { prefix: String },
+    /// Lectura tras clonar: compara con lo que se quería escribir.
+    Verify { prefix: String, expected: Values },
+    /// Lectura repetida del modo lote.
+    Batch { prefix: String },
+    /// Cualquier orden lanzada desde un panel: la salida queda en el panel `owner`.
+    Cmd { owner: String, name: String },
+    /// Lectura de comprobación tras una escritura (`expected`: dato que debe aparecer).
+    Readback { owner: String, name: String, expected: Option<String> },
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldKind {
     /// Decimal en `[min, max]`.
@@ -174,7 +189,7 @@ pub trait LfProtocol: Sync {
     fn to_flipper(&self, _v: &Values) -> Option<Vec<u8>> {
         None
     }
-    fn from_flipper(&self, _data: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, _data: &[u8]) -> Option<Values> {
         None
     }
     /// Tipo de `.rfid` para unos valores concretos (HID y EM tienen varios).
@@ -182,15 +197,15 @@ pub trait LfProtocol: Sync {
         self.flipper()
     }
     /// Importa un `.rfid` sabiendo su tipo.
-    fn from_flipper_typed(&self, _key_type: &str, data: &[u8]) -> Option<Values> {
-        self.from_flipper(data)
+    fn values_from_flipper_typed(&self, _key_type: &str, data: &[u8]) -> Option<Values> {
+        self.values_from_flipper(data)
     }
     /// Argumentos de `sim` (por defecto, los de `clone`).
     fn sim_args(&self, v: &Values) -> String {
         self.args(v)
     }
     /// Reconoce los bloques de datos de un T5577 (sin el bloque 0).
-    fn from_blocks(&self, _blocks: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, _blocks: &[u32]) -> Option<Values> {
         None
     }
     /// Claves i18n de notas y límites propios.

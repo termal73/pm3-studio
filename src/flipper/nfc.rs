@@ -72,6 +72,7 @@ fn std_comment(after: &str) -> Option<&'static str> {
     }
 }
 
+#[allow(dead_code)] // API de contrato para A/C
 impl NfcFile {
     /// Fichero mínimo (versión 4) con las líneas de comentario estándar.
     pub fn new(device_type: &str, uid: &[u8]) -> NfcFile {

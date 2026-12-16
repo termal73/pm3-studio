@@ -71,7 +71,7 @@ pub fn unframe(b: &[u8]) -> Option<u128> {
 
 /// Valores desde un mensaje: el primer formato de esa longitud con paridad correcta.
 pub fn values_of(m: &Msg) -> Values {
-    let raw = wiegand::with_header(m).map(|h| format!("{h:X}")).unwrap_or_default();
+    let raw = wiegand::header_hex(m).unwrap_or_default();
     match wiegand::decode_all(m).into_iter().find(|(_, _, ok)| *ok) {
         Some((f, c, _)) => vals(&[("fmt", f.name.into()), ("fc", c.fc.to_string()), ("cn", c.cn.to_string()), ("il", c.il.to_string()), ("oem", c.oem.to_string()), ("raw", String::new())]),
         None => vals(&[("fmt", String::new()), ("fc", "0".into()), ("cn", "0".into()), ("il", "0".into()), ("oem", "0".into()), ("raw", raw)]),
@@ -194,10 +194,10 @@ impl LfProtocol for Hid {
             _ => Some((wiegand::with_header(&message(v).ok()?)? << 4).to_be_bytes()[4..].to_vec()),
         }
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
-        self.from_flipper_typed("HIDProx", d)
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
+        self.values_from_flipper_typed("HIDProx", d)
     }
-    fn from_flipper_typed(&self, key_type: &str, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper_typed(&self, key_type: &str, d: &[u8]) -> Option<Values> {
         match (key_type, d.len()) {
             ("H10301", 3) => Some(vals(&[("fmt", "H10301".into()), ("fc", d[0].to_string()), ("cn", u16::from_be_bytes([d[1], d[2]]).to_string()), ("il", "0".into()), ("oem", "0".into()), ("raw", String::new())])),
             ("HIDProx", 6) | ("HIDExt", 12) => {
@@ -207,7 +207,7 @@ impl LfProtocol for Hid {
             _ => None,
         }
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let h = unframe(&bits_of_blocks(b.get(..3)?))?;
         Some(values_of(&wiegand::from_header(h)?))
     }
@@ -227,10 +227,10 @@ mod tests {
         let v = h10301(123, 4567);
         let e = Hid.encode(&v).unwrap();
         assert_eq!(e.raw, "2006F623AE");
-        assert_eq!(Hid.from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Hid.values_from_blocks(&e.blocks).unwrap(), v);
         assert_eq!(Hid.args(&v), "--wiegand H10301 --fc 123 --cn 4567");
         assert_eq!(Hid.flipper_type(&v), Some("H10301"));
-        assert_eq!(Hid.from_flipper_typed("H10301", &Hid.to_flipper(&v).unwrap()).unwrap(), v);
+        assert_eq!(Hid.values_from_flipper_typed("H10301", &Hid.to_flipper(&v).unwrap()).unwrap(), v);
         // HID demod: "FC: 118  CN: 1603"
         let lines: Vec<String> = ["[+] [H10301  ] HID H10301 26-bit                FC: 118  CN: 1603  parity ( ok )", "[=] raw: 000000000000002006ec0c86"].iter().map(|s| s.to_string()).collect();
         let d = Hid.parse(&lines).unwrap();
@@ -239,6 +239,6 @@ mod tests {
         // C1k48s ("HID Corporate 1000 48-bit") por HIDExt/HIDProx.
         let c = vals(&[("fmt", "C1k48s".into()), ("fc", "42069".into()), ("cn", "42069".into()), ("il", "0".into()), ("oem", "0".into()), ("raw", String::new())]);
         let t = Hid.flipper_type(&c).unwrap();
-        assert_eq!(Hid.from_flipper_typed(t, &Hid.to_flipper(&c).unwrap()).unwrap()["fc"], "42069");
+        assert_eq!(Hid.values_from_flipper_typed(t, &Hid.to_flipper(&c).unwrap()).unwrap()["fc"], "42069");
     }
 }

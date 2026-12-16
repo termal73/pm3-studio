@@ -66,6 +66,7 @@ impl RfidFile {
     }
 
     /// `true` si el tipo es del firmware oficial y el tamaño cuadra.
+    #[allow(dead_code)] // API de contrato para A/C
     pub fn is_official(&self) -> bool {
         data_size(&self.key_type) == Some(self.data.len())
     }

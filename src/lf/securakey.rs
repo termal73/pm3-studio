@@ -18,7 +18,7 @@ pub fn decode(raw: &[u8]) -> Option<(u64, u64, u64, bool)> {
     }
     let ns = remove_parity(&b[11..96], 9, 3)?;
     let len = to_num(&ns[2..8]);
-    if len > 40 || len < 18 {
+    if !(18..=40).contains(&len) {
         return None;
     }
     let l = len as usize;
@@ -26,7 +26,7 @@ pub fn decode(raw: &[u8]) -> Option<(u64, u64, u64, bool)> {
     let rw = to_num(&ns[48 - l + l / 2..48]);
     let fc = to_num(&ns[49 - l..49 - l + l - 18]);
     let cn = to_num(&ns[31..47]);
-    let ok = (lw as u32).count_ones() % 2 == 0 && (rw as u32).count_ones() % 2 == 1;
+    let ok = (lw as u32).count_ones().is_multiple_of(2) && (rw as u32).count_ones() % 2 == 1;
     Some((len, fc, cn, ok))
 }
 
@@ -68,7 +68,7 @@ pub fn raw_of_flipper(data: &[u8]) -> Option<Vec<u8>> {
         if ones(&d[8..20]) % 2 == 1 {
             e[35] = 1;
         }
-        if ones(&d[20..32]) % 2 == 0 {
+        if ones(&d[20..32]).is_multiple_of(2) {
             e[63] = 1;
         }
         e[36] = d[8];
@@ -78,7 +78,7 @@ pub fn raw_of_flipper(data: &[u8]) -> Option<Vec<u8>> {
         if ones(&d[2..17]) % 2 == 1 {
             e[29] = 1;
         }
-        if ones(&d[17..32]) % 2 == 0 {
+        if ones(&d[17..32]).is_multiple_of(2) {
             e[63] = 1;
         }
         e[30..37].copy_from_slice(&d[2..9]);
@@ -129,11 +129,10 @@ impl LfProtocol for Securakey {
             values: vals(&[("raw", raw)]),
             ..Default::default()
         };
-        if let Some(w) = line_with(lines, "Wiegand:") {
-            if let Some(ok) = status_ok(w) {
+        if let Some(w) = line_with(lines, "Wiegand:")
+            && let Some(ok) = status_ok(w) {
                 d.checks.push(("lf-chk-parity".into(), ok));
             }
-        }
         Some(d)
     }
     fn flipper(&self) -> Option<&'static str> {
@@ -142,10 +141,10 @@ impl LfProtocol for Securakey {
     fn to_flipper(&self, v: &Values) -> Option<Vec<u8>> {
         flipper_of(&hexv(v, "raw"))
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
         (d.len() == 6).then(|| raw_of_flipper(d).map(|r| vals(&[("raw", hex(&r))])))?
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let r = to_bytes(&bits_of_blocks(b.get(..3)?));
         decode(&r).map(|_| vals(&[("raw", hex(&r))]))
     }
@@ -166,8 +165,8 @@ mod tests {
         let v = vals(&[("raw", hex(&r))]);
         let f = Securakey.to_flipper(&v).unwrap();
         assert_eq!(f.len(), 6);
-        assert_eq!(Securakey.from_flipper(&f).unwrap(), v);
+        assert_eq!(Securakey.values_from_flipper(&f).unwrap(), v);
         let e = Securakey.encode(&v).unwrap();
-        assert_eq!(Securakey.from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Securakey.values_from_blocks(&e.blocks).unwrap(), v);
     }
 }

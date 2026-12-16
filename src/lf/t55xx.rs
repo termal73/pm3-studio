@@ -178,6 +178,10 @@ fn kv<'a>(lines: &'a [String], key: &str) -> Option<&'a str> {
 
 pub fn parse_detect(lines: &[String]) -> Option<Detect> {
     let chip = kv(lines, "Chip type")?.to_string();
+    // `lf em 4x05 info` también imprime "Chip type": aquí solo valen T55x7 y Q5.
+    if !(chip.contains("T55") || chip.contains("Q5")) {
+        return None;
+    }
     let yes = |k: &str| kv(lines, k).is_some_and(|v| v.starts_with("Yes"));
     Some(Detect {
         chip,
@@ -206,7 +210,7 @@ pub fn parse_rows(lines: &[String]) -> Vec<Row> {
     let mut page = 0;
     let mut out = Vec::new();
     for l in lines {
-        let t = l.trim_start_matches(|c: char| c == '[' || c == '+' || c == '=' || c == ']' || c == ' ');
+        let t = l.trim_start_matches(['[', '+', '=', ']', ' ']);
         if let Some(i) = t.find("Page ") {
             let n: String = t[i + 5..].chars().take_while(|c| c.is_ascii_digit()).collect();
             if let Ok(p) = n.parse() {
@@ -215,13 +219,11 @@ pub fn parse_rows(lines: &[String]) -> Vec<Row> {
             }
         }
         let cols: Vec<&str> = t.split('|').map(str::trim).collect();
-        if cols.len() >= 3 {
-            if let (Ok(b), Ok(d)) = (cols[0].parse::<u8>(), u32::from_str_radix(cols[1], 16)) {
-                if cols[1].len() == 8 {
+        if cols.len() >= 3
+            && let (Ok(b), Ok(d)) = (cols[0].parse::<u8>(), u32::from_str_radix(cols[1], 16))
+                && cols[1].len() == 8 {
                     out.push(Row { page, block: b, data: d });
                 }
-            }
-        }
     }
     out
 }
@@ -241,7 +243,7 @@ pub fn role(page: u8, block: u8, b0: Option<&Block0>) -> &'static str {
 /// "¿Qué contiene?": protocolos cuyos bloques de datos coinciden.
 pub fn recognise(blocks0: &[u32]) -> Vec<(&'static dyn LfProtocol, Values)> {
     let data = blocks0.get(1..).unwrap_or(&[]);
-    all().iter().copied().filter_map(|p| p.from_blocks(data).map(|v| (p, v))).collect()
+    all().iter().copied().filter_map(|p| p.values_from_blocks(data).map(|v| (p, v))).collect()
 }
 
 /// Volcado de 12 bloques (los que falten, a cero).
@@ -268,7 +270,7 @@ impl Dump {
     }
 
     pub fn from_bin(b: &[u8]) -> Result<Dump, String> {
-        if b.len() < 4 || b.len() % 4 != 0 || b.len() > BLOCK_COUNT * 4 {
+        if b.len() < 4 || !b.len().is_multiple_of(4) || b.len() > BLOCK_COUNT * 4 {
             return Err(crate::tr!("lf-t55-err-bin"));
         }
         let mut d = Dump::default();

@@ -24,8 +24,10 @@ pub struct PicopassFile {
     pub blocks: Vec<Option<[u8; 8]>>,
 }
 
+#[allow(dead_code)] // API de contrato para A/C
 const UNKNOWN: &str = "?? ?? ?? ?? ?? ?? ?? ??";
 
+#[allow(dead_code)] // API de contrato para A/C
 impl PicopassFile {
     /// CSN (bloque 0).
     pub fn csn(&self) -> Option<[u8; 8]> {
@@ -48,6 +50,7 @@ impl PicopassFile {
     }
 }
 
+#[allow(dead_code)] // API de contrato para A/C
 pub fn to_string(f: &PicopassFile) -> String {
     let mut s = format!("Filetype: Flipper Picopass device\nVersion: {}\n", f.version);
     s += &format!("Credential: {}\n", spaced_hex(&f.credential.unwrap_or([0; 8])));

@@ -56,10 +56,10 @@ impl LfProtocol for Idteck {
     fn to_flipper(&self, v: &Values) -> Option<Vec<u8>> {
         Some(hexv(v, "raw")).filter(|r| r.len() == 8)
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
         (d.len() == 8).then(|| vals(&[("raw", hex(d))]))
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         (b.len() >= 2 && b[0] == 0x4944_544B).then(|| vals(&[("raw", blocks_hex(&b[..2]))]))
     }
     fn notes(&self) -> &'static [&'static str] {
@@ -78,7 +78,7 @@ mod tests {
         assert!(ok);
         let v = vals(&[("raw", "4944544B90370752".into())]);
         let e = Idteck.encode(&v).unwrap();
-        assert_eq!(Idteck.from_blocks(&e.blocks).unwrap(), v);
-        assert_eq!(Idteck.from_flipper(&Idteck.to_flipper(&v).unwrap()).unwrap(), v);
+        assert_eq!(Idteck.values_from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Idteck.values_from_flipper(&Idteck.to_flipper(&v).unwrap()).unwrap(), v);
     }
 }

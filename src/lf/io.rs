@@ -89,10 +89,10 @@ impl LfProtocol for Io {
         let cn = num(v, "cn");
         Some(vec![num(v, "fc") as u8, num(v, "vn") as u8, (cn >> 8) as u8, cn as u8])
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
         (d.len() == 4).then(|| vals(&[("vn", d[1].to_string()), ("fc", d[0].to_string()), ("cn", (((d[2] as u16) << 8) | d[3] as u16).to_string())]))
     }
-    fn from_blocks(&self, blocks: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, blocks: &[u32]) -> Option<Values> {
         let b = bits_of_blocks(blocks.get(..2)?);
         let vn = to_num(&b[27..35]);
         let fc = to_num(&b[18..26]);
@@ -111,11 +111,11 @@ mod tests {
         let v = vals(&[("vn", "1".into()), ("fc", "1".into()), ("cn", "1337".into())]);
         let e = Io.encode(&v).unwrap();
         assert_eq!(e.raw, "007840603059cf3f");
-        assert_eq!(Io.from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Io.values_from_blocks(&e.blocks).unwrap(), v);
         let d = Io.parse(&["[+] IO Prox - XSF(01)01:01337, Raw: 007840603059cf3f ( ok )".to_string()]).unwrap();
         assert_eq!(d.values, v);
         assert_eq!(d.checks, vec![("lf-chk-checksum".to_string(), true)]);
         assert_eq!(parse_xsf("XSF(01)65:01337"), Some((1, 65, 1337)));
-        assert_eq!(Io.from_flipper(&Io.to_flipper(&v).unwrap()).unwrap(), v);
+        assert_eq!(Io.values_from_flipper(&Io.to_flipper(&v).unwrap()).unwrap(), v);
     }
 }

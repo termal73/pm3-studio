@@ -75,10 +75,10 @@ impl LfProtocol for Jablotron {
     fn to_flipper(&self, v: &Values) -> Option<Vec<u8>> {
         Some(full(v).to_be_bytes()[3..].to_vec())
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
         (d.len() == 5).then(|| vals(&[("cn", hex(d))]))
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let bits = bits_of_blocks(b.get(..2)?);
         let f = to_num(&bits[16..56]);
         (encode_bits(f) == bits).then(|| vals(&[("cn", format!("{f:010X}"))]))
@@ -96,8 +96,8 @@ mod tests {
         let e = Jablotron.encode(&v).unwrap();
         assert_eq!(e.printed[0].1, "1410-00-0011-2233");
         assert_eq!(card_id(0x112233), 112233);
-        assert_eq!(Jablotron.from_blocks(&e.blocks).unwrap(), v);
-        assert_eq!(Jablotron.from_flipper(&Jablotron.to_flipper(&v).unwrap()).unwrap(), v);
+        assert_eq!(Jablotron.values_from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Jablotron.values_from_flipper(&Jablotron.to_flipper(&v).unwrap()).unwrap(), v);
         let line = format!("[+] Jablotron - Card: 1b669, Raw: {}", e.raw);
         let d = Jablotron.parse(&[line]).unwrap();
         assert_eq!(d.values, v);

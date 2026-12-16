@@ -220,10 +220,10 @@ impl LfProtocol for Indala {
         d.extend_from_slice(&b[62..64]);
         Some(to_bytes(&d))
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
-        self.from_flipper_typed("Indala26", d)
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
+        self.values_from_flipper_typed("Indala26", d)
     }
-    fn from_flipper_typed(&self, key_type: &str, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper_typed(&self, key_type: &str, d: &[u8]) -> Option<Values> {
         if key_type == "Indala224" {
             return (d.len() == 28).then(|| vals(&[("mode", "raw".into()), ("raw", hex(d))]));
         }
@@ -241,9 +241,9 @@ impl LfProtocol for Indala {
         let (fc, cn, ..) = fields_of(&b);
         Some(if b == bits_standard(fc, cn) { vals(&[("mode", "fc".into()), ("fc", fc.to_string()), ("cn", cn.to_string())]) } else { vals(&[("mode", "raw".into()), ("raw", hex(&to_bytes(&b)))]) })
     }
-    fn from_blocks(&self, blocks: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, blocks: &[u32]) -> Option<Values> {
         let b = bits_of_blocks(blocks.get(..2)?);
-        if b[..3] != [1, 0, 1] || b[3..32].iter().any(|x| *x == 1) || b[32] != 1 {
+        if b[..3] != [1, 0, 1] || b[3..32].contains(&1) || b[32] != 1 {
             return None;
         }
         let (fc, cn, ..) = fields_of(&b);
@@ -272,15 +272,15 @@ mod tests {
         assert_eq!(heden_of(&bits_heden(888)), 888);
         let v = vals(&[("mode", "fc".into()), ("fc", "123".into()), ("cn", "1337".into())]);
         let e = Indala.encode(&v).unwrap();
-        assert_eq!(Indala.from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Indala.values_from_blocks(&e.blocks).unwrap(), v);
         assert_eq!(Indala.flipper_type(&v), Some("Indala26"));
-        assert_eq!(Indala.from_flipper_typed("Indala26", &Indala.to_flipper(&v).unwrap()).unwrap(), v);
+        assert_eq!(Indala.values_from_flipper_typed("Indala26", &Indala.to_flipper(&v).unwrap()).unwrap(), v);
         let h = vals(&[("mode", "heden".into()), ("heden", "888".into())]);
-        assert_eq!(Indala.from_blocks(&Indala.encode(&h).unwrap().blocks).unwrap(), h);
+        assert_eq!(Indala.values_from_blocks(&Indala.encode(&h).unwrap().blocks).unwrap(), h);
         // 224 bits: "Raw: 80000001b23523a6c2e31eba3cbee4afb3c6ad1fcf649393928c14e5"
         let l = vals(&[("mode", "raw".into()), ("raw", "80000001B23523A6C2E31EBA3CBEE4AFB3C6AD1FCF649393928C14E5".into())]);
         assert_eq!(Indala.flipper_type(&l), Some("Indala224"));
-        assert_eq!(Indala.from_flipper_typed("Indala224", &Indala.to_flipper(&l).unwrap()).unwrap(), l);
+        assert_eq!(Indala.values_from_flipper_typed("Indala224", &Indala.to_flipper(&l).unwrap()).unwrap(), l);
         assert_eq!(Indala.args(&l), "--raw 80000001B23523A6C2E31EBA3CBEE4AFB3C6AD1FCF649393928C14E5");
         let x = bits_4041x(10, 100);
         assert_eq!(fields_of(&x).0, 10);

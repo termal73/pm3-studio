@@ -467,10 +467,8 @@ pub fn with_header(m: &Msg) -> Option<u128> {
     let mut v = m.v;
     if l == 48 {
         v |= 1u128 << l;
-    } else if l >= 64 {
-        v |= 0x09e0_0000u128 << 64;
-        v |= 1u128 << l;
     } else if l > 37 {
+        // 38 a 84 bits: cabecera larga de `wiegand encode --pre`.
         v |= 0x09e0_0000u128 << 64;
         v |= 1u128 << l;
     } else if l == 37 {

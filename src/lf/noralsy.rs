@@ -68,10 +68,10 @@ impl LfProtocol for Noralsy {
     fn to_flipper(&self, v: &Values) -> Option<Vec<u8>> {
         Some(to_bytes(&encode_bits(num(v, "cn"), num(v, "year"))))
     }
-    fn from_flipper(&self, d: &[u8]) -> Option<Values> {
+    fn values_from_flipper(&self, d: &[u8]) -> Option<Values> {
         (d.len() == 12).then(|| values_of(&from_bytes(d)))?
     }
-    fn from_blocks(&self, b: &[u32]) -> Option<Values> {
+    fn values_from_blocks(&self, b: &[u32]) -> Option<Values> {
         let bits = bits_of_blocks(b.get(..3)?);
         let v = values_of(&bits)?;
         (encode_bits(num(&v, "cn"), num(&v, "year")) == bits).then_some(v)
@@ -88,7 +88,7 @@ mod tests {
         let v = vals(&[("cn", "112233".into()), ("year", "2000".into())]);
         let e = Noralsy.encode(&v).unwrap();
         assert_eq!(e.raw, "BB0214FF0110002233070000");
-        assert_eq!(Noralsy.from_blocks(&e.blocks).unwrap(), v);
-        assert_eq!(Noralsy.from_flipper(&Noralsy.to_flipper(&v).unwrap()).unwrap(), v);
+        assert_eq!(Noralsy.values_from_blocks(&e.blocks).unwrap(), v);
+        assert_eq!(Noralsy.values_from_flipper(&Noralsy.to_flipper(&v).unwrap()).unwrap(), v);
     }
 }
