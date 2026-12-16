@@ -439,25 +439,60 @@ fn mad_card(app: &mut App, ui: &mut egui::Ui) {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             w::subheading(ui, &t, &tr!("hf-mad-title", v = ver as u32));
-            w::badge(ui, &t, &tr!(if ok1 { "hf-crc-ok" } else { "hf-crc-bad" }), if ok1 { t.success } else { t.danger });
-            if let Some(p) = &app.hf.dump_path {
-                let cmd = format!("hf mf mad -f {}", crate::session::quote_path(&p.display().to_string()));
-                view::run_btn(app, ui, &tr!("hf-mad-client"), &cmd, "hf mf", "mad");
+            ui.label(RichText::new(tr!(if ok1 { "hf-crc-ok" } else { "hf-crc-bad" })).color(if ok1 { t.success } else { t.danger }));
+            if let Some((_, ok2)) = &v2 {
+                ui.label(RichText::new(tr!("hf-mad2", ok = tr!(if *ok2 { "hf-crc-ok" } else { "hf-crc-bad" }))).color(if *ok2 { t.muted } else { t.danger }));
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let running = app.hf.busy.as_ref().is_some_and(|(f, s)| f == "hf mf" && s == "mad");
+                let ok = app.connected() && !app.busy();
+                // El cliente lee el volcado tal como está en el editor (con los cambios).
+                if ui.add_enabled(ok, egui::Button::new(tr!("hf-mad-client"))).on_hover_text(tr!("hf-mad-client-tip")).on_disabled_hover_text(tr!("hf-need-device")).clicked()
+                    && let Some(p) = view::temp_file(&format!("pm3-studio-mad-{}.bin", d.uid()), &d.to_bin())
+                {
+                    app.hf.out.remove("hf mf|mad");
+                    view::start(app, &core::mad_cmd(&p.display().to_string()), "hf mf", "mad");
+                }
+                if running {
+                    ui.add(egui::Spinner::new().color(t.accent));
+                }
+            });
         });
         let mut all = e1.clone();
-        if let Some((e2, ok2)) = &v2 {
-            ui.label(RichText::new(tr!("hf-mad2", ok = tr!(if *ok2 { "hf-crc-ok" } else { "hf-crc-bad" }))).color(t.muted));
+        if let Some((e2, _)) = &v2 {
             all.extend(e2.iter().copied());
         }
-        egui::Grid::new("mad").num_columns(3).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
-            for (s, aid) in all.into_iter().filter(|(_, a)| *a != 0) {
-                ui.label(RichText::new(format!("{} {s}", tr!("sector"))).color(t.muted));
-                ui.label(RichText::new(format!("{aid:04X}")).monospace());
-                ui.label(core::mad_name(aid).unwrap_or("—"));
+        ui.add_space(4.0);
+        egui::Grid::new("mad").num_columns(3).spacing([18.0, 4.0]).show(ui, |ui| {
+            for (a, b, aid) in core::mad_ranges(&all) {
+                let secs = if a == b { tr!("hf-mad-sector", n = a) } else { tr!("hf-mad-sectors", a = a, b = b) };
+                ui.label(RichText::new(secs).color(t.muted));
+                if aid == 0 {
+                    ui.label(RichText::new("0000").monospace().color(t.muted));
+                    ui.label(RichText::new(tr!("hf-mad-free")).color(t.muted));
+                } else {
+                    ui.label(RichText::new(format!("{aid:04X}")).monospace().color(t.text));
+                    let name = match aid {
+                        0xE103 => tr!("hf-mad-ndef"),
+                        _ => core::mad_name(aid).map(str::to_string).unwrap_or_else(|| tr!("hf-mad-unknown")),
+                    };
+                    ui.label(RichText::new(name).color(t.text));
+                }
                 ui.end_row();
             }
         });
+        if let Some(out) = super::out(app, "hf mf", "mad") {
+            let lines = core::mad_output(out);
+            ui.add_space(8.0);
+            if lines.is_empty() || out.iter().any(|l| l.to_lowercase().contains("error") || l.to_lowercase().contains("failed")) {
+                ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("hf-mad-failed"))).color(t.danger));
+            } else {
+                ui.label(RichText::new(tr!("hf-mad-result")).small().color(t.muted));
+            }
+            if !lines.is_empty() {
+                w::mono_block(ui, &t, &lines.join("\n"));
+            }
+        }
     });
     ui.add_space(8.0);
 }

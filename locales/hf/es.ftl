@@ -159,6 +159,14 @@ hf-mad2 = MAD v2 (sector 16): CRC { $ok }
 hf-mad-client = Decodificar con el cliente
 hf-crc-ok = CRC correcto
 hf-crc-bad = CRC incorrecto
+hf-mad-client-tip = El cliente decodifica el MAD del volcado abierto (hf mf mad -f) y el resultado aparece aquí.
+hf-mad-sector = Sector { $n }
+hf-mad-sectors = Sectores { $a }–{ $b }
+hf-mad-free = libres
+hf-mad-ndef = NDEF (NFC Forum)
+hf-mad-unknown = aplicación sin nombre conocido
+hf-mad-failed = El cliente no ha podido decodificar el MAD de este volcado.
+hf-mad-result = Resultado del cliente
 
 ## Tarjetas mágicas
 hf-magic-warn-title = Escrituras de bajo nivel

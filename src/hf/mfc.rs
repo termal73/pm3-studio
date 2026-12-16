@@ -314,6 +314,35 @@ pub fn mad_name(aid: u16) -> Option<&'static str> {
     })
 }
 
+/// Entradas MAD agrupadas en tramos de sectores consecutivos con la misma
+/// aplicación: (primer sector, último sector, AID). Así "1–7 NDEF" y "8–15
+/// libres" ocupan dos filas en lugar de quince.
+pub fn mad_ranges(entries: &[MadEntry]) -> Vec<(usize, usize, u16)> {
+    let mut out: Vec<(usize, usize, u16)> = Vec::new();
+    for &(s, aid) in entries {
+        match out.last_mut() {
+            Some(last) if last.2 == aid && last.1 + 1 == s => last.1 = s,
+            _ => out.push((s, s, aid)),
+        }
+    }
+    out
+}
+
+/// Orden para que el cliente decodifique el MAD de un volcado guardado.
+/// `--force` evita que se niegue si la clave del sector 0 no es la pública.
+pub fn mad_cmd(path: &str) -> String {
+    format!("hf mf mad -f {} --force", crate::session::quote_path(path))
+}
+
+/// Líneas útiles de la salida de `hf mf mad`: sin el eco ni separadores vacíos.
+pub fn mad_output(lines: &[String]) -> Vec<String> {
+    lines
+        .iter()
+        .map(|l| crate::ansi::strip_level(l).trim_end().to_string())
+        .filter(|l| !l.trim().is_empty() && !l.contains("pm3 -->") && !l.trim_start().starts_with("---"))
+        .collect()
+}
+
 /// Lectura de un bloque cuyo sector y posición son de la disposición real.
 pub fn block_label(b: usize) -> String {
     let s = mifare::sector_of(b);
@@ -458,6 +487,34 @@ mod tests {
         mini.blocks[3][9] = 0xC1;
         assert!(mad(&mini).unwrap().3.is_none());
         assert!(mad(&Dump::new(MfcSize::K1)).is_none());
+    }
+
+    /// MAD real de una 1K formateada en fábrica como NDEF: el CRC 0x14 valida
+    /// y el AID se lee como el cliente (`hf mf mad` muestra E103).
+    #[test]
+    fn mad_factory_ndef() {
+        let mut d = Dump::new(MfcSize::K1);
+        d.blocks[3][9] = 0xC1;
+        let _ = d.set_block_hex(1, "140103E103E103E103E103E103E103E1");
+        let _ = d.set_block_hex(2, "03E103E103E103E103E103E103E103E1");
+        let (v, e1, ok, _) = mad(&d).unwrap();
+        assert_eq!(v, 1);
+        assert!(ok, "CRC de un MAD NDEF real");
+        assert!(e1.iter().all(|e| e.1 == 0xE103));
+        assert_eq!(mad_ranges(&e1), vec![(1, 15, 0xE103)]);
+        // El volcado de demostración también tiene un MAD válido.
+        let m = crate::mock::mock_dump();
+        let (_, e1, ok, _) = mad(&m).unwrap();
+        assert!(ok);
+        assert_eq!(mad_ranges(&e1), vec![(1, 7, 0xE103), (8, 15, 0)]);
+    }
+
+    #[test]
+    fn mad_client_command() {
+        assert_eq!(mad_cmd("dump.bin"), "hf mf mad -f \"dump.bin\" --force");
+        assert!(mad_cmd("C:/a b/x.bin").contains("\"C:/a b/x.bin\""));
+        let out = mad_output(&["[=] ---- MAD v1 ----".into(), "[=]  01 [E103] NFC Forum".into(), String::new()]);
+        assert_eq!(out, vec![" 01 [E103] NFC Forum"]);
     }
 
     #[test]

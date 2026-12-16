@@ -85,6 +85,7 @@ pub fn respond(cmd: &str) -> (String, u64) {
         "hf search" => (hf_search(), 1400),
         "hf 14a info" => (hf_search(), 600),
         "hf mf autopwn" => (autopwn(), 5000),
+        "hf mf mad" => (mad(), 300),
         "hf mf cgetblk" => (
             info("  # | data                                            | ascii")
                 + &info("----+-------------------------------------------------+-----------------")
@@ -105,6 +106,28 @@ pub fn respond(cmd: &str) -> (String, u64) {
             }
         }
     }
+}
+
+/// `hf mf mad -f` sobre el volcado de demostración (formato del cliente).
+fn mad() -> String {
+    let mut s = info(&format!("--- {C}MIFARE App Directory Information{N} ----------------"));
+    s += &info("-----------------------------------------------------");
+    s += &ok(&format!("Loaded file `hf-mf-{MOCK_UID}-dump.bin`"));
+    s += &info("");
+    s += &info(&format!("--- {C}MAD v1 details{N} -------------------------------"));
+    s += &ok(&format!("Version..... {G}0x01{N}"));
+    s += &ok(&format!("CRC8........ 0x6A ( {G}ok{N} )"));
+    s += &info("");
+    s += &info(&format!("--- {C}Listing sectors{N} --------------------------------"));
+    s += &info(" 00 MAD v1");
+    s += &info(&format!(" 01 [{G}E103{N}] NFC Forum - NDEF"));
+    for sec in 2..8 {
+        s += &info(&format!(" {sec:02} [{Y}E103{N}] continuation"));
+    }
+    for sec in 8..16 {
+        s += &info(&format!(" {sec:02} [{G}0000{N}] free"));
+    }
+    s
 }
 
 fn lf_search() -> String {
@@ -153,7 +176,7 @@ fn hf_search() -> String {
 pub fn mock_dump() -> Dump {
     let mut d = Dump::new(MfcSize::K1);
     let _ = d.set_block_hex(0, "3AF73501F90804006263646566676869");
-    let _ = d.set_block_hex(1, "140103E103E103E103E103E103E103E1");
+    let _ = d.set_block_hex(1, "6A0103E103E103E103E103E103E103E1");
     let _ = d.set_block_hex(4, "0003E103E103E103E103E103E103E103");
     let _ = d.set_block_hex(8, "D2760000850101000000000000000000");
     for s in 0..16 {

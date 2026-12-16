@@ -159,6 +159,14 @@ hf-mad2 = MAD v2 (sector 16): CRC { $ok }
 hf-mad-client = Decode with the client
 hf-crc-ok = CRC ok
 hf-crc-bad = CRC wrong
+hf-mad-client-tip = The client decodes the MAD of the open dump (hf mf mad -f) and the result appears here.
+hf-mad-sector = Sector { $n }
+hf-mad-sectors = Sectors { $a }–{ $b }
+hf-mad-free = free
+hf-mad-ndef = NDEF (NFC Forum)
+hf-mad-unknown = application with no known name
+hf-mad-failed = The client could not decode the MAD of this dump.
+hf-mad-result = Client result
 
 ## Magic cards
 hf-magic-warn-title = Low-level writes
