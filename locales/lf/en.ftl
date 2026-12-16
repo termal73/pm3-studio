@@ -33,3 +33,17 @@ kst-other-hint = Other family (name)
 kst-other-use = Use
 kst-err-hex = The key must be hexadecimal with an even number of digits
 kst-err-len = A length of { $n } bytes is not valid for this family
+
+## Batch mode (batch-)
+batch-rows = { $n ->
+    [one] 1 read
+   *[other] { $n } reads
+}
+batch-running = Reading… present the next card
+batch-export = Export CSV…
+batch-clear = Clear
+batch-skip-repeats = Ignore consecutive repeated reads
+batch-empty = No reads yet. Press "Batch mode" and present cards to the antenna one by one.
+batch-time = Time (UTC)
+batch-note = Name / note
+batch-note-hint = optional

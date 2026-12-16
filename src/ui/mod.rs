@@ -13,6 +13,7 @@ mod setup;
 mod simulate;
 mod widgets;
 // [B]
+pub mod batch;
 pub mod keystore;
 // [/B]
 

@@ -33,3 +33,17 @@ kst-other-hint = Otra familia (nombre)
 kst-other-use = Usar
 kst-err-hex = La clave debe ser hexadecimal con un número par de dígitos
 kst-err-len = Longitud de { $n } bytes no válida para esta familia
+
+## Modo lote (batch-)
+batch-rows = { $n ->
+    [one] 1 lectura
+   *[other] { $n } lecturas
+}
+batch-running = Leyendo… acerca la siguiente tarjeta
+batch-export = Exportar CSV…
+batch-clear = Vaciar
+batch-skip-repeats = Ignorar lecturas repetidas seguidas
+batch-empty = Aún no hay lecturas. Pulsa "Modo lote" y ve acercando tarjetas a la antena.
+batch-time = Hora (UTC)
+batch-note = Nombre / nota
+batch-note-hint = opcional

@@ -9,6 +9,7 @@ mod flasher;
 mod i18n;
 mod icons;
 // [B]
+mod batch;
 mod keystore;
 // [/B]
 mod library;
