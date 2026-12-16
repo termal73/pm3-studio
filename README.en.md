@@ -1,4 +1,4 @@
-# pm3gui
+# PM3 Studio
 
 Native desktop GUI (Rust + egui) for the **Proxmark3 Easy** running Iceman/RRG firmware (`PM3GENERIC`). One codebase for Windows and Linux. Spanish and English UI.
 
@@ -6,11 +6,23 @@ Versión en español: [README.md](README.md).
 
 ## Screenshots
 
-![Real device](docs/screenshots/dispositivo-real.png)
-![MIFARE Classic, Cyberpunk theme](docs/screenshots/hf-mifare-cyberpunk.png)
-![LF](docs/screenshots/lf.png)
-![Firmware, light theme](docs/screenshots/firmware-claro.png)
-![Ctrl K palette](docs/screenshots/paleta.png)
+![MIFARE Classic editor](docs/screenshots/mifare-editor-en.png)
+![Device, dark theme](docs/screenshots/dispositivo-oscuro.png)
+![Device, light theme](docs/screenshots/dispositivo-claro.png)
+![Device, Cyberpunk theme](docs/screenshots/dispositivo-cyberpunk.png)
+![LF 125 kHz](docs/screenshots/lf.png)
+![HID Prox LF panel](docs/screenshots/lf-hid.png)
+![HF 13.56 MHz](docs/screenshots/hf.png)
+![MIFARE Classic editor, Cyberpunk theme](docs/screenshots/editor-mifare.png)
+![Transit card (Calypso)](docs/screenshots/transporte.png)
+![Dumps](docs/screenshots/volcados.png)
+![Trace](docs/screenshots/traza.png)
+![Console](docs/screenshots/consola.png)
+![Firmware, light theme](docs/screenshots/firmware.png)
+![Settings](docs/screenshots/ajustes.png)
+![Ctrl+K palette](docs/screenshots/paleta.png)
+
+The screenshots other than the first show the Spanish UI.
 
 ## Features
 
@@ -19,21 +31,21 @@ Versión en español: [README.md](README.md).
 | Device | Automatic port detection by USB VID/PID (`9AC4:4B8F` Iceman, `2D2D:504D` legacy firmware, `502D:502D`), reconnects on hot-plug or when the port changes (COM5 → COM6 after flashing). Version card (`hw version`: client, bootrom, OS, chip, flash usage) and antenna card (`hw tune`: LF 125/134 kHz and HF volts, optimal frequency and verdict: ≥30 V good, 20–30 V fair, <20 V weak; optimal far from 125 kHz = detuned). The "PM3GENERIC firmware on a RDV4" warning is shown as an info note. On Linux, a "Fix it" panel (dialout/uucp group, udev rule, ModemManager, busy port) with the exact command. |
 | LF 125 kHz | `lf search` with a parsed result. One panel per LF protocol in the client (generated from `commands.json`): read, clone, simulate and brute force when the command exists, with typed forms. Pinned panels: HID, EM410x, Indala, AWID, FDX-B and T55xx (detect, dump with block roles, wipe). Every write asks for confirmation. |
 | HF 13.56 MHz | `hf search` (UID, ATQA, SAK, PRNG, magic card). One panel per HF family with reads, simulation and honest-limits notes (DESFire, MIFARE Plus, iClass/SEOS, EMV, FeliCa, LEGIC). Full **MIFARE Classic**: `hf mf autopwn` with live per-key progress and cancel, coloured hex sector/block editor (UID, keys A/B, access bits, modified or unknown blocks), decoded access conditions, value blocks, open/save `.bin/.eml/.json/.nfc/.mct`, write to a regular card (`hf mf restore`), gen1a magic (`hf mf cload`, detected with `hf mf cgetblk`) or gen2 (`restore --force` with typed confirmation, or `csetblk` of the edited block). Mini/1K/2K/4K. |
-| Dumps | Library in `%LOCALAPPDATA%\pm3gui\dumps` (Linux: `~/.local/share/pm3gui/dumps`): search, labels, delete, open in the editor, emulate (`eload` + `sim`). Single or batch export to binary, EML, Iceman JSON, Flipper `.nfc`, MCT, key dictionary, binary keys, TXT and HTML report. Import with content detection (also by dropping files or folders on the window). |
+| Dumps | Library in `%LOCALAPPDATA%\pm3-studio\dumps` (Linux: `~/.local/share/pm3-studio/dumps`): search, labels, delete, open in the editor, emulate (`eload` + `sim`). Single or batch export to binary, EML, Iceman JSON, Flipper `.nfc`, MCT, key dictionary, binary keys, TXT and HTML report. Import with content detection (also by dropping files or folders on the window). |
 | Simulate | Every `lf … sim`, `hf … sim` and `brute` command with a form, live panel with timer, Stop button, device-button stop detection and recovered keys (mfkey) that can be saved to a user dictionary. |
 | Commands | Explorer for the 896 commands in the build's `commands.json`: category tree, search, favourites and recents, a typed form per option (checkboxes, choices, length-checked hex, numbers, files), line preview, examples with "Fill with this example", confirmation for writes, "Send to console". Global palette with **Ctrl K**. Client Lua/cmd scripts with their header parsed (Python is not available in the Windows build and the UI says so). |
 | Console | Free commands with ANSI output mapped to theme colours, persistent history (arrow keys) and Tab completion. |
 | Firmware | Installed build vs the latest on proxmarkbuilds.org (checked automatically every 6 h, sidebar badge, "View changes" on GitHub, remind later/skip). Pure-Rust `.7z` download and extraction (`sevenz-rust2`) into `builds\<name>`, client switch and a two-step **flashing wizard** (bootrom → wait for the port with VID/PID re-detection and "unplug, hold the button, plug in" guidance → fullimage → `hw version` check), 256 KB boards refused, live log and dry-run mode. |
 | Settings | Client (auto-detect or manual path), connection mode, dry run (never writes), theme, language, Cyberpunk effects, data folder. |
-| Setup (Linux) | Six-step wizard: system, dependencies (pkexec), RRG source at the build's commit, compile, USB permissions (udev + group), device test. Also from the command line: `pm3gui --linux-setup [--mock] [--steps source,build] [--sha <commit>] [--firmware]`. |
+| Setup (Linux) | Six-step wizard: system, dependencies (pkexec), RRG source at the build's commit, compile, USB permissions (udev + group), device test. Also from the command line: `pm3-studio --linux-setup [--mock] [--steps source,build] [--sha <commit>] [--firmware]`. |
 
 Themes: Light, Dark, Cyberpunk (cut corners, optional glow, optional scanlines) and System (follows the OS live). Honours the OS "reduce animations" setting. Custom title bar with Windows 11-style caption buttons (close turns red on hover), drag, double-click to maximize and resizable edges.
 
 ## Running
 
-Windows: `dist\pm3gui.exe`, no installation. It uses `C:\Users\<user>\Tools\proxmark3\rrg_other\client\proxmark3.exe` when present, the latest downloaded build, or the one chosen in Settings. The app sets the environment the client needs (`HOME`, `QT_PLUGIN_PATH`, `PATH` with `libs`, `MSYSTEM=MINGW64`) so the Qt plugin error never appears.
+Windows: `dist\pm3-studio.exe`, no installation. It uses `C:\Users\<user>\Tools\proxmark3\rrg_other\client\proxmark3.exe` when present, the latest downloaded build, or the one chosen in Settings. The app sets the environment the client needs (`HOME`, `QT_PLUGIN_PATH`, `PATH` with `libs`, `MSYSTEM=MINGW64`) so the Qt plugin error never appears.
 
-Linux (x86_64, glibc ≥ 2.35, e.g. Ubuntu 22.04): `dist/pm3gui-linux-x86_64` (X11 or Wayland; file dialogs use GTK 3). Without an installed client it opens the setup wizard. `--mock` only simulates the privileged steps (dependencies, permissions, device); source and build are real unless `--sha mock…`. Building on Linux needs `build-essential pkg-config libgtk-3-dev libxkbcommon-dev`.
+Linux (x86_64, glibc ≥ 2.35, e.g. Ubuntu 22.04): `dist/pm3-studio-linux-x86_64` (X11 or Wayland; file dialogs use GTK 3). Without an installed client it opens the setup wizard. `--mock` only simulates the privileged steps (dependencies, permissions, device); source and build are real unless `--sha mock…`. Building on Linux needs `build-essential pkg-config libgtk-3-dev libxkbcommon-dev`.
 
 Build: `cargo build --release` (Rust 1.88 or later, edition 2024).
 
@@ -41,16 +53,18 @@ Build: `cargo build --release` (Rust 1.88 or later, edition 2024).
 
 | What | Windows | Linux |
 |---|---|---|
-| Settings | `%LOCALAPPDATA%\pm3gui\config.json` | `~/.local/share/pm3gui/config.json` |
-| Downloaded builds | `%LOCALAPPDATA%\pm3gui\builds\rrg_other-YYYYMMDD-<sha>\` | `~/.local/share/pm3gui/builds/` |
-| Dumps and library | `%LOCALAPPDATA%\pm3gui\dumps\`, `library.json` | same under `~/.local/share/pm3gui/` |
+| Settings | `%LOCALAPPDATA%\pm3-studio\config.json` | `~/.local/share/pm3-studio/config.json` |
+| Downloaded builds | `%LOCALAPPDATA%\pm3-studio\builds\rrg_other-YYYYMMDD-<sha>\` | `~/.local/share/pm3-studio/builds/` |
+| Dumps and library | `%LOCALAPPDATA%\pm3-studio\dumps\`, `library.json` | same under `~/.local/share/pm3-studio/` |
 | Update cache | `update_cache.json` | same |
 
-`PM3GUI_DATA_DIR` overrides that folder (portable use or tests).
+`PM3STUDIO_DATA_DIR` overrides that folder (portable use or tests). `PM3STUDIO_MOCK=1` starts with the simulated device. The old `PM3GUI_*` variables are still accepted.
+
+Coming from an earlier version (pm3gui)? On first start the app moves the `pm3gui` folder to `pm3-studio` and fixes the paths stored in the settings.
 
 ## Design decisions
 
-**Persistent stdin session instead of a process per command.** Measured against the real device on COM6: `proxmark3.exe COM6 -c "hw version"` costs 913–928 ms every time (open port, load prefs, handshake); with one process fed through stdin, `hw version` answers in about 140 ms after a ~0.6 s start-up. The client accepts stdin commands reliably. Each command is followed by `rem PM3GUI_<n>`; the client echoes `remark: PM3GUI_<n>` once the previous command finished, so completion does not depend on the prompt. The session runs with `--incognito` (no log or history files) and `prefs set color --ansi`. Cancelling a long command (autopwn, simulation) kills the process and the session restarts by itself. Settings can switch to one process per command (`-c`) or to demo mode (recorded answers).
+**Persistent stdin session instead of a process per command.** Measured against the real device on COM6: `proxmark3.exe COM6 -c "hw version"` costs 913–928 ms every time (open port, load prefs, handshake); with one process fed through stdin, `hw version` answers in about 140 ms after a ~0.6 s start-up. The client accepts stdin commands reliably. Each command is followed by `rem PM3STUDIO_<n>`; the client echoes `remark: PM3STUDIO_<n>` once the previous command finished, so completion does not depend on the prompt. The session runs with `--incognito` (no log or history files) and `prefs set color --ansi`. Cancelling a long command (autopwn, simulation) kills the process and the session restarts by itself. Settings can switch to one process per command (`-c`) or to demo mode (recorded answers).
 
 **The UI never blocks.** Session, downloads, extraction, flashing and the Linux wizard run on threads and post messages; every long task shows progress and can be cancelled.
 
@@ -58,7 +72,7 @@ Build: `cargo build --release` (Rust 1.88 or later, edition 2024).
 
 **Writes are always confirmed.** Clone, write, wipe, restore and flash show the exact command first; irreversible ones (gen2 block 0) require typing a word. Dry run shows commands without sending them.
 
-**Visual review without touching the desktop.** `PM3GUI_E2E=1` walks every section in all themes and both languages and saves screenshots of its own window via `ViewportCommand::Screenshot` (`PM3GUI_E2E_DIR`, `PM3GUI_E2E_ONLY=<section>`). It uses demo mode unless `PM3GUI_E2E_REAL=1`, which talks to the real device with read-only commands only.
+**Visual review without touching the desktop.** `PM3STUDIO_E2E=1` walks every section in all themes and both languages and saves screenshots of its own window via `ViewportCommand::Screenshot` (`PM3STUDIO_E2E_DIR`, `PM3STUDIO_E2E_ONLY=<section>`). It uses demo mode unless `PM3STUDIO_E2E_REAL=1`, which talks to the real device with read-only commands only.
 
 <!-- [A] -->
 ## HF families
