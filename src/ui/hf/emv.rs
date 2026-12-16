@@ -129,7 +129,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
             ui.horizontal(|ui| {
                 if ui.button(format!("{}  {}", ic::FLOPPY_DISK, tr!("hf-emv-save-masked"))).clicked() {
                     let j = r.masked_json();
-                    view::save_file(app, "emv-summary-masked.json", &[("JSON", "json")], move |_| Ok(j.clone().into_bytes()));
+                    view::save_file(app, ui.ctx(), "emv-summary-masked.json", &[("JSON", "json")], move |_| Ok(j.clone().into_bytes()));
                 }
                 if ui.button(format!("{}  {}", ic::WARNING, tr!("hf-emv-save-full"))).clicked() {
                     app.hf.emv_full_confirm = true;
@@ -147,7 +147,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
             });
             if go {
                 let j = r.full_json();
-                view::save_file(app, "emv-full.json", &[("JSON", "json")], move |_| Ok(j.clone().into_bytes()));
+                view::save_file(app, ui.ctx(), "emv-full.json", &[("JSON", "json")], move |_| Ok(j.clone().into_bytes()));
                 open = false;
             }
             app.hf.emv_full_confirm = open;

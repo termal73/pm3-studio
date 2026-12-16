@@ -59,6 +59,9 @@ pub struct HfState {
     pub verified: HashMap<String, Vec<String>>,
     pub emv: emv::EmvUi,
     pub emv_full_confirm: bool,
+    /// Diálogos de fichero no bloqueantes del área HF.
+    pub dlg: crate::filedlg::FileDlg,
+    pub pending_save: Option<view::SaveContent>,
 }
 
 pub const PINNED: [&str; 6] = ["hf mf", "hf mfu", "hf iclass", "hf mfdes", "hf 15", "magic"];
@@ -260,6 +263,7 @@ fn term_tip(term: &str) -> String {
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    view::poll_dialogs(app);
     let t = app.t.clone();
     let defs = crate::hf::available(&app.catalog);
     let fams = families(&app.catalog);

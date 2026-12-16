@@ -167,20 +167,15 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
     autopwn_card(app, ui);
     ui.add_space(12.0);
     ui.horizontal(|ui| {
-        if ui.button(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-dump"))).clicked()
-            && let Some(p) = rfd::FileDialog::new().set_directory(crate::platform::dumps_dir()).add_filter("Dump", &["bin", "eml", "json", "nfc", "mct", "mfd"]).pick_file()
-        {
-            match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| export::import_bytes(&b, &p.to_string_lossy())) {
-                Ok(export::Imported::Mfc(d, _)) => set_dump(&mut app.hf, d, Some(p)),
-                Ok(_) => app.toast(tr!("import-not-mfc"), ToastKind::Error),
-                Err(e) => app.toast(e, ToastKind::Error),
-            }
+        let open = !app.hf.dlg.is_open();
+        if ui.add_enabled(open, egui::Button::new(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-dump")))).clicked() {
+            view::open_file(app, ui.ctx(), "mf-open", &["bin", "eml", "json", "nfc", "mct", "mfd"]);
         }
         let f = size(app).flag();
         view::run_btn(app, ui, &format!("{}  {}", ic::DOWNLOAD, tr!("hf-mf-dump")), &format!("hf mf dump {f}"), "hf mf", "dump");
         if app.hf.dump.is_some() {
-            if ui.button(format!("{}  {}", ic::FLOPPY_DISK, tr!("save-as"))).clicked() {
-                save_dialog(app);
+            if ui.add_enabled(open, egui::Button::new(format!("{}  {}", ic::FLOPPY_DISK, tr!("save-as")))).clicked() {
+                save_dialog(app, ui.ctx());
             }
             if app.hf.dump != app.hf.original {
                 w::badge(ui, &t, &tr!("modified"), t.hex_modified);
@@ -490,29 +485,38 @@ fn emu_card(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
-fn save_dialog(app: &mut App) {
-    let Some(d) = app.hf.dump.clone() else { return };
+fn save_dialog(app: &mut App, ctx: &egui::Context) {
+    let Some(d) = app.hf.dump.as_ref() else { return };
     let base = format!("hf-mf-{}-dump", d.uid());
     let mut dlg = rfd::FileDialog::new().set_directory(crate::platform::dumps_dir()).set_file_name(format!("{base}.bin"));
     for f in Format::ALL {
         dlg = dlg.add_filter(tr!(f.key()), &[f.ext()]);
     }
-    if let Some(p) = dlg.save_file() {
-        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("bin").to_lowercase();
-        let fmt = Format::ALL.into_iter().find(|f| f.ext() == ext).unwrap_or(Format::Bin);
-        match std::fs::write(&p, export::export(&d, fmt)) {
-            Ok(_) => {
-                app.hf.original = Some(d);
-                app.hf.dump_path = Some(p.clone());
-                if let Some(e) = crate::library::inspect(&p) {
-                    app.dumps.lib.add(e);
-                    app.dumps.lib.save();
-                }
-                app.toast(tr!("saved", file = p.to_string_lossy().to_string()), ToastKind::Ok);
-            }
-            Err(e) => app.toast(e.to_string(), ToastKind::Error),
+    app.hf.dlg.open(ctx, "mf-save", crate::filedlg::Pick::Save, dlg);
+}
+
+/// Cierre del diálogo "Abrir volcado": lista vacía = cancelado (no cambia nada).
+pub fn apply_open(s: &mut HfState, paths: &[PathBuf]) -> Result<Option<PathBuf>, String> {
+    let Some(p) = paths.first() else { return Ok(None) };
+    let b = std::fs::read(p).map_err(|e| e.to_string())?;
+    match export::import_bytes(&b, &p.to_string_lossy())? {
+        export::Imported::Mfc(d, _) => {
+            set_dump(s, d, Some(p.clone()));
+            Ok(Some(p.clone()))
         }
+        _ => Err(tr!("import-not-mfc")),
     }
+}
+
+/// Cierre del diálogo "Guardar como": escribe en el formato de la extensión.
+pub fn apply_save(s: &mut HfState, paths: &[PathBuf]) -> Result<Option<PathBuf>, String> {
+    let (Some(p), Some(d)) = (paths.first(), s.dump.clone()) else { return Ok(None) };
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("bin").to_lowercase();
+    let fmt = Format::ALL.into_iter().find(|f| f.ext() == ext).unwrap_or(Format::Bin);
+    std::fs::write(p, export::export(&d, fmt)).map_err(|e| e.to_string())?;
+    s.original = Some(d);
+    s.dump_path = Some(p.clone());
+    Ok(Some(p.clone()))
 }
 
 fn editor(app: &mut App, ui: &mut egui::Ui) {
@@ -827,4 +831,58 @@ pub fn magic_panel(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(8.0);
     view::verify_card_for(app, ui, "hf mf");
     view::actions_section(app, ui, "magic", &[]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn after_autopwn() -> HfState {
+        let mut s = HfState::default();
+        let (out, _) = crate::mock::respond("hf mf autopwn");
+        let lines = crate::ansi::to_plain_lines(&out);
+        on_autopwn_chunk(&mut s, &out);
+        s.autopwn.running = true;
+        let _ = on_autopwn_done(&mut s, &lines);
+        s
+    }
+
+    /// Regresión: autopwn termina → "Abrir volcado" → Cancelar no toca nada.
+    #[test]
+    fn open_dump_cancel_after_autopwn_is_noop() {
+        let mut s = after_autopwn();
+        assert!(!s.autopwn.running);
+        let before = (s.dump.clone(), s.dump_path.clone(), s.family.clone());
+        s.dlg.inject("mf-open", vec![]);
+        let paths = s.dlg.take("mf-open").unwrap();
+        assert_eq!(apply_open(&mut s, &paths), Ok(None));
+        assert_eq!((s.dump.clone(), s.dump_path.clone(), s.family.clone()), before);
+        assert!(!s.dlg.is_open());
+        // Guardar como → Cancelar tampoco.
+        s.dlg.inject("mf-save", vec![]);
+        let paths = s.dlg.take("mf-save").unwrap();
+        assert_eq!(apply_save(&mut s, &paths), Ok(None));
+    }
+
+    /// Abrir un volcado después de autopwn lo carga en el editor.
+    #[test]
+    fn open_dump_after_autopwn_loads() {
+        let mut s = after_autopwn();
+        let dir = std::env::temp_dir().join(format!("pm3gui-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("hf-mf-DEADBEEF-dump.bin");
+        let mut d = Dump::new(MfcSize::K4);
+        d.blocks[0][..4].copy_from_slice(&[0xDE, 0xAD, 0xBE, 0xEF]);
+        std::fs::write(&p, d.to_bin()).unwrap();
+        s.dlg.inject("mf-open", vec![p.clone()]);
+        let paths = s.dlg.take("mf-open").unwrap();
+        assert_eq!(apply_open(&mut s, &paths), Ok(Some(p.clone())));
+        assert_eq!(s.dump.as_ref().map(|d| d.size), Some(MfcSize::K4));
+        assert_eq!(s.dump_path.as_ref(), Some(&p));
+        // Y guardarlo en otro formato.
+        let out = dir.join("copia.eml");
+        assert_eq!(apply_save(&mut s, &[out.clone()]), Ok(Some(out.clone())));
+        assert_eq!(std::fs::read_to_string(&out).unwrap().lines().count(), 256);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

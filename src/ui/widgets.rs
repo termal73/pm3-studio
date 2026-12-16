@@ -144,11 +144,15 @@ pub fn command_form(ui: &mut egui::Ui, t: &Tokens, cmd: &Command, st: &mut FormS
                                 te = te.font(egui::TextStyle::Monospace);
                             }
                             ui.add(te);
-                            if o.kind == Some(ValueKind::File) && ui.button(ic::FOLDER_OPEN).on_hover_text(tr!("pick-file")).clicked()
-                                && let Some(p) = rfd::FileDialog::new().set_directory(crate::platform::dumps_dir()).pick_file()
-                            {
+                            // [A] diálogo no bloqueante (crate::filedlg), con clave por formulario y opción
+                            let key = format!("form-file-{id}-{i}");
+                            if o.kind == Some(ValueKind::File) && ui.add_enabled(!crate::filedlg::is_open_keyed(&key), egui::Button::new(ic::FOLDER_OPEN)).on_hover_text(tr!("pick-file")).clicked() {
+                                crate::filedlg::open_keyed(ui.ctx(), &key, crate::filedlg::Pick::Open, rfd::FileDialog::new().set_directory(crate::platform::dumps_dir()));
+                            }
+                            if let Some(p) = crate::filedlg::take_keyed(&key).and_then(|v| v.into_iter().next()) {
                                 st.values[i] = p.to_string_lossy().to_string();
                             }
+                            // [/A]
                         });
                     }
                     ui.label(RichText::new(&o.description).small().color(t.muted));

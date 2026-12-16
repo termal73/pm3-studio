@@ -468,23 +468,67 @@ pub fn key_field(ui: &mut egui::Ui, t: &Tokens, label: &str, key: &mut String, b
     ok
 }
 
-/// Guarda bytes/texto con un diálogo nativo y lo añade a la biblioteca.
-pub fn save_file(app: &mut App, default_name: &str, filters: &[(&str, &str)], content: impl Fn(&str) -> Result<Vec<u8>, String>) {
+/// Contenido pendiente de guardar mientras el diálogo está abierto.
+pub type SaveContent = Box<dyn Fn(&str) -> Result<Vec<u8>, String>>;
+
+/// Guarda bytes/texto con un diálogo nativo no bloqueante (`crate::filedlg`)
+/// y lo añade a la biblioteca. El resultado se recoge en [`poll_dialogs`].
+pub fn save_file(app: &mut App, ctx: &egui::Context, default_name: &str, filters: &[(&str, &str)], content: impl Fn(&str) -> Result<Vec<u8>, String> + 'static) {
     let mut dlg = rfd::FileDialog::new().set_directory(crate::platform::dumps_dir()).set_file_name(default_name);
     for (name, ext) in filters {
         dlg = dlg.add_filter(*name, &[*ext]);
     }
-    let Some(p) = dlg.save_file() else { return };
-    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-    match content(&ext).and_then(|b| std::fs::write(&p, b).map_err(|e| e.to_string())) {
-        Ok(_) => {
-            if let Some(e) = crate::library::inspect(&p) {
-                app.dumps.lib.add(e);
-                app.dumps.lib.save();
+    if app.hf.dlg.open(ctx, "save", crate::filedlg::Pick::Save, dlg) {
+        app.hf.pending_save = Some(Box::new(content));
+    }
+}
+
+/// Abre un selector de fichero no bloqueante con el identificador `id`.
+pub fn open_file(app: &mut App, ctx: &egui::Context, id: &str, exts: &[&str]) {
+    let dlg = rfd::FileDialog::new().set_directory(crate::platform::dumps_dir()).add_filter("Dump", exts); // i18n-ok: filtro
+    app.hf.dlg.open(ctx, id, crate::filedlg::Pick::Open, dlg);
+}
+
+/// Recoge los diálogos que hayan terminado. Cancelar no hace nada.
+pub fn poll_dialogs(app: &mut App) {
+    if let Some(paths) = app.hf.dlg.take("save") {
+        let content = app.hf.pending_save.take();
+        if let (Some(p), Some(content)) = (paths.into_iter().next(), content) {
+            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+            match content(&ext).and_then(|b| std::fs::write(&p, b).map_err(|e| e.to_string())) {
+                Ok(_) => {
+                    if let Some(e) = crate::library::inspect(&p) {
+                        app.dumps.lib.add(e);
+                        app.dumps.lib.save();
+                    }
+                    app.toast(tr!("saved", file = p.to_string_lossy().to_string()), ToastKind::Ok);
+                }
+                Err(e) => app.toast(e, ToastKind::Error),
             }
-            app.toast(tr!("saved", file = p.to_string_lossy().to_string()), ToastKind::Ok);
         }
-        Err(e) => app.toast(e, ToastKind::Error),
+    }
+    for id in ["mf-open", "mf-save", "mfu-open"] {
+        if let Some(paths) = app.hf.dlg.take(id) {
+            let paths: Vec<std::path::PathBuf> = paths;
+            let r = match id {
+                "mf-open" => super::mfc::apply_open(&mut app.hf, &paths),
+                "mf-save" => super::mfc::apply_save(&mut app.hf, &paths),
+                _ => super::mfu::apply_open(&mut app.hf, &paths),
+            };
+            match r {
+                Ok(Some(p)) => {
+                    if id == "mf-save" {
+                        if let Some(e) = crate::library::inspect(&p) {
+                            app.dumps.lib.add(e);
+                            app.dumps.lib.save();
+                        }
+                        app.toast(tr!("saved", file = p.to_string_lossy().to_string()), ToastKind::Ok);
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => app.toast(e, ToastKind::Error),
+            }
+        }
     }
 }
 

@@ -85,23 +85,15 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
 fn dump_card(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     ui.horizontal(|ui| {
-        if ui.button(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-dump"))).clicked()
-            && let Some(p) = rfd::FileDialog::new().set_directory(crate::platform::dumps_dir()).add_filter("Dump", &["bin", "json", "eml", "nfc"]).pick_file()
-        {
-            match load(&p) {
-                Ok(d) => {
-                    app.hf.mfu.dump = Some(d);
-                    app.hf.mfu.dump_path = Some(p);
-                }
-                Err(e) => app.toast(e, ToastKind::Error),
-            }
+        if ui.add_enabled(!app.hf.dlg.is_open(), egui::Button::new(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-dump")))).clicked() {
+            view::open_file(app, ui.ctx(), "mfu-open", &["bin", "json", "eml", "nfc"]);
         }
         if let Some(d) = app.hf.mfu.dump.clone()
             && ui.button(format!("{}  {}", ic::FLOPPY_DISK, tr!("save-as"))).clicked()
         {
             let name = format!("hf-mfu-{}-dump.bin", d.uid());
             let filters = [("bin", "bin"), ("JSON", "json"), ("EML", "eml"), ("Flipper .nfc", "nfc")]; // i18n-ok: formatos
-            view::save_file(app, &name, &filters, move |ext| {
+            view::save_file(app, ui.ctx(), &name, &filters, move |ext| {
                 Ok(match ext {
                     "json" => d.to_json().into_bytes(),
                     "eml" => d.to_eml().into_bytes(),
@@ -128,6 +120,14 @@ fn dump_card(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     ui.add_space(8.0);
+}
+
+/// Cierre del diálogo de abrir: lista vacía = cancelado.
+pub fn apply_open(s: &mut super::HfState, paths: &[PathBuf]) -> Result<Option<PathBuf>, String> {
+    let Some(p) = paths.first() else { return Ok(None) };
+    s.mfu.dump = Some(load(p)?);
+    s.mfu.dump_path = Some(p.clone());
+    Ok(Some(p.clone()))
 }
 
 fn load(p: &std::path::Path) -> Result<Dump, String> {

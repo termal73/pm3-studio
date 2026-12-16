@@ -63,7 +63,7 @@ pub fn card(app: &mut App, ui: &mut egui::Ui, prefix: &str, f: &Family) {
             ui.label(RichText::new(tr!("hf-batch-count", n = n)).color(t.muted));
             if n > 0 && ui.button(format!("{}  CSV", ic::FILE_CSV)).clicked() {
                 let csv = app.hf.batch.csv(prefix);
-                view::save_file(app, &format!("{}-uids.csv", prefix.replace(' ', "-")), &[("CSV", "csv")], move |_| Ok(csv.clone().into_bytes()));
+                view::save_file(app, ui.ctx(), &format!("{}-uids.csv", prefix.replace(' ', "-")), &[("CSV", "csv")], move |_| Ok(csv.clone().into_bytes()));
             }
             if n > 0 && ui.button(tr!("hf-clear")).clicked() {
                 app.hf.batch.rows.retain(|r| r.0 != prefix);
