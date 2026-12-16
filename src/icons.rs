@@ -1530,4 +1530,3 @@ pub const X_SQUARE: &str = "\u{E4FA}";
 pub const YARN: &str = "\u{ED9A}";
 pub const YIN_YANG: &str = "\u{E92A}";
 pub const YOUTUBE_LOGO: &str = "\u{E4FC}";
-pub const ICONS: &[(&str, &str)] = &[

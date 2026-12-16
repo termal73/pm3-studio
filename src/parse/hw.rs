@@ -134,11 +134,11 @@ impl Rating {
             Rating::Weak
         }
     }
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Rating::Good => "Buena",
-            Rating::Acceptable => "Aceptable",
-            Rating::Weak => "Floja",
+            Rating::Good => crate::tr!("rating-good"),
+            Rating::Acceptable => crate::tr!("rating-ok"),
+            Rating::Weak => crate::tr!("rating-weak"),
         }
     }
 }
@@ -161,11 +161,11 @@ impl Tuning {
             Tuning::Detuned
         }
     }
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Tuning::Tuned => "Bien sintonizada",
-            Tuning::Shifted => "Algo desviada",
-            Tuning::Detuned => "Desintonizada",
+            Tuning::Tuned => crate::tr!("tuning-ok"),
+            Tuning::Shifted => crate::tr!("tuning-shifted"),
+            Tuning::Detuned => crate::tr!("tuning-bad"),
         }
     }
 }
@@ -202,14 +202,14 @@ impl HwTune {
         let tune = self.lf_tuning();
         match (lf, hf) {
             (Some(Rating::Weak), _) | (_, Some(Rating::Weak)) => {
-                "Alguna antena da poca tensión: revisa conexiones o que no haya metal cerca.".into()
+                crate::tr!("verdict-weak")
             }
             (Some(_), Some(_)) if tune == Some(Tuning::Detuned) => {
-                "Antenas operativas, pero la LF está desintonizada respecto a 125 kHz.".into()
+                crate::tr!("verdict-detuned")
             }
-            (Some(Rating::Good), Some(Rating::Good)) => "Ambas antenas en buen estado.".into(),
-            (Some(_), Some(_)) => "Antenas operativas; el alcance puede ser algo menor.".into(),
-            _ => "No se pudieron medir las antenas.".into(),
+            (Some(Rating::Good), Some(Rating::Good)) => crate::tr!("verdict-good"),
+            (Some(_), Some(_)) => crate::tr!("verdict-ok"),
+            _ => crate::tr!("verdict-none"),
         }
     }
 }

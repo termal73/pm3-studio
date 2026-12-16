@@ -13,11 +13,11 @@ pub enum DeviceKind {
 }
 
 impl DeviceKind {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            DeviceKind::Iceman => "Iceman / RRG",
-            DeviceKind::Legacy => "Firmware antiguo (no Iceman)",
-            DeviceKind::Other => "Proxmark3 (USB alternativo)",
+            DeviceKind::Iceman => crate::tr!("dev-iceman"),
+            DeviceKind::Legacy => crate::tr!("dev-legacy"),
+            DeviceKind::Other => crate::tr!("dev-other"),
         }
     }
 }
@@ -95,26 +95,19 @@ pub enum LinuxIssue {
 impl LinuxIssue {
     pub fn title(&self) -> String {
         match self {
-            LinuxIssue::PermissionDenied { port, .. } => format!("Sin permiso para abrir {port}"),
-            LinuxIssue::MissingUdevRule => "Falta la regla udev del Proxmark3".into(),
-            LinuxIssue::ModemManagerActive => "ModemManager puede bloquear el puerto".into(),
-            LinuxIssue::PortBusy { port } => format!("{port} está en uso"),
+            LinuxIssue::PermissionDenied { port, .. } => crate::tr!("li-perm", port = port),
+            LinuxIssue::MissingUdevRule => crate::tr!("li-udev"),
+            LinuxIssue::ModemManagerActive => crate::tr!("li-mm"),
+            LinuxIssue::PortBusy { port } => crate::tr!("li-busy", port = port),
         }
     }
     pub fn explanation(&self) -> String {
         match self {
-            LinuxIssue::PermissionDenied { group, .. } => format!(
-                "Tu usuario no pertenece al grupo «{group}», que es el dueño de los puertos serie. \
-                 Tras añadirte hay que cerrar sesión y volver a entrar."
-            ),
-            LinuxIssue::MissingUdevRule => "La regla marca el Proxmark3 para que ModemManager lo ignore y le da un \
-                 nombre estable (/dev/pm3-0)."
-                .into(),
-            LinuxIssue::ModemManagerActive => "ModemManager prueba cada puerto USB nuevo enviándole órdenes AT; \
-                 con el Proxmark3 eso provoca cuelgues al conectar."
-                .into(),
+            LinuxIssue::PermissionDenied { group, .. } => crate::tr!("li-perm-x", group = group.as_str()),
+            LinuxIssue::MissingUdevRule => crate::tr!("li-udev-x"),
+            LinuxIssue::ModemManagerActive => crate::tr!("li-mm-x"),
             LinuxIssue::PortBusy { .. } => {
-                "Otro programa (otro cliente proxmark3, un monitor serie...) tiene el puerto abierto.".into()
+                crate::tr!("li-busy-x")
             }
         }
     }
@@ -197,9 +190,6 @@ pub fn diagnose(f: &LinuxFacts) -> Vec<LinuxIssue> {
     let group = serial_group_for(&f.os_id, &f.os_like).to_string();
     if let (Some(port), Some(acc)) = (&f.port, f.access) {
         match acc {
-            PortAccess::Denied if !f.groups.contains(&group) => {
-                v.push(LinuxIssue::PermissionDenied { port: port.clone(), group: group.clone() })
-            }
             PortAccess::Denied => v.push(LinuxIssue::PermissionDenied { port: port.clone(), group: group.clone() }),
             PortAccess::Busy => v.push(LinuxIssue::PortBusy { port: port.clone() }),
             _ => {}

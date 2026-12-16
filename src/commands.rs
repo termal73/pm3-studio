@@ -55,10 +55,10 @@ impl HexLen {
         match self {
             HexLen::OneOf(v) => {
                 let l: Vec<String> = v.iter().map(|n| n.to_string()).collect();
-                format!("{} bytes", l.join(" o "))
+                crate::tr!("hexlen-oneof", n = l.join(" / "))
             }
-            HexLen::Max(m) => format!("hasta {m} bytes"),
-            HexLen::Range(a, b) => format!("entre {a} y {b} bytes"),
+            HexLen::Max(m) => crate::tr!("hexlen-max", n = *m),
+            HexLen::Range(a, b) => crate::tr!("hexlen-range", a = *a, b = *b),
         }
     }
 }
@@ -155,6 +155,7 @@ impl Catalog {
     }
 
     /// Alternativa: interpretar `proxmark3 --fulltext` cuando no hay commands.json.
+    #[cfg(test)]
     pub fn from_fulltext(text: &str) -> Self {
         let mut commands = BTreeMap::new();
         for block in text.split("\n---------------------------------------------------------------------------------------") {
@@ -272,26 +273,26 @@ impl Catalog {
     }
 }
 
-pub fn category_label(cat: &str) -> &'static str {
+pub fn category_label(cat: &str) -> String {
     match cat {
-        "hw" => "Hardware del Proxmark",
-        "lf" => "Baja frecuencia · 125/134 kHz",
-        "hf" => "Alta frecuencia · 13,56 MHz",
-        "data" => "Análisis de señal y datos",
-        "mem" => "Memoria flash",
-        "script" => "Scripts Lua",
-        "trace" => "Trazas de comunicación",
-        "wiegand" => "Formatos Wiegand",
-        "nfc" => "NFC / NDEF",
-        "smart" => "Lector de tarjetas inteligentes",
-        "emv" => "Tarjetas bancarias EMV",
-        "analyse" => "Utilidades de análisis",
-        "prefs" => "Preferencias del cliente",
-        "usart" => "Puerto serie / Bluetooth",
-        "piv" => "PIV",
-        "mad" => "MIFARE Application Directory",
-        "mqtt" => "MQTT",
-        _ => "General",
+        "hw" => crate::tr!("cat-hw"),
+        "lf" => crate::tr!("cat-lf"),
+        "hf" => crate::tr!("cat-hf"),
+        "data" => crate::tr!("cat-data"),
+        "mem" => crate::tr!("cat-mem"),
+        "script" => crate::tr!("cat-script"),
+        "trace" => crate::tr!("cat-trace"),
+        "wiegand" => crate::tr!("cat-wiegand"),
+        "nfc" => crate::tr!("cat-nfc"),
+        "smart" => crate::tr!("cat-smart"),
+        "emv" => crate::tr!("cat-emv"),
+        "analyse" => crate::tr!("cat-analyse"),
+        "prefs" => crate::tr!("cat-prefs"),
+        "usart" => crate::tr!("cat-usart"),
+        "piv" => crate::tr!("cat-piv"),
+        "mad" => crate::tr!("cat-mad"),
+        "mqtt" => crate::tr!("cat-mqtt"),
+        _ => crate::tr!("cat-general"),
     }
 }
 
@@ -620,32 +621,31 @@ pub fn validate_value(o: &OptSpec, v: &str) -> Result<(), String> {
             Some(ValueKind::Hex) => {
                 let clean: String = p.chars().filter(|c| !c.is_whitespace()).collect();
                 if !clean.chars().all(|c| c.is_ascii_hexdigit()) {
-                    return Err("Solo caracteres hexadecimales (0-9, A-F).".into());
+                    return Err(crate::tr!("val-hex"));
                 }
-                if clean.len() % 2 != 0 {
-                    return Err("Número impar de dígitos hex.".into());
+                if !clean.len().is_multiple_of(2) {
+                    return Err(crate::tr!("val-odd"));
                 }
                 if let Some(l) = &o.hex_len
                     && !l.accepts(clean.len() / 2)
                 {
-                    return Err(format!("Debe tener {} ({} introducidos).", l.describe(), clean.len() / 2));
+                    return Err(crate::tr!("val-len", want = l.describe(), got = clean.len() / 2));
                 }
             }
             Some(ValueKind::Number) => {
                 if p.parse::<i64>().is_err() && !(p.starts_with("0x") && i64::from_str_radix(&p[2..], 16).is_ok()) {
-                    return Err("Debe ser un número entero.".into());
+                    return Err(crate::tr!("val-int"));
                 }
             }
-            Some(ValueKind::Binary) => {
-                if !p.chars().all(|c| c == '0' || c == '1') {
-                    return Err("Solo 0 y 1.".into());
+            Some(ValueKind::Binary)
+                if !p.chars().all(|c| c == '0' || c == '1') => {
+                    return Err(crate::tr!("val-bin"));
                 }
-            }
             _ => {}
         }
     }
     if !o.choices.is_empty() && !o.choices.iter().any(|c| c.eq_ignore_ascii_case(v)) {
-        return Err(format!("Valores admitidos: {}", o.choices.join(", ")));
+        return Err(crate::tr!("val-choices", list = o.choices.join(", ")));
     }
     Ok(())
 }

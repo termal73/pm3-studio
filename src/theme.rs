@@ -249,6 +249,7 @@ pub fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 /// Relación de contraste WCAG entre dos colores.
+#[cfg(test)]
 pub fn contrast(a: Color32, b: Color32) -> f32 {
     fn lum(c: Color32) -> f32 {
         let ch = |v: u8| {

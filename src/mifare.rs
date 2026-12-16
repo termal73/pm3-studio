@@ -117,7 +117,7 @@ impl Dump {
     }
 
     pub fn from_bin(data: &[u8]) -> Result<Self, String> {
-        if data.len() % 16 != 0 {
+        if !data.len().is_multiple_of(16) {
             return Err(format!("Tamaño {} no es múltiplo de 16 bytes.", data.len()));
         }
         let blocks = data.chunks(16).map(|c| c.try_into().unwrap_or([0; 16])).collect();
@@ -299,6 +299,7 @@ impl AccessBits {
         Ok(AccessBits { groups })
     }
 
+    #[cfg(test)]
     pub fn encode(&self) -> [u8; 3] {
         let mut c1 = 0u8;
         let mut c2 = 0u8;
@@ -312,10 +313,6 @@ impl AccessBits {
         let b7 = (c1 << 4) | (!c3 & 0x0F);
         let b8 = (c3 << 4) | c2;
         [b6, b7, b8]
-    }
-
-    pub fn bits_str(g: (bool, bool, bool)) -> String {
-        format!("{}{}{}", g.0 as u8, g.1 as u8, g.2 as u8)
     }
 }
 
@@ -334,16 +331,16 @@ pub fn data_permissions(g: (bool, bool, bool)) -> [&'static str; 4] {
 }
 
 /// Resumen en español de un grupo de datos.
-pub fn data_summary(g: (bool, bool, bool)) -> &'static str {
+pub fn data_summary(g: (bool, bool, bool)) -> String {
     match g {
-        (false, false, false) => "Configuración de transporte: lectura y escritura con A o B",
-        (false, true, false) => "Solo lectura (A o B)",
-        (true, false, false) => "Lectura A|B, escritura solo con B",
-        (true, true, false) => "Bloque de valor: recarga con B, cargo con A|B",
-        (false, false, true) => "Bloque de valor sin recarga: solo cargo con A|B",
-        (false, true, true) => "Lectura y escritura solo con clave B",
-        (true, false, true) => "Solo lectura con clave B",
-        (true, true, true) => "Bloqueado: sin acceso",
+        (false, false, false) => crate::tr!("acc-d0"),
+        (false, true, false) => crate::tr!("acc-d1"),
+        (true, false, false) => crate::tr!("acc-d2"),
+        (true, true, false) => crate::tr!("acc-d3"),
+        (false, false, true) => crate::tr!("acc-d4"),
+        (false, true, true) => crate::tr!("acc-d5"),
+        (true, false, true) => crate::tr!("acc-d6"),
+        (true, true, true) => crate::tr!("acc-d7"),
     }
 }
 
@@ -361,16 +358,16 @@ pub fn trailer_permissions(g: (bool, bool, bool)) -> [&'static str; 5] {
     }
 }
 
-pub fn trailer_summary(g: (bool, bool, bool)) -> &'static str {
+pub fn trailer_summary(g: (bool, bool, bool)) -> String {
     match g {
-        (false, false, false) => "Clave B legible: la clave A gestiona todo salvo los bits",
-        (false, true, false) => "Claves congeladas; la clave B es legible con A",
-        (true, false, false) => "La clave B gestiona las claves; bits congelados",
-        (true, true, false) => "Todo congelado (solo lectura de bits)",
-        (false, false, true) => "Transporte: la clave A lo controla todo (clave B legible)",
-        (false, true, true) => "La clave B lo controla todo (configuración habitual)",
-        (true, false, true) => "La clave B solo puede cambiar los bits de acceso",
-        (true, true, true) => "Trailer congelado por completo",
+        (false, false, false) => crate::tr!("acc-t0"),
+        (false, true, false) => crate::tr!("acc-t1"),
+        (true, false, false) => crate::tr!("acc-t2"),
+        (true, true, false) => crate::tr!("acc-t3"),
+        (false, false, true) => crate::tr!("acc-t4"),
+        (false, true, true) => crate::tr!("acc-t5"),
+        (true, false, true) => crate::tr!("acc-t6"),
+        (true, true, true) => crate::tr!("acc-t7"),
     }
 }
 
@@ -380,7 +377,7 @@ pub fn hex(b: &[u8]) -> String {
 
 pub fn parse_hex(s: &str) -> Result<Vec<u8>, String> {
     let clean: String = s.chars().filter(|c| !c.is_whitespace()).collect();
-    if clean.len() % 2 != 0 {
+    if !clean.len().is_multiple_of(2) {
         return Err("Número impar de caracteres hex.".into());
     }
     (0..clean.len())
@@ -415,7 +412,7 @@ mod tests {
         assert_eq!(a.groups[0], (false, false, false));
         assert_eq!(a.groups[3], (false, false, true));
         assert_eq!(a.encode(), [0xFF, 0x07, 0x80]);
-        assert_eq!(trailer_summary(a.groups[3]), "Transporte: la clave A lo controla todo (clave B legible)");
+        assert_eq!(trailer_summary(a.groups[3]), crate::tr!("acc-t4"));
     }
 
     #[test]

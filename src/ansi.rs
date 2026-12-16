@@ -210,11 +210,6 @@ impl Terminal {
         }
     }
 
-    /// Líneas completas (terminadas en `\n`), sin las líneas de spinner.
-    pub fn lines(&self) -> &[Line] {
-        &self.lines
-    }
-
     /// Línea en curso (p. ej. el texto de un spinner "Searching for ...").
     pub fn partial(&self) -> &Line {
         &self.current

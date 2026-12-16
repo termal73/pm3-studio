@@ -23,7 +23,7 @@ impl Magic {
             Magic::Gen3 => "Gen3 / APDU",
             Magic::Gen4Gtu => "Gen4 GTU",
             Magic::Gen4Gdm => "Gen4 GDM / USCUID",
-            Magic::Fuid => "FUID (escritura única)",
+            Magic::Fuid => "FUID (write-once)",
         }
     }
     pub fn from_capability(s: &str) -> Option<Magic> {
@@ -86,9 +86,9 @@ impl HfSearch {
         match (&self.uid, self.types.first(), self.valid.first()) {
             (Some(uid), Some(t), _) => format!("{t} · UID {uid}"),
             (Some(uid), None, Some(v)) => format!("{v} · UID {uid}"),
-            (Some(uid), None, None) => format!("Tarjeta con UID {uid}"),
-            (None, _, Some(v)) => format!("Detectada: {v}"),
-            _ => "No se ha encontrado ninguna tarjeta de 13,56 MHz".into(),
+            (Some(uid), None, None) => crate::tr!("hf-uid-only", uid = uid),
+            (None, _, Some(v)) => crate::tr!("hf-found", kind = v),
+            _ => crate::tr!("hf-none"),
         }
     }
 }
@@ -247,11 +247,10 @@ pub fn parse_autopwn_line(line: &str) -> Option<AutopwnEvent> {
             return Some(AutopwnEvent::Saved(p.trim().to_string()));
         }
     }
-    if s.starts_with("Found keys have been dumped to") {
-        if let Some(p) = backticked(s) {
+    if s.starts_with("Found keys have been dumped to")
+        && let Some(p) = backticked(s) {
             return Some(AutopwnEvent::Saved(p));
         }
-    }
     if let Some(rest) = s.strip_prefix("Autopwn execution time:") {
         return Some(AutopwnEvent::Finished { seconds: super::first_number(rest) });
     }

@@ -54,10 +54,6 @@ impl ClientConfig {
         ClientConfig { exe, dir }
     }
 
-    pub fn exists(&self) -> bool {
-        self.exe.is_file()
-    }
-
     /// `Command` con entorno y banderas correctos para la plataforma.
     pub fn command(&self) -> Command {
         let mut c = Command::new(&self.exe);

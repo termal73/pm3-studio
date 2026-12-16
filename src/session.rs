@@ -29,11 +29,11 @@ pub enum Backend {
 }
 
 impl Backend {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Backend::Persistent => "Sesión persistente (recomendado)",
-            Backend::Spawn => "Un proceso por orden",
-            Backend::Mock => "Simulado (sin hardware)",
+            Backend::Persistent => crate::tr!("backend-persistent"),
+            Backend::Spawn => crate::tr!("backend-spawn"),
+            Backend::Mock => crate::tr!("backend-mock"),
         }
     }
 }
@@ -75,7 +75,6 @@ pub struct Session {
     next_id: AtomicU64,
     child: Arc<Mutex<Option<Child>>>,
     cancel_flag: Arc<AtomicBool>,
-    pub config: SessionConfig,
     busy: Arc<AtomicBool>,
 }
 
@@ -100,7 +99,7 @@ impl Session {
             .name("pm3-session".into())
             .spawn(move || w.run(ctrl_rx))
             .ok();
-        Session { ctrl: ctrl_tx, events: ev_rx, next_id: AtomicU64::new(1), child, cancel_flag, config, busy }
+        Session { ctrl: ctrl_tx, events: ev_rx, next_id: AtomicU64::new(1), child, cancel_flag, busy }
     }
 
     /// Encola una orden. Devuelve su identificador.

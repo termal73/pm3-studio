@@ -15,6 +15,7 @@ pub fn reduced_motion() -> bool {
 
 /// Valor de `org.freedesktop.appearance color-scheme` en la salida de `gdbus`:
 /// `(<<uint32 1>>,)` → 1 = oscuro, 2 = claro, 0 = sin preferencia.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn parse_portal_color_scheme(out: &str) -> Option<bool> {
     let n: String = out.rsplit("uint32").next()?.chars().filter(|c| c.is_ascii_digit()).collect();
     match n.as_str() {
@@ -25,6 +26,7 @@ pub fn parse_portal_color_scheme(out: &str) -> Option<bool> {
 }
 
 /// Pista por nombre del tema GTK (`'Adwaita-dark'`).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn gtk_theme_is_dark(name: &str) -> bool {
     name.to_lowercase().contains("dark")
 }

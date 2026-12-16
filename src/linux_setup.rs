@@ -342,24 +342,24 @@ pub enum StepId {
 
 impl StepId {
     pub const ALL: [StepId; 6] = [StepId::System, StepId::Deps, StepId::Source, StepId::Build, StepId::Permissions, StepId::Device];
-    pub fn title(self) -> &'static str {
+    pub fn title(self) -> String {
         match self {
-            StepId::System => "Detectar sistema",
-            StepId::Deps => "Instalar dependencias",
-            StepId::Source => "Descargar código",
-            StepId::Build => "Compilar el cliente",
-            StepId::Permissions => "Permisos USB",
-            StepId::Device => "Probar dispositivo",
+            StepId::System => crate::tr!("step-system"),
+            StepId::Deps => crate::tr!("step-deps"),
+            StepId::Source => crate::tr!("step-source"),
+            StepId::Build => crate::tr!("step-build"),
+            StepId::Permissions => crate::tr!("step-perms"),
+            StepId::Device => crate::tr!("step-device"),
         }
     }
-    pub fn explanation(self) -> &'static str {
+    pub fn explanation(self) -> String {
         match self {
-            StepId::System => "Identifico tu distribución para saber qué gestor de paquetes usar.",
-            StepId::Deps => "Instalo el compilador y las bibliotecas que necesita el cliente. El sistema te pedirá la contraseña en su propio diálogo; esta aplicación no la ve.",
-            StepId::Source => "Descargo el código del proyecto RRG exactamente en el mismo commit que el firmware elegido, para que cliente y firmware hablen el mismo idioma.",
-            StepId::Build => "Compilo el cliente proxmark3. Tarda unos minutos la primera vez.",
-            StepId::Permissions => "Instalo la regla udev del proyecto (ModemManager ignorará el Proxmark3), te añado al grupo de puertos serie y doy acceso inmediato a la sesión actual. Una sola contraseña.",
-            StepId::Device => "Conecta el Proxmark3 al USB. Lo detectaré por su identificador y le preguntaré su versión.",
+            StepId::System => crate::tr!("step-system-x"),
+            StepId::Deps => crate::tr!("step-deps-x"),
+            StepId::Source => crate::tr!("step-source-x"),
+            StepId::Build => crate::tr!("step-build-x"),
+            StepId::Permissions => crate::tr!("step-perms-x"),
+            StepId::Device => crate::tr!("step-device-x"),
         }
     }
     pub fn key(self) -> &'static str {
@@ -395,9 +395,6 @@ impl StepStatus {
             StepStatus::Error(_) => "error",
         }
     }
-    pub fn is_done(&self) -> bool {
-        matches!(self, StepStatus::Ok(_) | StepStatus::Skipped(_))
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -419,7 +416,7 @@ pub enum SetupMsg {
     /// Cliente compilado/encontrado listo para usar.
     ClientReady(PathBuf),
     /// Paso Device: puerto y versión detectados.
-    DeviceFound { port: String, version: Option<crate::parse::hw::HwVersion> },
+    DeviceFound { port: String, version: Option<Box<crate::parse::hw::HwVersion>> },
 }
 
 pub struct StepCtx {
@@ -756,7 +753,7 @@ fn step_device(opts: &SetupOptions, ctx: &StepCtx) -> Result<StepStatus, String>
     };
     let lines = crate::ansi::to_plain_lines(&text);
     let v = crate::parse::hw::parse_hw_version(&lines);
-    let _ = ctx.tx.send(SetupMsg::DeviceFound { port: port.clone(), version: v.clone() });
+    let _ = ctx.tx.send(SetupMsg::DeviceFound { port: port.clone(), version: v.clone().map(Box::new) });
     match v {
         Some(v) => {
             ctx.log(StepId::Device, format!("Firmware: {}", v.os.clone().unwrap_or_default()));
@@ -785,7 +782,7 @@ pub fn run_cli(args: &[String]) -> i32 {
             match m {
                 SetupMsg::Log(s, l) => println!("[{}] {l}", s.key()),
                 SetupMsg::Progress(s, p) => {
-                    if (p * 100.0) as u32 % 10 == 0 {
+                    if ((p * 100.0) as u32).is_multiple_of(10) {
                         println!("[{}] progreso {:.0}%", s.key(), p * 100.0)
                     }
                 }

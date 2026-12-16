@@ -1,11 +1,14 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod ansi;
 mod builds;
 mod commands;
 mod device;
 mod export;
 mod flasher;
-mod library;
 mod i18n;
+mod icons;
+mod library;
 mod linux_setup;
 mod mifare;
 mod mock;
@@ -15,4 +18,16 @@ mod session;
 mod settings;
 mod sysinfo;
 mod theme;
-fn main() {}
+mod ui;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--linux-setup") {
+        i18n::set_lang(i18n::resolve(i18n::LangPref::System));
+        std::process::exit(linux_setup::run_cli(&args[1..]));
+    }
+    if let Err(e) = ui::run() {
+        eprintln!("pm3gui: {e}");
+        std::process::exit(1);
+    }
+}

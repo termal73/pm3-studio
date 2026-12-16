@@ -319,6 +319,7 @@ pub fn build_dir(b: &BuildRef) -> PathBuf {
 }
 
 /// Lee el SHA del nombre de una carpeta de build (`rrg_other-YYYYMMDD-<sha>`).
+#[cfg(test)]
 pub fn sha_of_dir(dir: &Path) -> Option<String> {
     let mut p = Some(dir);
     while let Some(d) = p {

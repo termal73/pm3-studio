@@ -257,7 +257,10 @@ pub fn value_block(b: &[u8; 16]) -> Option<(i32, u8)> {
     (v == v2 && nv == !v && b[12] == b[14] && b[13] == b[15] && b[12] == !b[13]).then_some((v, b[12]))
 }
 
-fn report_rows(d: &Dump) -> Vec<(usize, String, String, String, Vec<(usize, String, String)>)> {
+/// (sector, clave A, bits de acceso, clave B, [(bloque, hex, uso)])
+type ReportRow = (usize, String, String, String, Vec<(usize, String, String)>);
+
+fn report_rows(d: &Dump) -> Vec<ReportRow> {
     let mut rows = Vec::new();
     for s in 0..d.sectors() {
         let t = trailer_of(s);
@@ -369,11 +372,11 @@ pub fn import_bytes(data: &[u8], file_name: &str) -> Result<Imported, String> {
     if !keys.is_empty() && data.iter().all(|b| b.is_ascii()) {
         return Ok(Imported::Keys(keys));
     }
-    if MfcSize::from_blocks(data.len() / 16).is_some() && data.len() % 16 == 0 {
+    if MfcSize::from_blocks(data.len() / 16).is_some() && data.len().is_multiple_of(16) {
         return Dump::from_bin(data).map(|d| Imported::Mfc(d, "BIN"));
     }
     // Fichero de claves binario: 12 bytes por sector (A y B).
-    if data.len() % 12 == 0 && [5usize, 16, 32, 40].contains(&(data.len() / 12)) && file_name.contains("key") {
+    if data.len().is_multiple_of(12) && [5usize, 16, 32, 40].contains(&(data.len() / 12)) && file_name.contains("key") {
         let n = data.len() / 12;
         let mut v = Vec::new();
         for i in 0..2 * n {
@@ -394,12 +397,10 @@ mod tests {
     fn partial() -> Dump {
         let mut d = crate::mock::mock_dump();
         // Sector 15 sin leer y clave B del sector 2 desconocida.
-        for b in 60..64 {
-            d.unknown[b] = [true; 16];
+        for u in &mut d.unknown[60..64] {
+            *u = [true; 16];
         }
-        for i in 10..16 {
-            d.unknown[11][i] = true;
-        }
+        d.unknown[11][10..16].fill(true);
         d
     }
 

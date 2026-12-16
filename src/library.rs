@@ -95,7 +95,7 @@ impl Library {
                 }
             }
         }
-        self.entries.sort_by(|a, b| b.created.cmp(&a.created));
+        self.entries.sort_by_key(|a| std::cmp::Reverse(a.created));
         changed
     }
 

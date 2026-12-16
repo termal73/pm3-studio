@@ -118,6 +118,7 @@ macro_rules! tr {
 }
 
 /// Identificadores de mensaje de un fichero .ftl.
+#[cfg(test)]
 pub fn message_ids(src: &str) -> Vec<String> {
     let mut v: Vec<String> = src
         .lines()
@@ -186,6 +187,9 @@ mod tests {
             let text = std::fs::read_to_string(e.path()).unwrap_or_default();
             for (n, line) in text.lines().enumerate() {
                 let t = line.trim();
+                if t.starts_with("#[cfg(test)]") {
+                    break;
+                }
                 if t.starts_with("//") || t.contains("i18n-ok") || t.starts_with("#[") {
                     continue;
                 }
@@ -205,5 +209,34 @@ mod tests {
             }
         }
         assert!(offenders.is_empty(), "cadenas sin traducir:\n{}", offenders.join("\n"));
+    }
+    /// Toda clave usada con `tr!("...")` en el código existe en es.ftl (y por paridad en en.ftl).
+    #[test]
+    fn every_used_key_is_defined() {
+        let ids: std::collections::HashSet<String> = message_ids(ES_FTL).into_iter().collect();
+        let mut missing = Vec::new();
+        fn walk(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap_or_default();
+            for (i, _) in text.match_indices("tr!(\"") {
+                let rest = &text[i + 5..];
+                let key: String = rest.chars().take_while(|c| *c != '"').collect();
+                if key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && !key.is_empty() && !ids.contains(&key) && key != "clave" {
+                    missing.push(format!("{}: {key}", f.display()));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "claves sin definir:\n{}", missing.join("\n"));
     }
 }

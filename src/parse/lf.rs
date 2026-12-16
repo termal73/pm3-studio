@@ -24,12 +24,12 @@ pub struct LfSearch {
 impl LfSearch {
     pub fn summary_es(&self) -> String {
         if let Some(t) = self.tags.first() {
-            let id = t.id.clone().unwrap_or_else(|| "sin ID".into());
-            format!("Detectada etiqueta {} ({id})", friendly_lf_kind(&t.kind))
+            let id = t.id.clone().unwrap_or_else(|| crate::tr!("no-id"));
+            crate::tr!("lf-found", kind = friendly_lf_kind(&t.kind), id = id)
         } else if let Some(c) = &self.chipset {
-            format!("No se reconoce el formato, pero el chip parece {c}")
+            crate::tr!("lf-chip-only", chip = c)
         } else {
-            "No se ha encontrado ninguna etiqueta de 125/134 kHz".into()
+            crate::tr!("lf-none")
         }
     }
 }
