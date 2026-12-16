@@ -170,6 +170,7 @@ pub fn demo(app: &mut App) {
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     w::header(ui, &t, &tr!("nav-sim"));
+    crate::ui::learn::intro(app, ui, "sim");
     if let Some(run) = &app.sim.active {
         let hf = run.name.starts_with("hf ");
         let secs = run.started.elapsed().as_secs();
@@ -187,7 +188,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     });
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if w::danger(ui, &t, &tr!("stop"), true).clicked()
+                    if app.tut_click(crate::tutorial::Target::SimStop, w::danger(ui, &t, &tr!("stop"), true))
                         && let Some(s) = &app.session
                     {
                         s.cancel();
@@ -236,7 +237,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 if let Ok(l) = line {
                     w::mono_block(ui, &t, &format!("pm3 --> {l}"));
                     let ok = app.connected() && !app.busy() && (!name.ends_with(" brute") || app.lf.brute_ack);
-                    if w::primary(ui, &t, &format!("{}  {}", ic::PLAY, tr!("start-sim")), ok).clicked() {
+                    if app.tut_click(crate::tutorial::Target::SimStart, w::primary(ui, &t, &format!("{}  {}", ic::PLAY, tr!("start-sim")), ok)) {
                         app.sim.start(l.clone(), name.clone());
                         app.run(&l, Job::Sim);
                     }
@@ -383,7 +384,7 @@ fn quick(app: &mut App, ui: &mut egui::Ui) {
     };
     if let Some((l, name)) = line {
         ui.label(RichText::new(format!("pm3 --> {l}")).monospace().color(t.secondary));
-        if w::primary(ui, &t, &format!("{}  {}", ic::PLAY, tr!("start-sim")), ready).clicked() {
+        if app.tut_click(crate::tutorial::Target::SimStart, w::primary(ui, &t, &format!("{}  {}", ic::PLAY, tr!("start-sim")), ready)) {
             app.sim.start(l.clone(), name);
             app.run(&l, Job::Sim);
         }

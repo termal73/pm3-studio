@@ -336,12 +336,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let fams = families(&app.catalog);
     let main = app.hf.family.is_none() && app.hf.search.is_none();
     w::header_with(ui, &t, &tr!("nav-hf"), |ui| {
-        if w::action(ui, &t, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("hf-autodetect")), app.connected() && !app.busy(), main).on_hover_text("hf search").clicked() {
+        if app.tut_click(crate::tutorial::Target::HfIdentify, w::action(ui, &t, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("hf-autodetect")), app.connected() && !app.busy(), main).on_hover_text("hf search")) {
             app.hf.searching = true;
             app.run("hf search", Job::HfSearch);
         }
         ui.label(RichText::new(tr!("hf-place")).color(t.muted));
     });
+    crate::ui::learn::intro(app, ui, "hf");
     if app.hf.searching {
         w::spinner_label(ui, &t, &tr!("hf-searching"));
     } else if let Some(s) = app.hf.search.clone() {
@@ -365,7 +366,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             for (id, key) in [("transit", "tr-family"), ("ndef", "ndef-family")] {
                 let sel = app.hf.family.as_deref() == Some(id);
                 let name = tr!(key);
-                if (q.is_empty() || name.to_lowercase().contains(&q)) && ui.selectable_label(sel, RichText::new(name).color(if sel { t.accent } else { t.text })).clicked() {
+                if (q.is_empty() || name.to_lowercase().contains(&q)) && {
+                    let r = ui.selectable_label(sel, RichText::new(name).color(if sel { t.accent } else { t.text }));
+                    if id == "hf mf" {
+                        app.tut_mark(crate::tutorial::Target::MifareFamily, r.rect);
+                    }
+                    r.clicked()
+                } {
                     app.hf.family = Some(id.into());
                 }
             }

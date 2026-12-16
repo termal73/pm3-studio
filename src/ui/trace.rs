@@ -168,6 +168,7 @@ fn src_text(s: Src) -> String {
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     widgets::header(ui, &t, &tr!("trace-title"));
+    crate::ui::learn::intro(app, ui, "trace");
     toolbar(app, ui, &t);
     ui.add_space(8.0);
     if app.trace.busy {

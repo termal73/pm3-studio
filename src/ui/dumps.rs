@@ -109,6 +109,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         import_paths(app, dropped);
     }
     w::header(ui, &t, &tr!("nav-dumps"));
+    crate::ui::learn::intro(app, ui, "dumps");
     ui.horizontal(|ui| {
         ui.add(egui::TextEdit::singleline(&mut app.dumps.query).hint_text(format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("dumps-search"))).desired_width(280.0));
         // diálogo no bloqueante (crate::filedlg)
@@ -194,13 +195,20 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 });
                 ui.label(RichText::new(e.uid.clone().unwrap_or_else(|| "—".into())).monospace().color(t.hex_uid));
                 let mut label = e.label.clone();
-                if ui.add_sized([150.0, 26.0], egui::TextEdit::singleline(&mut label).hint_text(tr!("add-label"))).changed() {
+                let lr = ui.add_sized([150.0, 26.0], egui::TextEdit::singleline(&mut label).hint_text(tr!("add-label")));
+                if i == 0 {
+                    app.tut_mark(crate::tutorial::Target::DumpLabel, lr.rect);
+                }
+                if lr.changed() {
                     app.dumps.lib.entries[i].label = label;
                     app.dumps.lib.save();
                 }
+                if lr.lost_focus() && !app.dumps.lib.entries[i].label.is_empty() {
+                    app.tut_event(crate::tutorial::Event::LabelEdited);
+                }
                 ui.label(RichText::new(date(e.created)).small().color(t.muted));
                 ui.horizontal(|ui| {
-                    if e.kind == Kind::MifareClassic && ui.button(tr!("open")).clicked()
+                    if e.kind == Kind::MifareClassic && app.tut_click(crate::tutorial::Target::DumpOpen, ui.button(tr!("open")))
                         && let Ok(d) = crate::mifare::Dump::load(&e.path).or_else(|_| {
                             std::fs::read(&e.path).map_err(|x| x.to_string()).and_then(|b| match export::import_bytes(&b, &e.path.to_string_lossy()) {
                                 Ok(Imported::Mfc(d, _)) => Ok(d),
@@ -208,7 +216,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             })
                         }) {
                             app.hf.set_dump(d, Some(e.path.clone()));
+                            app.hf.family = Some("hf mf".into());
                             app.set_section(Section::Hf);
+                            app.tut_event(crate::tutorial::Event::DumpOpened);
                         }
                     // Las trazas se abren en el visor de traza (`trace load`).
                     if e.kind == Kind::Trace && ui.add_enabled(app.connected() && !app.busy(), egui::Button::new(tr!("open"))).on_hover_text("trace load").clicked() {

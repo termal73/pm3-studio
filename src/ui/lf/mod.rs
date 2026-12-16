@@ -298,12 +298,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         {
             s.cancel();
         }
-        if w::action(ui, &t, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("autodetect")), app.connected() && !app.busy(), main).on_hover_text("lf search").clicked() {
+        if app.tut_click(crate::tutorial::Target::LfIdentify, w::action(ui, &t, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("autodetect")), app.connected() && !app.busy(), main).on_hover_text("lf search")) {
             app.lf.searching = true;
             app.run("lf search", Job::LfSearch);
         }
         ui.label(RichText::new(tr!("lf-place")).color(t.muted));
     });
+    crate::ui::learn::intro(app, ui, "lf");
     if app.lf.searching {
         w::spinner_label(ui, &t, &tr!("lf-searching"));
         ui.add_space(12.0);

@@ -255,6 +255,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(4.0);
     ui.label(RichText::new(format!("{}  {}", ic::LOCK_SIMPLE, tr!("tr-readonly"))).color(t.muted));
     ui.add_space(10.0);
+    crate::ui::learn::intro(app, ui, "transit");
     let can = app.connected() && !app.busy();
     ui.horizontal(|ui| {
         let reads: [(&str, &str, TrJob); 3] = [

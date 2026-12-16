@@ -94,6 +94,7 @@ pub fn title_bar(app: &mut App, ui: &mut egui::Ui) {
             ui.painter().rect(r2, t.small_radius(), fill, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
             ui.painter().text(r2.left_center() + Vec2::new(10.0, 0.0), Align2::LEFT_CENTER, format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("palette-hint")), FontId::new(12.5, egui::FontFamily::Proportional), t.muted);
             ui.painter().text(r2.right_center() - Vec2::new(8.0, 0.0), Align2::RIGHT_CENTER, "Ctrl K", FontId::new(11.0, egui::FontFamily::Monospace), t.muted);
+            app.tut_mark(crate::tutorial::Target::Palette, r2);
             if resp.clicked() {
                 app.palette.open = true;
             }
@@ -207,37 +208,14 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                 if s == Section::Firmware || s == Section::Dumps {
                     ui.add_space(10.0);
                 }
-                let selected = app.section == s;
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
-                let p = ui.painter();
-                if selected {
-                    let fill = t.accent_soft;
-                    if t.is_cyber() {
-                        p.add(crate::theme::panel_shape(&t, rect, fill, t.accent, app.settings.cyber_glow));
-                    } else {
-                        p.rect_filled(rect, t.small_radius(), fill);
-                    }
-                } else if resp.hovered() {
-                    p.rect_filled(rect, t.small_radius(), blend(t.surface, t.text, 0.05));
-                }
-                let col = if selected { t.accent } else { t.muted };
-                p.text(rect.left_center() + Vec2::new(12.0, 0.0), Align2::LEFT_CENTER, s.icon(), FontId::new(17.0, egui::FontFamily::Proportional), col);
-                p.text(
-                    rect.left_center() + Vec2::new(40.0, 0.0),
-                    Align2::LEFT_CENTER,
-                    tr!(s.key()),
-                    FontId::new(14.0, egui::FontFamily::Proportional),
-                    if selected { t.text } else { blend(t.muted, t.text, 0.45) },
-                );
-                if s == Section::Firmware && update_badge {
-                    p.circle_filled(Pos2::new(rect.right() - 14.0, rect.center().y), 4.0, t.accent);
-                }
-                if s == Section::Simulate && app.sim.active.is_some() {
-                    p.circle_filled(Pos2::new(rect.right() - 14.0, rect.center().y), 4.0, t.secondary);
-                }
-                if resp.clicked() {
-                    app.set_section(s);
-                }
+                let dot = if s == Section::Firmware && update_badge {
+                    Some(t.accent)
+                } else if s == Section::Simulate && app.sim.active.is_some() {
+                    Some(t.secondary)
+                } else {
+                    None
+                };
+                nav_item(app, ui, s, dot);
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                 let mode = if app.settings.backend == crate::session::Backend::Mock {
@@ -250,8 +228,45 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                 if let Some(m) = mode {
                     ui.label(RichText::new(m).small().color(t.warning));
                 }
+                // Aprender: siempre a mano, abajo del todo.
+                ui.add_space(6.0);
+                nav_item(app, ui, Section::Learn, None);
             });
         });
+}
+
+/// Entrada de la barra lateral (icono, nombre y un punto opcional de estado).
+fn nav_item(app: &mut App, ui: &mut egui::Ui, s: Section, dot: Option<egui::Color32>) {
+    let t = app.t.clone();
+    let selected = app.section == s;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
+    let p = ui.painter();
+    if selected {
+        let fill = t.accent_soft;
+        if t.is_cyber() {
+            p.add(crate::theme::panel_shape(&t, rect, fill, t.accent, app.settings.cyber_glow));
+        } else {
+            p.rect_filled(rect, t.small_radius(), fill);
+        }
+    } else if resp.hovered() {
+        p.rect_filled(rect, t.small_radius(), blend(t.surface, t.text, 0.05));
+    }
+    let col = if selected { t.accent } else { t.muted };
+    p.text(rect.left_center() + Vec2::new(12.0, 0.0), Align2::LEFT_CENTER, s.icon(), FontId::new(17.0, egui::FontFamily::Proportional), col);
+    p.text(
+        rect.left_center() + Vec2::new(40.0, 0.0),
+        Align2::LEFT_CENTER,
+        tr!(s.key()),
+        FontId::new(14.0, egui::FontFamily::Proportional),
+        if selected { t.text } else { blend(t.muted, t.text, 0.45) },
+    );
+    if let Some(c) = dot {
+        p.circle_filled(Pos2::new(rect.right() - 14.0, rect.center().y), 4.0, c);
+    }
+    app.tut_mark(crate::tutorial::Target::Nav(s), rect);
+    if resp.clicked() {
+        app.set_section(s);
+    }
 }
 
 pub fn update_banner(app: &mut App, ui: &mut egui::Ui) {
@@ -471,6 +486,17 @@ impl E2e {
         steps.push((Section::Commands, ThemePref::Light, LangPref::En, "ovr-cmd"));
         steps.push((Section::Commands, ThemePref::Cyber, LangPref::Es, "ovr-script"));
         steps.push((Section::Commands, ThemePref::Dark, LangPref::En, "ovr-cmdscript"));
+        // Tutorial: oferta inicial, un paso con su objetivo resaltado, lección
+        // terminada, la página Aprender y una explicación "¿Qué es esto?".
+        for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
+            for lang in [LangPref::Es, LangPref::En] {
+                steps.push((Section::Device, theme, lang, "tut-offer"));
+                steps.push((Section::Hf, theme, lang, "tut-step"));
+                steps.push((Section::Lf, theme, lang, "tut-done"));
+                steps.push((Section::Learn, theme, lang, "learn"));
+                steps.push((Section::Learn, theme, lang, "learn-gl"));
+            }
+        }
         if let Some(o) = only {
             steps.retain(|s| format!("{:?}", s.0).to_lowercase().contains(&o) || s.3.contains(&o));
         }
@@ -516,6 +542,9 @@ impl E2e {
             app.confirm = None;
             app.fw.wizard = None;
             app.hf.mfc.e2e_editor = false;
+            app.tut.close();
+            app.learn.offer_hidden = true;
+            app.learn.query.clear();
             match state {
                 "hf-dump" => app.hf.load_demo(),
                 s if super::hf::e2e_prepare(app, s) => {}
@@ -552,6 +581,27 @@ impl E2e {
                 s if s.starts_with("tr-") => {
                     app.hf.family = Some("transit".into());
                     app.transit.load_demo(&s[3..]);
+                }
+                "tut-offer" => {
+                    app.settings.learn.offered = false;
+                    app.learn.offer_hidden = false;
+                }
+                "tut-step" => {
+                    app.hf.load_demo();
+                    app.hf.family = Some("hf mf".into());
+                    app.tut.start(crate::tutorial::LessonId::Mifare);
+                    app.tut.step = 1;
+                }
+                "tut-done" => app.tut.finished = Some(crate::tutorial::LessonId::Identify),
+                "learn-gl" => {
+                    app.learn.query = "clave".into();
+                    app.learn.scroll_glossary = true;
+                }
+                "learn" => {
+                    app.settings.learn.done = vec![crate::tutorial::LessonId::Intro, crate::tutorial::LessonId::Identify];
+                    app.tut.start(crate::tutorial::LessonId::Mifare);
+                    app.tut.minimized = true;
+                    app.learn.query = "clon".into();
                 }
                 "palette" => {
                     app.palette.open = true;

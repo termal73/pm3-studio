@@ -19,6 +19,7 @@ pub const AREAS: &[(&str, &str, &str)] = &[
     ("hf", include_str!("../locales/hf/es.ftl"), include_str!("../locales/hf/en.ftl")),
     ("lf", include_str!("../locales/lf/es.ftl"), include_str!("../locales/lf/en.ftl")),
     ("transit", include_str!("../locales/transit/es.ftl"), include_str!("../locales/transit/en.ftl")),
+    ("learn", include_str!("../locales/learn/es.ftl"), include_str!("../locales/learn/en.ftl")),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]

@@ -28,6 +28,8 @@ pub struct Settings {
     /// Forzado manual del puerto (casos raros); desactivado por defecto.
     pub port_override_on: bool,
     pub port_override: String,
+    /// Tutorial: progreso, oferta inicial y ayudas para principiantes.
+    pub learn: crate::tutorial::Progress,
 }
 
 impl Default for Settings {
@@ -49,6 +51,7 @@ impl Default for Settings {
             preferred_port: None,
             port_override_on: false,
             port_override: String::new(),
+            learn: Default::default(),
         }
     }
 }

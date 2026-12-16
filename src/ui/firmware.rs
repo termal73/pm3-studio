@@ -143,6 +143,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         w::header(ui, &t, &tr!("nav-firmware"));
+        crate::ui::learn::intro(app, ui, "firmware");
         let st = app.update_state();
         let (col, icon, title, body) = match &st {
             UpdateState::UpToDate => (t.success, ic::CHECK_CIRCLE, tr!("upd-uptodate"), tr!("upd-uptodate-body")),

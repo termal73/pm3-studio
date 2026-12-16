@@ -41,6 +41,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
     });
     ui.add_space(10.0);
+    crate::ui::learn::intro(app, ui, "console");
     let input_h = 64.0;
     let avail = ui.available_height() - input_h;
     let bg = if t.is_cyber() { t.bg } else { crate::theme::blend(t.bg, t.surface, 0.6) };
@@ -75,6 +76,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("pm3 -->").monospace().color(t.accent));
         let resp = ui.add(egui::TextEdit::singleline(&mut app.console.input).font(egui::TextStyle::Monospace).desired_width(ui.available_width() - 110.0).hint_text(tr!("console-hint")).lock_focus(true));
+        app.tut_mark(crate::tutorial::Target::ConsoleInput, resp.rect);
         if resp.has_focus() {
             let (up, down, tab) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::Tab)));
             let h = &app.settings.history;

@@ -98,6 +98,29 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             super::device::override_settings(app, ui);
         });
         ui.add_space(12.0);
+        // Tutorial y ayuda para principiantes.
+        crate::theme::card(ui, &t, |ui| {
+            ui.set_width(ui.available_width());
+            w::subheading(ui, &t, &tr!("learn-settings"));
+            ui.horizontal(|ui| {
+                if ui.button(format!("{}  {}", ic::GRADUATION_CAP, tr!("learn-open"))).clicked() {
+                    app.set_section(super::Section::Learn);
+                }
+                if ui.button(tr!("learn-show-offer")).on_hover_text(tr!("learn-show-offer-tip")).clicked() {
+                    app.settings.learn.offered = false;
+                    app.learn.offer_hidden = false;
+                    app.settings.save();
+                }
+            });
+            ui.add_space(6.0);
+            let mut show_help = !app.settings.learn.hide_help;
+            if ui.checkbox(&mut show_help, tr!("learn-show-help")).changed() {
+                app.settings.learn.hide_help = !show_help;
+                app.settings.save();
+            }
+            ui.label(RichText::new(tr!("learn-show-help-explain")).small().color(t.muted));
+        });
+        ui.add_space(12.0);
         super::keystore::show(app, ui);
         ui.add_space(12.0);
         crate::theme::card(ui, &t, |ui| {

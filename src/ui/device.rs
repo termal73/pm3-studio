@@ -12,6 +12,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         w::header_with(ui, &t, &tr!("nav-device"), |ui| port_status(app, ui));
+        crate::ui::learn::intro(app, ui, "device");
         port_row(app, ui);
 
         if app.client().is_none() {
@@ -59,7 +60,7 @@ fn version_card(app: &mut App, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             w::subheading(ui, &t, &tr!("version-title"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(app.connected() && !app.device.version_busy, egui::Button::new(ic::ARROW_CLOCKWISE)).on_hover_text(tr!("refresh")).clicked() {
+                if app.tut_click(crate::tutorial::Target::Version, ui.add_enabled(app.connected() && !app.device.version_busy, egui::Button::new(ic::ARROW_CLOCKWISE)).on_hover_text(tr!("refresh"))) {
                     app.device.version_busy = true;
                     app.run("hw version", Job::HwVersion);
                 }
@@ -155,7 +156,7 @@ fn tune_card(app: &mut App, ui: &mut egui::Ui) {
             w::subheading(ui, &t, &tr!("tune-title"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let busy = app.device.tune_busy;
-                if w::primary(ui, &t, &tr!("tune-run"), app.connected() && !busy && !app.busy()).clicked() {
+                if app.tut_click(crate::tutorial::Target::Tune, w::primary(ui, &t, &tr!("tune-run"), app.connected() && !busy && !app.busy())) {
                     app.device.tune_busy = true;
                     app.run("hw tune", Job::HwTune);
                 }

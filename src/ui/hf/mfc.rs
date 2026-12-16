@@ -312,7 +312,7 @@ fn autopwn_card(app: &mut App, ui: &mut egui::Ui) {
                     {
                         s.cancel();
                     }
-                } else if w::primary(ui, &t, &tr!("autopwn-run"), app.connected() && !app.busy()).on_hover_text(format!("hf mf autopwn {}", sz.flag())).clicked() {
+                } else if app.tut_click(crate::tutorial::Target::Autopwn, w::primary(ui, &t, &tr!("autopwn-run"), app.connected() && !app.busy()).on_hover_text(format!("hf mf autopwn {}", sz.flag()))) {
                     app.hf.autopwn = Autopwn { running: true, started: Some(Instant::now()), ..Default::default() };
                     app.run(&format!("hf mf autopwn {}", sz.flag()), Job::Autopwn);
                 }
@@ -648,7 +648,8 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
     crate::theme::card(ui, &t, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            ui.allocate_ui(egui::vec2(ui.available_width() - 170.0, 40.0), |ui| sector_strip(app, ui, &d, orig.as_ref(), s));
+            let r = ui.allocate_ui(egui::vec2(ui.available_width() - 170.0, 40.0), |ui| sector_strip(app, ui, &d, orig.as_ref(), s)).response.rect;
+            app.tut_mark(crate::tutorial::Target::SectorStrip, r);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| view_toggle(app, ui));
         });
         ui.add_space(10.0);
@@ -945,11 +946,19 @@ fn clone_card(app: &mut App, ui: &mut egui::Ui) {
         ui.set_width(ui.available_width());
         w::subheading(ui, &t, &tr!("mf-clone-title"));
         ui.label(RichText::new(tr!("mf-clone-hint")).color(t.muted));
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(tr!("intro-terms")).small().color(t.muted));
+            for term in ["magic", "clone"] {
+                if ui.link(RichText::new(tr!(&format!("gl-{term}-term"))).small().underline()).on_hover_text(tr!(&format!("gl-{term}-def"))).clicked() {
+                    crate::ui::learn::open_term(app, term);
+                }
+            }
+        });
         ui.add_space(8.0);
         let ok = app.connected() && !app.busy();
         ui.horizontal(|ui| {
             let probe = if rec.is_none() { w::primary(ui, &t, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("probe-magic")), ok) } else { ui.add_enabled(ok, egui::Button::new(format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("probe-magic")))) };
-            if probe.on_hover_text("hf mf cgetblk --blk 0").clicked() {
+            if app.tut_click(crate::tutorial::Target::ProbeMagic, probe.on_hover_text("hf mf cgetblk --blk 0")) {
                 app.run("hf mf cgetblk --blk 0", Job::MagicProbe);
             }
             match app.hf.backdoor {

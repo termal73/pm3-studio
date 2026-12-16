@@ -7,6 +7,7 @@ mod device;
 mod dumps;
 mod firmware;
 mod hf;
+mod learn;
 mod lf;
 mod settings;
 mod setup;
@@ -49,6 +50,8 @@ pub enum Section {
     Settings,
     Setup,
     Trace,
+    /// Aprender: tutorial, explicaciones y glosario.
+    Learn,
 }
 
 impl Section {
@@ -77,6 +80,7 @@ impl Section {
             Section::Settings => "nav-settings",
             Section::Setup => "nav-setup",
             Section::Trace => "trace-nav",
+            Section::Learn => "nav-learn",
         }
     }
     pub fn icon(self) -> &'static str {
@@ -93,6 +97,7 @@ impl Section {
             Section::Settings => i::GEAR_SIX,
             Section::Setup => i::WRENCH,
             Section::Trace => i::WAVEFORM,
+            Section::Learn => i::GRADUATION_CAP,
         }
     }
 }
@@ -217,6 +222,9 @@ pub struct App {
     pub recent: crate::dumpctx::DumpHistory,
     /// Volcado rellenado en cada formulario (por orden), para la nota bajo el campo.
     pub dump_fill: HashMap<String, crate::dumpctx::DumpRef>,
+    /// Tutorial en curso y estado de la página Aprender.
+    pub tut: crate::tutorial::Tutorial,
+    pub learn: learn::LearnUi,
 }
 
 impl App {
@@ -284,6 +292,8 @@ impl App {
             card: Default::default(),
             recent: Default::default(),
             dump_fill: HashMap::new(),
+            tut: Default::default(),
+            learn: Default::default(),
             settings,
         };
         app.load_build_catalog();
@@ -414,6 +424,11 @@ impl App {
             return None;
         }
         let id = session.submit(cmd);
+        match job {
+            Job::Console => self.tut_event(crate::tutorial::Event::ConsoleCommand),
+            Job::Sim => self.tut_event(crate::tutorial::Event::SimStarted),
+            _ => {}
+        }
         self.jobs.insert(id, job);
         self.running.insert(id, Instant::now());
         if !cmd.starts_with("data hide") {
@@ -503,6 +518,21 @@ impl App {
         for p in crate::dumpctx::saved_paths(&lines) {
             let p = if p.is_absolute() { p } else { crate::platform::dumps_dir().join(p.file_name().unwrap_or_default()) };
             self.recent.note_saved(&p);
+        }
+        {
+            use crate::tutorial::Event as E;
+            let ev = match &kind {
+                Job::HwTune if status != JobStatus::Cancelled => Some(E::TuneDone),
+                Job::LfSearch if status != JobStatus::Cancelled => Some(E::LfSearch),
+                Job::HfSearch if status != JobStatus::Cancelled => Some(E::HfSearch),
+                Job::Autopwn if status != JobStatus::Cancelled => Some(E::Autopwn),
+                Job::MagicProbe if status != JobStatus::Cancelled => Some(E::MagicProbed),
+                Job::Sim => Some(E::SimStopped),
+                _ => None,
+            };
+            if let Some(ev) = ev {
+                self.tut_event(ev);
+            }
         }
         if status == JobStatus::Cancelled {
             if kind == Job::Sim {
@@ -681,6 +711,7 @@ impl eframe::App for App {
         self.card.update_from_hf(self.hf.search.as_ref(), self.hf.dump.as_ref());
         self.card.update_from_lf(self.lf.search.as_ref());
         self.sync_recent_dump();
+        self.tut_watch();
         if let Some(mut e) = self.e2e.take() {
             e.step(self, ctx);
             self.e2e = Some(e);
@@ -707,11 +738,13 @@ impl eframe::App for App {
                     Section::Settings => settings::show(self, ui),
                     Section::Setup => setup::show(self, ui),
                     Section::Trace => trace::show(self, ui),
+                    Section::Learn => learn::show(self, ui),
                 }
             });
         chrome::confirm_dialog(self, &ctx);
         commands::palette(self, &ctx);
         firmware::wizard_dialog(self, &ctx);
+        learn::coach(self, &ctx);
         chrome::toasts(self, &ctx);
         if self.t.kind == ThemeKind::Cyber && self.settings.cyber_scanlines {
             crate::theme::paint_scanlines(&ctx);
