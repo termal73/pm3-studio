@@ -371,9 +371,7 @@ pub fn trailer_summary(g: (bool, bool, bool)) -> String {
     }
 }
 
-pub fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02X}")).collect()
-}
+pub use crate::hf::hex;
 
 pub fn parse_hex(s: &str) -> Result<Vec<u8>, String> {
     let clean: String = s.chars().filter(|c| !c.is_whitespace()).collect();

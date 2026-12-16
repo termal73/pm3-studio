@@ -3,7 +3,7 @@
 //! roles (CSN, config, e-purse, Kd, Kc, AIA, PACS 6–9, SIO), clave hallada
 //! por `chk` y volcados `.bin`/`.json` ("iclass")/`.eml`/Flipper `.picopass`.
 
-use super::{Card, Field, Mem, Role, Tone, dumpfmt::Blocks, hex, hex_spaced, leading_hex, unhex};
+use super::{Card, Field, Mem, Role, Tone, after_dots as after, dumpfmt::Blocks, hex, hex_spaced, leading_hex, unhex};
 use crate::ansi::strip_level as strip;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,10 +44,6 @@ pub struct Info {
     pub aa1_key: Option<String>,
     pub aa2_key: Option<String>,
     pub memory: Option<String>,
-}
-
-fn after<'a>(s: &'a str, k: &str) -> Option<&'a str> {
-    s.strip_prefix(k).map(|r| r.trim_start_matches('.').trim())
 }
 
 pub fn parse_info(lines: &[String]) -> Info {

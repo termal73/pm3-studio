@@ -9,12 +9,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Card, Field, Tone, hex_spaced, leading_hex};
+use super::{Card, Field, Tone, after_colon as after, hex_spaced, leading_hex};
 use crate::ansi::strip_level as strip;
-
-fn after<'a>(s: &'a str, k: &str) -> Option<&'a str> {
-    s.strip_prefix(k).map(|r| r.trim_start().trim_start_matches('.').trim_start_matches(':').trim())
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Product {

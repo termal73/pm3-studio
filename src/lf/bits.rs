@@ -37,10 +37,7 @@ pub fn from_bytes(bytes: &[u8]) -> Vec<u8> {
     bytes.iter().flat_map(|b| num_bits(*b as u64, 8)).collect()
 }
 
-/// Hex en mayúsculas sin separadores.
-pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02X}")).collect()
-}
+pub use crate::hf::hex;
 
 /// Hex (con o sin espacios) → bytes. Número impar de dígitos = error.
 pub fn parse_hex(s: &str) -> Option<Vec<u8>> {

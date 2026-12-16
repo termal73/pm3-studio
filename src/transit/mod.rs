@@ -407,9 +407,7 @@ pub fn saved_path(lines: &[String], what: &str) -> Option<String> {
 // Utilidades de bits y bytes
 // ---------------------------------------------------------------------------
 
-pub fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02X}")).collect()
-}
+pub use crate::hf::hex;
 
 pub fn unhex(s: &str) -> Option<Vec<u8>> {
     let s: String = s.chars().filter(|c| !c.is_whitespace()).collect();

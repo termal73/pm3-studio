@@ -4,7 +4,7 @@
 //! `dump` e historial de tarjetas de transporte japonesas (servicio 090F).
 //! Volcados: JSON propio documentado y Flipper `.nfc` (FeliCa Lite).
 
-use super::{Card, Field, Tone, hex, hex_spaced, leading_hex, unhex};
+use super::{Card, Field, Tone, after_dots as after, hex, hex_spaced, leading_hex, unhex};
 use crate::ansi::strip_level as strip;
 
 /// Nombre del IC por el byte 1 del PMm (tabla del cliente y de Flipper).
@@ -78,10 +78,6 @@ pub struct Info {
     pub pmm: Vec<u8>,
     pub ic_text: Option<String>,
     pub systems: Vec<(u16, Option<String>)>,
-}
-
-fn after<'a>(s: &'a str, k: &str) -> Option<&'a str> {
-    s.strip_prefix(k).map(|r| r.trim_start_matches('.').trim())
 }
 
 pub fn parse_info(lines: &[String]) -> Info {

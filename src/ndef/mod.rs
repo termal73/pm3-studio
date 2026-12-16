@@ -673,10 +673,7 @@ pub fn decode_vcard(src: &str) -> VCard {
     v
 }
 
-/// Hex compacto en mayúsculas.
-pub fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02X}")).collect()
-}
+pub use crate::hf::hex;
 
 /// Hex a bytes (admite espacios); `None` si no es hex par.
 pub fn unhex(s: &str) -> Option<Vec<u8>> {

@@ -44,7 +44,7 @@ impl Batch {
     /// Añade una fila con la hora actual. Devuelve `false` si se descartó por
     /// repetida. Las celdas que falten se rellenan vacías y las sobrantes se ignoran.
     pub fn push(&mut self, cells: Vec<String>) -> bool {
-        self.push_at(now(), cells)
+        self.push_at(crate::builds::now_secs(), cells)
     }
 
     pub fn push_at(&mut self, time: u64, mut cells: Vec<String>) -> bool {
@@ -80,10 +80,6 @@ impl Batch {
         }
         s
     }
-}
-
-fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 /// Comillas solo si hace falta. Un campo que empieza por `=`, `+`, `-` o `@`

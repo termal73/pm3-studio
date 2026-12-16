@@ -3,15 +3,11 @@
 //! de lectura en esta build (solo ndefread/protect/pwd/sim y sim). Cada parser sigue el
 //! formato de impresión de su `cmdhf*.c` en da509461b.
 
-use super::{Card, Field, Mem, Role, Tone, dumpfmt::Blocks, hex, hex_spaced, leading_hex};
+use super::{Card, Field, Mem, Role, Tone, after_colon as after, dumpfmt::Blocks, hex, hex_spaced, leading_hex};
 use crate::ansi::strip_level as strip;
 
 fn lines_of(l: &[String]) -> impl Iterator<Item = &str> {
     l.iter().map(|s| strip(s).trim())
-}
-
-fn after<'a>(s: &'a str, k: &str) -> Option<&'a str> {
-    s.strip_prefix(k).map(|r| r.trim_start().trim_start_matches('.').trim_start_matches(':').trim())
 }
 
 /// CRC-A (ISO 14443-3): polinomio 0x8408 reflejado, valor inicial 0x6363.

@@ -20,9 +20,7 @@ pub fn parse_hex_tokens(s: &str) -> Result<Vec<Option<u8>>, String> {
 }
 
 /// Bytes en hex mayúsculas separados por espacios (estilo Flipper).
-pub fn spaced_hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02X}")).collect::<Vec<_>>().join(" ")
-}
+pub use crate::hf::hex_spaced as spaced_hex;
 
 /// Tipo de fichero por la cabecera `Filetype:`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -34,8 +34,19 @@ pub struct HfJob {
 // Hex
 // ---------------------------------------------------------------------------
 
+/// Hex en mayúsculas sin separadores.
 pub fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02X}")).collect()
+}
+
+/// Valor tras la etiqueta `k` en `k....: valor` (puntos y `:` opcionales).
+pub(crate) fn after_colon<'a>(s: &'a str, k: &str) -> Option<&'a str> {
+    s.strip_prefix(k).map(|r| r.trim_start().trim_start_matches('.').trim_start_matches(':').trim())
+}
+
+/// Valor tras la etiqueta `k` en `k.... valor`.
+pub(crate) fn after_dots<'a>(s: &'a str, k: &str) -> Option<&'a str> {
+    s.strip_prefix(k).map(|r| r.trim_start_matches('.').trim())
 }
 
 pub fn hex_spaced(b: &[u8]) -> String {
