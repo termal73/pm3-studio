@@ -90,13 +90,8 @@ Cada familia tiene un panel de límites que dice qué **no** puede hacer la Easy
 - Última línea del mensaje: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Mensajes en español, con commits pequeños por tarea. No subas `dist/`, `target/`, `.omc/` ni volcados de tarjetas reales.
 
-### 2.10 Licencia: decisión pendiente antes de C2–C5
-`Cargo.toml` declara la licencia **MIT**. Sin embargo, los requisitos R-79 a R-86 dicen "Flipper firmware y Metrodroid son GPL-3.0, compatibles con nuestra GPL-3.0". Portar o traducir su código es obra derivada de GPL-3.0. Antes de implementar los decodificadores de transporte, el coordinador o el usuario deben elegir una opción:
-- **(a)** Cambiar la licencia del proyecto a GPL-3.0, que es lo que asume el requisito.
-- **(b)** Implementar solo a partir de los **formatos documentados** (offsets y tablas como hechos), sin copiar estructura ni código, citando las fuentes.
-
-Hasta que se decida, el paquete C empieza por NDEF, traza, overrides y pre-relleno (C1, C6, C7, C8). Esos no dependen de la licencia.
-
+### 2.10 Licencia: decidida — GPL-3.0-or-later
+El usuario eligió **GPL-3.0-or-later** (2026-12-16). `Cargo.toml` ya la declara y `LICENSE` contiene el texto completo de la GPL-3.0. El código de Flipper Zero y Metrodroid (GPL-3.0) puede usarse como referencia o portarse, **citando la fuente** (fichero y commit) en comentarios y en los créditos del README. El paquete C puede hacer C2–C5 sin esperar.
 ---
 
 ## 3. Convenciones del código

@@ -1,9 +1,9 @@
-[package]
+﻿[package]
 name = "pm3gui"
 version = "0.1.0"
 edition = "2024"
-description = "Interfaz gráfica nativa para Proxmark3 (Iceman/RRG)"
-license = "MIT"
+description = "Interfaz grÃ¡fica nativa para Proxmark3 (Iceman/RRG)"
+license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
@@ -21,7 +21,7 @@ fluent-bundle = "0.16"
 unic-langid = "0.9"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# En Linux winit necesita sus backends de ventana (las características por defecto van desactivadas arriba).
+# En Linux winit necesita sus backends de ventana (las caracterÃ­sticas por defecto van desactivadas arriba).
 eframe = { version = "0.38", default-features = false, features = ["x11", "wayland"] }
 
 [target.'cfg(windows)'.dependencies]
