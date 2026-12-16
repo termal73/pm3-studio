@@ -241,7 +241,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         ui.add_space(6.0);
                         if installed {
                             w::badge(ui, &t, &tr!("downloaded"), t.success);
-                        } else if app.fw.download.is_none() && ui.button(format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("download"))).clicked() {
+                        } else if app.fw.download.is_none() && ui.horizontal(|ui| ui.button(format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("download"))).clicked()).inner {
                             start_download(app, b.clone());
                         }
                     }
