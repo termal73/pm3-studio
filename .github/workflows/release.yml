@@ -36,7 +36,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential pkg-config libxkbcommon-dev libwayland-dev
 
       - name: Test
-        run: cargo test --locked --release
+        run: cargo test --locked
 
       - name: Build release
         run: cargo build --locked --release
