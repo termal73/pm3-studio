@@ -1,21 +1,61 @@
-//! Biblioteca de volcados: listado, búsqueda, etiquetas, exportación e importación.
+//! Biblioteca de volcados: un solo modelo (`crate::library`) y vistas finas
+//! sobre él (lista, tabla y cuadrícula), con carpetas, etiquetas, favoritos,
+//! búsqueda, orden y agrupación, vista previa, renombrar, duplicar, mover,
+//! borrar a la papelera con deshacer, exportar e importar por lotes.
 
 use super::widgets as w;
 use super::{App, Section, ToastKind};
 use crate::export::{self, Format, Imported};
 use crate::icons as ic;
-use crate::library::{Kind, Library};
+use crate::library::{self as lib, Entry, GroupBy, Kind, Library, SortKey, View};
+use crate::theme::{Tokens, blend};
 use crate::tr;
 use eframe::egui::{self, RichText};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// Filtro de la columna izquierda.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Scope {
+    #[default]
+    All,
+    Favs,
+    Folder(PathBuf),
+    Tag(String),
+    Dups,
+}
+
+/// Borrado en espera: los ficheros están apartados y se pueden recuperar.
+pub struct Pending {
+    pub items: Vec<(PathBuf, PathBuf)>,
+    pub entries: Vec<Entry>,
+    pub until: Instant,
+}
 
 pub struct DumpsState {
     pub lib: Library,
     pub query: String,
-    pub selected: BTreeSet<usize>,
+    pub scope: Scope,
+    /// Selección (por ruta: sobrevive a reordenar).
+    pub sel: BTreeSet<PathBuf>,
+    pub focus: Option<PathBuf>,
+    anchor: Option<PathBuf>,
     pub format: Format,
     pub import_report: Vec<(String, String, bool)>,
-    pub confirm_delete: Option<usize>,
+    /// Recién importados (resaltados hasta la próxima importación).
+    pub fresh: HashSet<PathBuf>,
+    pub confirm_delete: Option<Vec<PathBuf>>,
+    pub pending: Option<Pending>,
+    pub renaming: Option<(PathBuf, String, Option<&'static str>)>,
+    pub new_folder: Option<(String, Option<&'static str>)>,
+    pub tag_input: String,
+    pub collapsed: HashSet<String>,
+    pub quick_look: bool,
+    focus_search: bool,
+    previews: HashMap<PathBuf, (u64, crate::preview::Preview)>,
+    /// Pedir la carpeta de exportación en el próximo fotograma.
+    export_ask: bool,
 }
 
 impl DumpsState {
@@ -24,61 +64,152 @@ impl DumpsState {
         if lib.refresh(&crate::platform::dumps_dir()) {
             lib.save();
         }
-        DumpsState { lib, query: String::new(), selected: BTreeSet::new(), format: Format::Flipper, import_report: vec![], confirm_delete: None }
+        DumpsState {
+            lib,
+            query: String::new(),
+            scope: Scope::All,
+            sel: BTreeSet::new(),
+            focus: None,
+            anchor: None,
+            format: Format::Flipper,
+            import_report: vec![],
+            fresh: HashSet::new(),
+            confirm_delete: None,
+            pending: None,
+            renaming: None,
+            new_folder: None,
+            tag_input: String::new(),
+            collapsed: HashSet::new(),
+            quick_look: false,
+            focus_search: false,
+            previews: HashMap::new(),
+            export_ask: false,
+        }
     }
 
     pub fn refresh(&mut self) {
         if self.lib.refresh(&crate::platform::dumps_dir()) {
             self.lib.save();
         }
+        let live: HashSet<PathBuf> = self.lib.entries.iter().map(|e| e.path.clone()).collect();
+        self.sel.retain(|p| live.contains(p));
     }
-}
 
-fn date(secs: u64) -> String {
-    let days = (secs / 86400) as i64;
-    // Algoritmo civil inverso (días desde 1970 → fecha).
-    let z = days + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", (secs % 86400) / 3600, (secs % 3600) / 60)
-}
-
-pub fn import_paths(app: &mut App, paths: Vec<std::path::PathBuf>) {
-    let dir = crate::platform::dumps_dir();
-    let mut files = Vec::new();
-    for p in paths {
-        if p.is_dir() {
-            if let Ok(rd) = std::fs::read_dir(&p) {
-                files.extend(rd.flatten().map(|e| e.path()).filter(|x| x.is_file()));
-            }
-        } else {
-            files.push(p);
+    /// Vista previa con caché (se invalida si cambia la fecha del fichero).
+    pub fn preview(&mut self, p: &Path) -> crate::preview::Preview {
+        let mt = std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+        if let Some((t, pv)) = self.previews.get(p)
+            && *t == mt
+        {
+            return pv.clone();
         }
+        let pv = crate::preview::of_file(p);
+        if self.previews.len() > 512 {
+            self.previews.clear();
+        }
+        self.previews.insert(p.to_path_buf(), (mt, pv.clone()));
+        pv
     }
+
+    fn index_of(&self, p: &Path) -> Option<usize> {
+        self.lib.entries.iter().position(|e| e.path == p)
+    }
+}
+
+fn root() -> PathBuf {
+    crate::platform::dumps_dir()
+}
+
+fn hold_dir() -> PathBuf {
+    root().join(".trash-pending")
+}
+
+/// Abreviaturas de los meses del idioma activo.
+fn months() -> [String; 12] {
+    std::array::from_fn(|i| tr!(&format!("lib-month-{}", i + 1)))
+}
+
+pub fn human(secs: u64) -> String {
+    let (m, now) = (months(), crate::builds::now_secs());
+    let (a, b, c, d) = (tr!("ago-now"), tr!("lib-ago-min", n = "{n}"), tr!("lib-ago-h", n = "{n}"), tr!("lib-yesterday"));
+    lib::human_date(secs, now, crate::platform::utc_offset(), &m, (&a, &b, &c, &d))
+}
+
+fn size_text(n: u64) -> String {
+    if n < 1024 { format!("{n} B") } else { format!("{:.1} KB", n as f64 / 1024.0) }
+}
+
+/// Texto con las coincidencias de la búsqueda resaltadas.
+fn hl(t: &Tokens, text: &str, q: &str, color: egui::Color32, mono: bool, size: f32) -> egui::text::LayoutJob {
+    let font = if mono { egui::FontId::monospace(size) } else { egui::FontId::proportional(size) };
+    let mut job = egui::text::LayoutJob::default();
+    let mut last = 0;
+    let fmt = |bg: bool| egui::TextFormat { font_id: font.clone(), color, background: if bg { blend(t.surface, t.accent, 0.30) } else { egui::Color32::TRANSPARENT }, ..Default::default() };
+    for (a, b) in lib::highlight(text, q) {
+        job.append(&text[last..a], 0.0, fmt(false));
+        job.append(&text[a..b], 0.0, fmt(true));
+        last = b;
+    }
+    job.append(&text[last..], 0.0, fmt(false));
+    job
+}
+
+/// Lo que el usuario ha pedido en este fotograma; se aplica tras pintar.
+enum Act {
+    Click(PathBuf, egui::Modifiers),
+    Open(PathBuf),
+    Emulate(PathBuf),
+    Clone(PathBuf),
+    Fav(Vec<PathBuf>, bool),
+    StartRename(PathBuf),
+    Rename(PathBuf, String),
+    Duplicate(PathBuf),
+    Delete(Vec<PathBuf>),
+    Move(Vec<PathBuf>, PathBuf),
+    AddTag(Vec<PathBuf>, String),
+    RemoveTag(Vec<PathBuf>, String),
+    Reveal(PathBuf),
+    Export(Vec<PathBuf>),
+    SelectAll(Vec<PathBuf>),
+}
+
+pub fn import_paths(app: &mut App, paths: Vec<PathBuf>) {
+    let dir = root();
+    let (files, skipped) = lib::collect_import(&paths);
     app.dumps.import_report.clear();
+    app.dumps.fresh.clear();
+    for (name, why) in skipped {
+        let name = if name.is_empty() { tr!("lib-import-more") } else { name };
+        app.dumps.import_report.push((name, tr!(why, max = lib::MAX_FILES), false));
+    }
+    app.dumps.lib.ensure_hashes();
     for f in files {
         let name = f.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
-        let res = std::fs::read(&f).map_err(|e| e.to_string()).and_then(|b| export::import_bytes(&b, &name));
+        let res = std::fs::read(&f).map_err(|e| e.to_string()).and_then(|b| export::import_bytes(&b, &name).map(|i| (i, b)));
         match res {
-            Ok(Imported::Mfc(d, src)) => {
+            Ok((Imported::Mfc(d, src), _)) => {
+                let json = d.to_json();
+                if let Some(i) = lib::find_same(&app.dumps.lib.entries, json.as_bytes()) {
+                    let other = lib::display_name(&app.dumps.lib.entries[i]);
+                    app.dumps.import_report.push((name, tr!("lib-import-dup", other = other), false));
+                    continue;
+                }
                 let partial = d.unknown.iter().any(|u| u.iter().any(|x| *x));
-                let out = dir.join(format!("{}-{}.json", f.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default(), d.uid()));
-                let _ = std::fs::write(&out, d.to_json());
-                if let Some(mut e) = crate::library::inspect(&out) {
+                let stem = format!("{}-{}", f.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default(), d.uid());
+                // Mismo UID con otro contenido: nombre con sufijo, nunca se pisa.
+                let out = lib::free_name(&dir, &lib::sanitize(&stem), "json", &|p| p.exists());
+                if std::fs::write(&out, &json).is_ok()
+                    && let Some(mut e) = crate::library::inspect(&out)
+                {
                     e.notes = tr!("imported-from", src = src, file = name.as_str());
+                    e.source = if src.to_lowercase().contains("flipper") { lib::Source::Flipper } else { lib::Source::Import };
+                    app.dumps.fresh.insert(out.clone());
                     app.dumps.lib.add(e);
                 }
                 let msg = if partial { tr!("import-partial", src = src) } else { tr!("import-ok", src = src) };
                 app.dumps.import_report.push((name, msg, true));
             }
-            Ok(Imported::Keys(k)) => {
+            Ok((Imported::Keys(k), _)) => {
                 let p = dir.join("pm3-studio-user-keys.dic");
                 let mut cur = std::fs::read_to_string(&p).unwrap_or_default();
                 let have = export::parse_key_list(&cur);
@@ -92,215 +223,1516 @@ pub fn import_paths(app: &mut App, paths: Vec<std::path::PathBuf>) {
                 let _ = std::fs::write(&p, cur);
                 app.dumps.import_report.push((name, tr!("import-keys", n = added), true));
             }
-            Ok(Imported::Unsupported(t)) => app.dumps.import_report.push((name, tr!("import-unsupported", kind = t), false)),
+            // Otros volcados que la biblioteca reconoce (Ultralight, iCLASS, LF…): copia tal cual.
+            Ok((Imported::Unsupported(t), bytes)) => {
+                if let Some(i) = lib::find_same(&app.dumps.lib.entries, &bytes) {
+                    let other = lib::display_name(&app.dumps.lib.entries[i]);
+                    app.dumps.import_report.push((name, tr!("lib-import-dup", other = other), false));
+                    continue;
+                }
+                let ext = f.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+                let stem = lib::sanitize(&f.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default());
+                let out = lib::free_name(&dir, &stem, &ext, &|p| p.exists());
+                let added = lib::EXTS.contains(&ext.as_str()) && std::fs::write(&out, &bytes).is_ok() && crate::library::inspect(&out).is_some_and(|mut e| {
+                    e.source = if ext == "nfc" || ext == "picopass" { lib::Source::Flipper } else { lib::Source::Import };
+                    e.notes = tr!("imported-from", src = e.card.clone(), file = name.as_str());
+                    app.dumps.fresh.insert(out.clone());
+                    app.dumps.lib.add(e);
+                    true
+                });
+                if added {
+                    app.dumps.import_report.push((name, tr!("lib-import-copied"), true));
+                } else {
+                    if lib::EXTS.contains(&ext.as_str()) {
+                        let _ = std::fs::remove_file(&out);
+                    }
+                    app.dumps.import_report.push((name, tr!("import-unsupported", kind = t), false));
+                }
+            }
             Err(e) => app.dumps.import_report.push((name, e, false)),
         }
     }
     app.dumps.lib.save();
     app.dumps.refresh();
+    let ok = app.dumps.import_report.iter().filter(|r| r.2).count();
+    app.toast(tr!("lib-import-summary", ok = ok, total = app.dumps.import_report.len()), ToastKind::Info);
+}
+
+/// Llamado en cada fotograma: el borrado en espera pasa a la papelera al caducar.
+pub fn tick(app: &mut App) {
+    if app.dumps.pending.as_ref().is_some_and(|p| p.until <= Instant::now()) {
+        finalize_pending(app);
+    }
+}
+
+/// Envía a la papelera del sistema lo apartado. Si falla, se queda en la
+/// carpeta de espera (oculta) y se avisa: nunca se borra sin papelera.
+pub fn finalize_pending(app: &mut App) {
+    let Some(p) = app.dumps.pending.take() else { return };
+    let held: Vec<PathBuf> = p.items.iter().map(|x| x.1.clone()).collect();
+    match crate::platform::to_trash(&held) {
+        Ok(()) => {
+            if let Some(dir) = held.first().and_then(|h| h.parent()) {
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
+        Err(e) => app.toast(tr!("lib-trash-failed", err = e), ToastKind::Error),
+    }
+}
+
+/// Cambia las referencias a un fichero movido o borrado (editor, volcado reciente, formularios).
+fn retarget(app: &mut App, old: &Path, new: Option<&Path>) {
+    match new {
+        Some(n) => {
+            for r in app.recent.items.iter_mut().filter(|r| r.path == old) {
+                r.path = n.to_path_buf();
+            }
+            for r in app.dump_fill.values_mut().filter(|r| r.path == old) {
+                r.path = n.to_path_buf();
+            }
+        }
+        None => {
+            app.recent.items.retain(|r| r.path != old);
+            app.dump_fill.retain(|_, r| r.path != old);
+        }
+    }
+    if app.hf.dump_path.as_deref() == Some(old) {
+        app.hf.dump_path = new.map(Path::to_path_buf);
+        app.recent.seen_mf = app.hf.dump_path.clone();
+    }
+    if app.dumps.sel.remove(old)
+        && let Some(n) = new
+    {
+        app.dumps.sel.insert(n.to_path_buf());
+    }
+    if app.dumps.focus.as_deref() == Some(old) {
+        app.dumps.focus = new.map(Path::to_path_buf);
+    }
+}
+
+fn apply(app: &mut App, act: Act, order: &[PathBuf]) {
+    let root = root();
+    match act {
+        Act::Click(p, m) => {
+            let d = &mut app.dumps;
+            if m.shift
+                && let Some(a) = d.anchor.clone()
+            {
+                let (i, j) = (order.iter().position(|x| *x == a), order.iter().position(|x| *x == p));
+                if let (Some(i), Some(j)) = (i, j) {
+                    if !m.command {
+                        d.sel.clear();
+                    }
+                    d.sel.extend(order[i.min(j)..=i.max(j)].iter().cloned());
+                }
+            } else if m.command {
+                if !d.sel.remove(&p) {
+                    d.sel.insert(p.clone());
+                }
+                d.anchor = Some(p.clone());
+            } else {
+                d.sel.clear();
+                d.sel.insert(p.clone());
+                d.anchor = Some(p.clone());
+            }
+            d.focus = Some(p);
+        }
+        Act::SelectAll(v) => app.dumps.sel = v.into_iter().collect(),
+        Act::Open(p) => open_in_editor(app, &p, false),
+        Act::Clone(p) => open_in_editor(app, &p, true),
+        Act::Emulate(p) => {
+            let size = crate::mifare::Dump::load(&p).map(|d| d.size.flag()).unwrap_or("--1k");
+            let load = format!("hf mf eload {size} -f {}", crate::session::quote_path(&p.display().to_string()));
+            app.run(&load, super::Job::Quiet);
+            app.sim.selected = Some("hf mf sim".into());
+            app.set_section(Section::Simulate);
+            app.toast(tr!("eload-done"), ToastKind::Info);
+        }
+        Act::Fav(ps, on) => {
+            for e in app.dumps.lib.entries.iter_mut().filter(|e| ps.contains(&e.path)) {
+                e.fav = on;
+            }
+            app.dumps.lib.save();
+        }
+        Act::StartRename(p) => {
+            let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            let cur = stem.strip_suffix("-dump").unwrap_or(&stem).to_string();
+            app.dumps.renaming = Some((p, cur, None));
+        }
+        Act::Rename(p, name) => {
+            if !lib::confined(&p, &root) {
+                return;
+            }
+            match lib::rename_plan(&p, &name) {
+                Ok(plan) => match lib::apply_moves(&plan) {
+                    Ok(()) => {
+                        let new_main = plan.iter().find(|(a, _)| *a == p).map(|x| x.1.clone()).unwrap_or(p.clone());
+                        if let Some(i) = app.dumps.index_of(&p) {
+                            app.dumps.lib.entries[i].path = new_main;
+                        }
+                        for (a, b) in &plan {
+                            retarget(app, a, Some(b));
+                        }
+                        app.dumps.lib.save();
+                        app.dumps.renaming = None;
+                        app.tut_event(crate::tutorial::Event::LabelEdited);
+                    }
+                    Err(e) => app.toast(e.to_string(), ToastKind::Error),
+                },
+                Err(k) => {
+                    if let Some(r) = app.dumps.renaming.as_mut() {
+                        r.2 = Some(k);
+                    }
+                }
+            }
+        }
+        Act::Duplicate(p) => {
+            if !lib::confined(&p, &root) {
+                return;
+            }
+            let plan = lib::duplicate_plan(&p, &tr!("lib-copy-suffix"));
+            let ok = plan.iter().all(|(a, b)| std::fs::copy(a, b).is_ok());
+            if ok && let Some(i) = app.dumps.index_of(&p) {
+                let mut e = app.dumps.lib.entries[i].clone();
+                e.path = plan.iter().find(|(a, _)| *a == p).map(|x| x.1.clone()).unwrap_or_default();
+                e.created = crate::builds::now_secs();
+                e.fav = false;
+                e.hash = None;
+                if !e.label.is_empty() {
+                    e.label = format!("{} ({})", e.label, tr!("lib-copy-suffix"));
+                }
+                app.dumps.focus = Some(e.path.clone());
+                app.dumps.lib.add(e);
+                app.dumps.lib.save();
+            }
+        }
+        Act::Delete(ps) => app.dumps.confirm_delete = Some(ps),
+        Act::Move(ps, dest) => {
+            let dest_abs = root.join(&dest);
+            if !(dest.as_os_str().is_empty() || lib::confined(&dest_abs, &root)) {
+                return;
+            }
+            let mut moved = 0;
+            for p in ps {
+                if !lib::confined(&p, &root) || p.parent() == Some(dest_abs.as_path()) {
+                    continue;
+                }
+                match lib::move_plan(&p, &dest_abs) {
+                    Ok(plan) if lib::apply_moves(&plan).is_ok() => {
+                        if let Some(i) = app.dumps.index_of(&p) {
+                            app.dumps.lib.entries[i].path = dest_abs.join(p.file_name().unwrap_or_default());
+                        }
+                        for (a, b) in &plan {
+                            retarget(app, a, Some(b));
+                        }
+                        moved += 1;
+                    }
+                    Ok(_) => {}
+                    Err(k) => app.toast(tr!(k), ToastKind::Error),
+                }
+            }
+            app.dumps.lib.save();
+            app.toast(tr!("lib-moved", n = moved), ToastKind::Ok);
+        }
+        Act::AddTag(ps, tag) => {
+            let tag = tag.trim().chars().filter(|c| !c.is_control()).take(40).collect::<String>();
+            if tag.is_empty() {
+                return;
+            }
+            for e in app.dumps.lib.entries.iter_mut().filter(|e| ps.contains(&e.path)) {
+                if !e.tags.iter().any(|t| t.eq_ignore_ascii_case(&tag)) {
+                    e.tags.push(tag.clone());
+                }
+            }
+            app.dumps.tag_input.clear();
+            app.dumps.lib.save();
+        }
+        Act::RemoveTag(ps, tag) => {
+            for e in app.dumps.lib.entries.iter_mut().filter(|e| ps.contains(&e.path)) {
+                e.tags.retain(|t| !t.eq_ignore_ascii_case(&tag));
+            }
+            app.dumps.lib.save();
+        }
+        Act::Reveal(p) => crate::platform::open_external(&p.parent().unwrap_or(&root).to_string_lossy()),
+        Act::Export(ps) => {
+            app.dumps.sel = ps.into_iter().collect();
+            app.dumps.export_ask = true;
+        }
+    }
+}
+
+/// Abre un volcado en su editor; con `clone`, en la sección de clonar.
+fn open_in_editor(app: &mut App, p: &Path, clone: bool) {
+    let Some(i) = app.dumps.index_of(p) else { return };
+    let e = app.dumps.lib.entries[i].clone();
+    match e.kind {
+        Kind::MifareClassic => {
+            let d = crate::mifare::Dump::load(&e.path).or_else(|_| {
+                std::fs::read(&e.path).map_err(|x| x.to_string()).and_then(|b| match export::import_bytes(&b, &e.path.to_string_lossy()) {
+                    Ok(Imported::Mfc(d, _)) => Ok(d),
+                    _ => Err(String::new()),
+                })
+            });
+            if let Ok(d) = d {
+                app.hf.set_dump(d, Some(e.path.clone()));
+                app.hf.family = Some("hf mf".into());
+                app.hf.mfc.e2e_editor = clone;
+                app.set_section(Section::Hf);
+                app.tut_event(crate::tutorial::Event::DumpOpened);
+            } else {
+                app.toast(tr!("pv-unknown"), ToastKind::Error);
+            }
+        }
+        Kind::Trace if app.connected() && !app.busy() => super::trace::load_file(app, &e.path),
+        _ => crate::platform::open_external(&e.path.parent().unwrap_or(&root()).to_string_lossy()),
+    }
+}
+
+/// Filas visibles con el filtro de la columna izquierda y la búsqueda, ordenadas.
+pub fn visible(app: &App) -> Vec<usize> {
+    let d = &app.dumps;
+    let root = root();
+    let (exact, same) = if d.scope == Scope::Dups { d.lib.duplicates() } else { (vec![], vec![]) };
+    let dup_set: HashSet<usize> = exact.iter().chain(same.iter()).flatten().copied().collect();
+    let mut rows: Vec<usize> = (0..d.lib.entries.len())
+        .filter(|&i| {
+            let e = &d.lib.entries[i];
+            let scope = match &d.scope {
+                Scope::All => true,
+                Scope::Favs => e.fav,
+                Scope::Folder(f) => lib::folder_of(e, &root).starts_with(f),
+                Scope::Tag(t) => e.tags.iter().any(|x| x.eq_ignore_ascii_case(t)),
+                Scope::Dups => dup_set.contains(&i),
+            };
+            scope && lib::matches(e, &d.query)
+        })
+        .collect();
+    let p = &app.settings.library;
+    lib::sort_rows(&d.lib.entries, &mut rows, p.sort, p.desc, p.pin_favs);
+    rows
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    if std::mem::take(&mut app.dumps.export_ask) {
+        crate::filedlg::open_keyed(ui.ctx(), "dumps-batch", crate::filedlg::Pick::Folder, rfd::FileDialog::new());
+    }
     batch_export_poll(app);
     let t = app.t.clone();
-    // Arrastrar y soltar ficheros o carpetas sobre la ventana.
-    let dropped: Vec<std::path::PathBuf> = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
+    let dropped: Vec<PathBuf> = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
     if !dropped.is_empty() {
         import_paths(app, dropped);
     }
+    if let Some(ps) = crate::filedlg::take_keyed("dumps-import")
+        && !ps.is_empty()
+    {
+        import_paths(app, ps);
+    }
+    if ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+        app.dumps.focus_search = true;
+    }
     w::header(ui, &t, &tr!("nav-dumps"));
     crate::ui::learn::intro(app, ui, "dumps");
-    ui.horizontal(|ui| {
-        ui.add(egui::TextEdit::singleline(&mut app.dumps.query).hint_text(format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("dumps-search"))).desired_width(280.0));
-        // diálogo no bloqueante (crate::filedlg)
-        if ui.add_enabled(!crate::filedlg::is_open_keyed("dumps-import"), egui::Button::new(format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("import")))).clicked() {
-            crate::filedlg::open_keyed(ui.ctx(), "dumps-import", crate::filedlg::Pick::OpenMany, rfd::FileDialog::new());
-        }
-        if let Some(ps) = crate::filedlg::take_keyed("dumps-import")
-            && !ps.is_empty()
-        {
-            import_paths(app, ps);
-        }
-        if ui.button(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-folder"))).clicked() {
-            crate::platform::open_external(&crate::platform::dumps_dir().to_string_lossy());
-        }
-        ui.separator();
-        ui.label(RichText::new(tr!("export-as")).color(t.muted));
-        egui::ComboBox::from_id_salt("fmt").selected_text(format!(".{}  {}", app.dumps.format.ext(), tr!(app.dumps.format.key()))).show_ui(ui, |ui| {
-            for f in Format::ALL {
-                ui.selectable_value(&mut app.dumps.format, f, format!(".{}  {}", f.ext(), tr!(f.key()))).on_hover_text(tr!(&format!("{}-desc", f.key())));
+    let rows = visible(app);
+    let order: Vec<PathBuf> = rows.iter().map(|&i| app.dumps.lib.entries[i].path.clone()).collect();
+    let mut acts: Vec<Act> = Vec::new();
+    toolbar(app, ui, &rows);
+    ui.add_space(8.0);
+    if !app.dumps.import_report.is_empty() {
+        import_report(app, ui);
+    }
+    if app.dumps.sel.len() > 1 {
+        bulk_bar(app, ui, &mut acts);
+        ui.add_space(6.0);
+    }
+    pending_bar(app, ui);
+    keyboard(app, ui, &order, &mut acts);
+    let wide = ui.available_width() > 980.0;
+    // La tabla necesita el ancho; su vista previa es la vista rápida (Espacio).
+    let preview_w = if wide && app.dumps.focus.is_some() && app.settings.library.view != View::Table { 300.0 } else { 0.0 };
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width(170.0);
+            nav(app, ui, &mut acts);
+        });
+        ui.add_space(12.0);
+        let main_w = ui.available_width() - preview_w - if preview_w > 0.0 { 16.0 } else { 0.0 };
+        ui.vertical(|ui| {
+            ui.set_width(main_w);
+            if rows.is_empty() {
+                empty_state(app, ui);
+            } else {
+                match app.settings.library.view {
+                    View::Table => {
+                        egui::ScrollArea::horizontal().id_salt("lib-table-h").show(ui, |ui| table(app, ui, &rows, &mut acts));
+                    }
+                    View::Grid => grid(app, ui, &rows, &mut acts),
+                    View::List => list(app, ui, &rows, &mut acts),
+                }
             }
         });
-        let n = app.dumps.selected.len();
-        if ui.add_enabled(n > 0, egui::Button::new(format!("{}  {}", ic::EXPORT, tr!("export-n", n = n)))).clicked() {
-            batch_export(ui.ctx());
+        if preview_w > 0.0 {
+            ui.add_space(16.0);
+            ui.vertical(|ui| {
+                ui.set_width(preview_w);
+                preview_pane(app, ui, &mut acts, false);
+            });
         }
+    });
+    quick_look(app, ui.ctx(), &mut acts);
+    delete_dialog(app, ui.ctx());
+    for a in acts {
+        apply(app, a, &order);
+    }
+}
+
+fn toolbar(app: &mut App, ui: &mut egui::Ui, rows: &[usize]) {
+    let t = app.t.clone();
+    let total = app.dumps.lib.entries.len();
+    ui.horizontal(|ui| {
+        let r = ui.add(egui::TextEdit::singleline(&mut app.dumps.query).hint_text(format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("lib-search-hint"))).desired_width(320.0)).on_hover_text("Ctrl+F"); // i18n-ok: atajo
+        if std::mem::take(&mut app.dumps.focus_search) {
+            r.request_focus();
+        }
+        if !app.dumps.query.is_empty() {
+            ui.label(RichText::new(tr!("lib-n-of-m", n = rows.len(), m = total)).small().color(t.muted));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            options_menu(app, ui);
+            let p = &mut app.settings.library;
+            let mut changed = false;
+            for (v, icon, key) in [(View::Grid, ic::SQUARES_FOUR, "lib-view-grid"), (View::Table, ic::TABLE, "lib-view-table"), (View::List, ic::LIST, "lib-view-list")] {
+                changed |= ui.selectable_value(&mut p.view, v, icon).on_hover_text(tr!(key)).changed();
+            }
+            if changed {
+                app.settings.save();
+            }
+            ui.separator();
+            if ui.add_enabled(!crate::filedlg::is_open_keyed("dumps-import"), egui::Button::new(format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("import")))).on_hover_text(tr!("lib-import-tip")).clicked() {
+                crate::filedlg::open_keyed(ui.ctx(), "dumps-import", crate::filedlg::Pick::OpenMany, rfd::FileDialog::new());
+            }
+        });
+    });
+}
+
+fn options_menu(app: &mut App, ui: &mut egui::Ui) {
+    let mut changed = false;
+    ui.menu_button(format!("{}  {}", ic::SLIDERS_HORIZONTAL, tr!("lib-options")), |ui| {
+        let p = &mut app.settings.library;
+        ui.label(RichText::new(tr!("lib-sort-by")).small());
+        for k in SortKey::ALL {
+            changed |= ui.radio_value(&mut p.sort, k, tr!(k.key())).changed();
+        }
+        changed |= ui.checkbox(&mut p.desc, tr!("lib-desc")).changed();
+        changed |= ui.checkbox(&mut p.pin_favs, tr!("lib-pin-favs")).changed();
+        ui.separator();
+        ui.label(RichText::new(tr!("lib-group-by")).small());
+        for g in GroupBy::ALL {
+            changed |= ui.radio_value(&mut p.group, g, tr!(g.key())).changed();
+        }
+        ui.separator();
+        ui.label(RichText::new(tr!("lib-density")).small());
+        changed |= ui.radio_value(&mut p.compact, false, tr!("lib-density-comfy")).changed();
+        changed |= ui.radio_value(&mut p.compact, true, tr!("lib-density-compact")).changed();
+        if p.view == View::Grid {
+            ui.separator();
+            ui.label(RichText::new(tr!("lib-tile")).small());
+            ui.horizontal(|ui| {
+                for (v, l) in [(0u8, "S"), (1, "M"), (2, "L")] {
+                    changed |= ui.selectable_value(&mut p.tile, v, l).changed();
+                }
+            });
+        }
+        if p.view == View::Table {
+            ui.separator();
+            ui.label(RichText::new(tr!("lib-columns")).small());
+            for (k, label, _) in lib::COLUMNS.iter().filter(|c| c.2) {
+                let mut on = !p.hidden_cols.iter().any(|c| c == k);
+                if ui.checkbox(&mut on, tr!(label)).changed() {
+                    if on {
+                        p.hidden_cols.retain(|c| c != k);
+                    } else {
+                        p.hidden_cols.push(k.to_string());
+                    }
+                    changed = true;
+                }
+            }
+        }
+    });
+    if changed {
+        app.settings.save();
+    }
+}
+
+fn import_report(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    ui.horizontal(|ui| {
+        w::subheading(ui, &t, &tr!("import-result"));
+        if ui.small_button(tr!("close")).clicked() {
+            app.dumps.import_report.clear();
+        }
+    });
+    egui::ScrollArea::vertical().id_salt("imp-rep").max_height(120.0).show(ui, |ui| {
+        for (f, m, ok) in &app.dumps.import_report {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(if *ok { ic::CHECK_CIRCLE } else { ic::X_CIRCLE }).color(if *ok { t.success } else { t.warning }));
+                ui.label(RichText::new(f).monospace());
+                ui.label(RichText::new(m).color(t.muted));
+            });
+        }
+    });
+    ui.add_space(8.0);
+}
+
+/// Barra de acciones sobre la selección.
+fn bulk_bar(app: &mut App, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
+    let t = app.t.clone();
+    let sel: Vec<PathBuf> = app.dumps.sel.iter().cloned().collect();
+    let n = sel.len();
+    let fill = blend(t.surface, t.accent, 0.06);
+    egui::Frame::new().fill(fill).corner_radius(t.small_radius()).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(tr!("lib-selected", n = n)).strong().color(t.text));
+            ui.separator();
+            egui::ComboBox::from_id_salt("fmt").selected_text(format!(".{}", app.dumps.format.ext())).show_ui(ui, |ui| {
+                for f in Format::ALL {
+                    ui.selectable_value(&mut app.dumps.format, f, format!(".{}  {}", f.ext(), tr!(f.key()))).on_hover_text(tr!(&format!("{}-desc", f.key())));
+                }
+            });
+            if ui.button(format!("{}  {}", ic::EXPORT, tr!("export-n", n = n))).on_hover_text(tr!("lib-export-tip")).clicked() {
+                acts.push(Act::Export(sel.clone()));
+            }
+            ui.menu_button(format!("{}  {}", ic::FOLDER, tr!("lib-move-to")), |ui| {
+                let root = root();
+                if ui.button(tr!("lib-root")).clicked() {
+                    acts.push(Act::Move(sel.clone(), PathBuf::new()));
+                    ui.close();
+                }
+                for (f, _) in lib::folder_counts(&app.dumps.lib.entries, &root) {
+                    if ui.button(f.to_string_lossy()).clicked() {
+                        acts.push(Act::Move(sel.clone(), f.clone()));
+                        ui.close();
+                    }
+                }
+            });
+            ui.menu_button(format!("{}  {}", ic::TAG, tr!("lib-tags")), |ui| {
+                tag_editor(app, ui, &sel, acts);
+            });
+            let all_fav = sel.iter().all(|p| app.dumps.lib.entries.iter().any(|e| e.path == *p && e.fav));
+            if ui.button(format!("{}  {}", ic::STAR, if all_fav { tr!("lib-unfav") } else { tr!("lib-fav") })).clicked() {
+                acts.push(Act::Fav(sel.clone(), !all_fav));
+            }
+            if ui.button(RichText::new(format!("{}  {}", ic::TRASH, tr!("delete"))).color(t.danger)).clicked() {
+                acts.push(Act::Delete(sel.clone()));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button(tr!("lib-deselect")).clicked() {
+                    app.dumps.sel.clear();
+                }
+            });
+        });
     });
     if app.dumps.format == Format::Flipper {
         ui.label(RichText::new(tr!("export-no-flipper-note")).small().color(t.muted));
     }
-    ui.add_space(12.0);
-    if !app.dumps.import_report.is_empty() {
-        crate::theme::card(ui, &t, |ui| {
-            ui.set_width(ui.available_width());
-            w::subheading(ui, &t, &tr!("import-result"));
-            for (f, m, ok) in &app.dumps.import_report {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(if *ok { ic::CHECK_CIRCLE } else { ic::X_CIRCLE }).color(if *ok { t.success } else { t.warning }));
-                    ui.label(RichText::new(f).monospace());
-                    ui.label(RichText::new(m).color(t.muted));
-                });
+}
+
+/// Añadir y quitar etiquetas (con autocompletado de las que ya existen).
+fn tag_editor(app: &mut App, ui: &mut egui::Ui, paths: &[PathBuf], acts: &mut Vec<Act>) {
+    let t = app.t.clone();
+    let current: Vec<String> = {
+        let mut v: Vec<String> = app.dumps.lib.entries.iter().filter(|e| paths.contains(&e.path)).flat_map(|e| e.tags.clone()).collect();
+        v.sort();
+        v.dedup();
+        v
+    };
+    if !current.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            for tag in &current {
+                if ui.small_button(format!("{tag}  {}", ic::X)).on_hover_text(tr!("lib-tag-remove")).clicked() {
+                    acts.push(Act::RemoveTag(paths.to_vec(), tag.clone()));
+                }
             }
         });
-        ui.add_space(10.0);
     }
-    let rows = app.dumps.lib.filter(&app.dumps.query);
-    if rows.is_empty() {
+    let r = ui.add(egui::TextEdit::singleline(&mut app.dumps.tag_input).hint_text(tr!("lib-tag-add")).desired_width(180.0));
+    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+        acts.push(Act::AddTag(paths.to_vec(), app.dumps.tag_input.clone()));
+    }
+    let q = app.dumps.tag_input.trim().to_lowercase();
+    let sugg: Vec<String> = app.dumps.lib.all_tags().into_iter().filter(|x| !current.contains(x) && (q.is_empty() || x.to_lowercase().contains(&q))).take(8).collect();
+    if !sugg.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            for s in sugg {
+                if ui.add(egui::Button::new(RichText::new(&s).small().color(t.muted)).frame(false)).clicked() {
+                    acts.push(Act::AddTag(paths.to_vec(), s));
+                }
+            }
+        });
+    }
+}
+
+/// Aviso de borrado con "Deshacer" mientras los ficheros están apartados.
+fn pending_bar(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    let Some(p) = &app.dumps.pending else { return };
+    let n = p.entries.len();
+    let mut undo = false;
+    let mut now = false;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(format!("{}  {}", ic::TRASH, tr!("lib-deleted-n", n = n))).color(t.text));
+        undo = ui.button(format!("{}  {}", ic::ARROW_COUNTER_CLOCKWISE, tr!("lib-undo"))).clicked();
+        now = ui.small_button(tr!("close")).clicked();
+    });
+    ui.add_space(6.0);
+    if undo && let Some(p) = app.dumps.pending.take() {
+        match lib::restore(&p.items) {
+            Ok(()) => {
+                for e in p.entries {
+                    app.dumps.lib.add(e);
+                }
+                app.dumps.lib.save();
+                app.toast(tr!("lib-restored", n = n), ToastKind::Ok);
+            }
+            Err(e) => app.toast(e.to_string(), ToastKind::Error),
+        }
+    } else if now {
+        finalize_pending(app);
+    }
+}
+
+fn keyboard(app: &mut App, ui: &mut egui::Ui, order: &[PathBuf], acts: &mut Vec<Act>) {
+    if ui.ctx().memory(|m| m.focused().is_some()) || app.dumps.renaming.is_some() || order.is_empty() || app.confirm.is_some() {
+        return;
+    }
+    let (up, down, space, del, f2, enter, all, esc, mods) = ui.input(|i| {
+        (
+            i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::ArrowLeft),
+            i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::ArrowRight),
+            i.key_pressed(egui::Key::Space),
+            i.key_pressed(egui::Key::Delete),
+            i.key_pressed(egui::Key::F2),
+            i.key_pressed(egui::Key::Enter),
+            i.modifiers.command && i.key_pressed(egui::Key::A),
+            i.key_pressed(egui::Key::Escape),
+            i.modifiers,
+        )
+    });
+    let cur = app.dumps.focus.as_ref().and_then(|f| order.iter().position(|x| x == f));
+    if up || down {
+        let next = match cur {
+            None => 0,
+            Some(i) if up => i.saturating_sub(1),
+            Some(i) => (i + 1).min(order.len() - 1),
+        };
+        acts.push(Act::Click(order[next].clone(), egui::Modifiers { shift: mods.shift, ..Default::default() }));
+    }
+    if all {
+        acts.push(Act::SelectAll(order.to_vec()));
+    }
+    if space && app.dumps.focus.is_some() {
+        app.dumps.quick_look = !app.dumps.quick_look;
+    }
+    if esc {
+        app.dumps.quick_look = false;
+    }
+    if let Some(f) = app.dumps.focus.clone() {
+        if f2 {
+            acts.push(Act::StartRename(f.clone()));
+        }
+        if enter {
+            acts.push(Act::Open(f));
+        }
+    }
+    if del && !app.dumps.sel.is_empty() {
+        acts.push(Act::Delete(app.dumps.sel.iter().cloned().collect()));
+    }
+}
+
+/// Columna izquierda: todos, favoritos, carpetas, etiquetas y duplicados.
+fn nav(app: &mut App, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
+    let t = app.t.clone();
+    let root = root();
+    let entries = &app.dumps.lib.entries;
+    let favs = entries.iter().filter(|e| e.fav).count();
+    let mut items: Vec<(Scope, String, String, usize)> = vec![(Scope::All, ic::ARCHIVE.into(), tr!("lib-all"), entries.len()), (Scope::Favs, ic::STAR.into(), tr!("lib-favs"), favs)];
+    for (f, n) in lib::folder_counts(entries, &root) {
+        let depth = f.components().count().saturating_sub(1);
+        let label = f.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+        items.push((Scope::Folder(f), format!("{}{}", "   ".repeat(depth), ic::FOLDER), label, n));
+    }
+    let mut set = None;
+    for (scope, icon, label, n) in items {
+        let selected = app.dumps.scope == scope;
+        let text = RichText::new(format!("{icon}  {label}")).color(if selected { t.text } else { blend(t.muted, t.text, 0.45) });
+        let r = ui
+            .horizontal(|ui| {
+                let r = ui.selectable_label(selected, text);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(RichText::new(n.to_string()).small().color(t.muted)));
+                r
+            })
+            .inner;
+        // Soltar volcados sobre una carpeta los mueve allí; sobre Favoritos, los marca.
+        if let Some(ps) = r.dnd_release_payload::<Vec<PathBuf>>() {
+            match &scope {
+                Scope::Folder(f) => acts.push(Act::Move((*ps).clone(), f.clone())),
+                Scope::All => acts.push(Act::Move((*ps).clone(), PathBuf::new())),
+                Scope::Favs => acts.push(Act::Fav((*ps).clone(), true)),
+                _ => {}
+            }
+        }
+        if r.clicked() {
+            set = Some(scope.clone());
+        }
+        if let Scope::Folder(f) = &scope {
+            r.context_menu(|ui| {
+                if ui.button(tr!("lib-folder-delete")).on_hover_text(tr!("lib-folder-delete-tip")).clicked() {
+                    let p = root.join(f);
+                    if lib::confined(&p, &root) && std::fs::remove_dir(&p).is_err() {
+                        app.toast(tr!("lib-folder-not-empty"), ToastKind::Info);
+                    }
+                    ui.close();
+                }
+            });
+        }
+    }
+    if let Some(s) = set {
+        app.dumps.scope = s;
+    }
+    // Carpeta nueva (dentro de la carpeta elegida, o en la raíz).
+    match app.dumps.new_folder.clone() {
+        None => {
+            if ui.add(egui::Button::new(RichText::new(format!("{}  {}", ic::FOLDER_PLUS, tr!("lib-new-folder"))).small().color(t.muted)).frame(false)).clicked() {
+                app.dumps.new_folder = Some((String::new(), None));
+            }
+        }
+        Some((mut name, err)) => {
+            let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(tr!("lib-folder-name")).desired_width(160.0));
+            r.request_focus();
+            if let Some(k) = err {
+                ui.label(RichText::new(tr!(k)).small().color(t.danger));
+            }
+            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+            if esc {
+                app.dumps.new_folder = None;
+            } else if enter {
+                let parent = if let Scope::Folder(f) = &app.dumps.scope { root.join(f) } else { root.clone() };
+                match lib::validate_name(&name) {
+                    Ok(n) if parent.join(&n).exists() => app.dumps.new_folder = Some((name, Some("lib-name-taken"))),
+                    Ok(n) => {
+                        let _ = std::fs::create_dir_all(parent.join(&n));
+                        app.dumps.new_folder = None;
+                    }
+                    Err(k) => app.dumps.new_folder = Some((name, Some(k))),
+                }
+            } else {
+                app.dumps.new_folder = Some((name, err));
+            }
+        }
+    }
+    let tags = app.dumps.lib.all_tags();
+    if !tags.is_empty() {
+        ui.add_space(12.0);
+        ui.label(RichText::new(tr!("lib-tags")).small().color(t.muted));
+        ui.horizontal_wrapped(|ui| {
+            for tag in tags {
+                let on = app.dumps.scope == Scope::Tag(tag.clone());
+                if ui.selectable_label(on, RichText::new(format!("● {tag}")).small().color(if on { t.text } else { tag_color(&t, &tag) })).clicked() {
+                    app.dumps.scope = if on { Scope::All } else { Scope::Tag(tag.clone()) };
+                }
+            }
+        });
+    }
+    ui.add_space(12.0);
+    let on = app.dumps.scope == Scope::Dups;
+    if ui.selectable_label(on, RichText::new(format!("{}  {}", ic::COPY, tr!("lib-dups"))).small()).on_hover_text(tr!("lib-dups-tip")).clicked() {
+        if !on {
+            app.dumps.lib.ensure_hashes();
+            app.dumps.lib.save();
+        }
+        app.dumps.scope = if on { Scope::All } else { Scope::Dups };
+    }
+}
+
+fn empty_state(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    if app.dumps.lib.entries.is_empty() {
         w::empty(ui, &t, ic::ARCHIVE, &tr!("dumps-empty"), &tr!("dumps-empty-hint"));
         return;
     }
-    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        egui::Grid::new("dumps").num_columns(6).striped(true).spacing([16.0, 8.0]).show(ui, |ui| {
-            for h in ["", "card", "uid", "label", "date", ""] {
-                ui.label(RichText::new(if h.is_empty() { String::new() } else { tr!(&format!("col-{h}")) }).small().color(t.muted));
-            }
-            ui.end_row();
-            for i in rows {
-                let e = app.dumps.lib.entries[i].clone();
-                let mut sel = app.dumps.selected.contains(&i);
-                if ui.checkbox(&mut sel, "").changed() {
-                    if sel {
-                        app.dumps.selected.insert(i);
-                    } else {
-                        app.dumps.selected.remove(&i);
-                    }
-                }
-                ui.vertical(|ui| {
-                    let kind = tr!(e.kind.key());
-                    let card = if e.kind == Kind::Keys {
-                        let n: u32 = e.card.split_whitespace().next().and_then(|x| x.parse().ok()).unwrap_or(0);
-                        tr!("dump-keys-n", n = n)
-                    } else {
-                        e.card.clone()
-                    };
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(&card).color(t.text));
-                        // El tipo solo si el nombre de la tarjeta no lo dice ya.
-                        if e.kind != Kind::Keys && !card.to_lowercase().contains(&kind.to_lowercase()) {
-                            ui.label(RichText::new(&kind).small().color(t.muted));
-                        }
-                    });
-                    let file = e.path.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
-                    ui.add(egui::Label::new(RichText::new(file).small().monospace().color(t.muted)).wrap_mode(egui::TextWrapMode::Extend));
-                });
-                ui.label(RichText::new(e.uid.clone().unwrap_or_else(|| "—".into())).monospace().color(t.hex_uid));
-                let mut label = e.label.clone();
-                let lr = ui.add_sized([150.0, 26.0], egui::TextEdit::singleline(&mut label).hint_text(tr!("add-label")));
-                if i == 0 {
-                    app.tut_mark(crate::tutorial::Target::DumpLabel, lr.rect);
-                }
-                if lr.changed() {
-                    app.dumps.lib.entries[i].label = label;
-                    app.dumps.lib.save();
-                }
-                if lr.lost_focus() && !app.dumps.lib.entries[i].label.is_empty() {
-                    app.tut_event(crate::tutorial::Event::LabelEdited);
-                }
-                ui.label(RichText::new(date(e.created)).small().color(t.muted));
-                ui.horizontal(|ui| {
-                    if e.kind == Kind::MifareClassic && app.tut_click(crate::tutorial::Target::DumpOpen, ui.button(tr!("open")))
-                        && let Ok(d) = crate::mifare::Dump::load(&e.path).or_else(|_| {
-                            std::fs::read(&e.path).map_err(|x| x.to_string()).and_then(|b| match export::import_bytes(&b, &e.path.to_string_lossy()) {
-                                Ok(Imported::Mfc(d, _)) => Ok(d),
-                                _ => Err(String::new()),
-                            })
-                        }) {
-                            app.hf.set_dump(d, Some(e.path.clone()));
-                            app.hf.family = Some("hf mf".into());
-                            app.set_section(Section::Hf);
-                            app.tut_event(crate::tutorial::Event::DumpOpened);
-                        }
-                    // Las trazas se abren en el visor de traza (`trace load`).
-                    if e.kind == Kind::Trace && ui.add_enabled(app.connected() && !app.busy(), egui::Button::new(tr!("open"))).on_hover_text("trace load").clicked() {
-                        super::trace::load_file(app, &e.path);
-                    }
-                    if e.kind == Kind::MifareClassic && ui.button(tr!("emulate")).on_hover_text("hf mf eload + hf mf sim").clicked() {
-                        let size = crate::mifare::Dump::load(&e.path).map(|d| d.size.flag()).unwrap_or("--1k");
-                        let load = format!("hf mf eload {size} -f {}", crate::session::quote_path(&e.path.display().to_string()));
-                        app.run(&load, super::Job::Quiet);
-                        app.sim.selected = Some("hf mf sim".into());
-                        app.set_section(Section::Simulate);
-                        app.toast(tr!("eload-done"), ToastKind::Info);
-                    }
-                    if ui.button(ic::TRASH).on_hover_text(tr!("delete")).clicked() {
-                        app.dumps.confirm_delete = Some(i);
-                    }
-                });
-                ui.end_row();
-                if !e.notes.is_empty() {
-                    ui.label("");
-                    ui.label(RichText::new(&e.notes).small().color(t.muted));
-                    ui.end_row();
-                }
-            }
-        });
+    w::empty(ui, &t, ic::MAGNIFYING_GLASS, &tr!("lib-no-match"), "");
+    ui.vertical_centered(|ui| {
+        if ui.button(tr!("gl-clear")).clicked() {
+            app.dumps.query.clear();
+            app.dumps.scope = Scope::All;
+        }
     });
-    if let Some(i) = app.dumps.confirm_delete {
-        let mut done = None;
-        egui::Modal::new(egui::Id::unique("del")).show(ui.ctx(), |ui| {
-            ui.label(RichText::new(tr!("delete-confirm")).strong());
-            if let Some(e) = app.dumps.lib.entries.get(i) {
-                ui.label(RichText::new(e.path.to_string_lossy()).monospace().small());
+}
+
+/// Agrupa las filas según la preferencia; un solo grupo sin cabecera si no hay agrupación.
+fn groups(app: &App, rows: &[usize]) -> Vec<(String, Vec<usize>)> {
+    let g = app.settings.library.group;
+    lib::group_rows(&app.dumps.lib.entries, rows, g, &root(), crate::builds::now_secs(), crate::platform::utc_offset())
+}
+
+fn group_title(app: &App, key: &str) -> String {
+    match app.settings.library.group {
+        GroupBy::Date => {
+            let g = [lib::DateGroup::Today, lib::DateGroup::Yesterday, lib::DateGroup::ThisWeek, lib::DateGroup::Earlier];
+            key.parse::<usize>().ok().and_then(|i| g.get(i)).map(|g| tr!(g.key())).unwrap_or_default()
+        }
+        GroupBy::Folder if key.is_empty() => tr!("lib-root"),
+        GroupBy::Tag if key.is_empty() => tr!("lib-no-tag"),
+        GroupBy::Uid if key.is_empty() => tr!("lib-no-uid"),
+        _ => key.to_string(),
+    }
+}
+
+/// Cabecera de grupo plegable con su cuenta. Devuelve si está desplegado.
+fn group_header(app: &mut App, ui: &mut egui::Ui, key: &str, n: usize) -> bool {
+    if app.settings.library.group == GroupBy::None {
+        return true;
+    }
+    let t = app.t.clone();
+    let open = !app.dumps.collapsed.contains(key);
+    let caret = if open { ic::CARET_DOWN } else { ic::CARET_RIGHT };
+    let r = ui.add(egui::Label::new(RichText::new(format!("{caret}  {}  {n}", group_title(app, key))).small().strong().color(t.muted)).sense(egui::Sense::click()));
+    if r.clicked() {
+        if open {
+            app.dumps.collapsed.insert(key.to_string());
+        } else {
+            app.dumps.collapsed.remove(key);
+        }
+    }
+    ui.add_space(2.0);
+    open
+}
+
+/// Estrella de favorito (en color si lo es).
+fn star(ui: &mut egui::Ui, t: &Tokens, on: bool) -> egui::Response {
+    let col = if on { t.warning } else { blend(t.muted, t.surface, 0.4) };
+    ui.add(egui::Button::new(RichText::new(ic::STAR).color(col)).frame(false)).on_hover_text(if on { tr!("lib-unfav") } else { tr!("lib-fav") })
+}
+
+/// Clic de fila: selección con Ctrl/Mayús, doble clic abre, arrastre a carpetas, menú contextual.
+fn row_interact(app: &App, r: &egui::Response, e: &Entry, acts: &mut Vec<Act>) {
+    if r.double_clicked() {
+        acts.push(Act::Open(e.path.clone()));
+    } else if r.clicked() {
+        acts.push(Act::Click(e.path.clone(), r.ctx.input(|i| i.modifiers)));
+    }
+    if r.drag_started() {
+        let ps: Vec<PathBuf> = if app.dumps.sel.contains(&e.path) { app.dumps.sel.iter().cloned().collect() } else { vec![e.path.clone()] };
+        r.dnd_set_drag_payload(ps);
+    }
+    r.context_menu(|ui| context_menu(app, ui, e, acts));
+}
+
+fn context_menu(app: &App, ui: &mut egui::Ui, e: &Entry, acts: &mut Vec<Act>) {
+    let p = e.path.clone();
+    let targets: Vec<PathBuf> = if app.dumps.sel.contains(&p) && app.dumps.sel.len() > 1 { app.dumps.sel.iter().cloned().collect() } else { vec![p.clone()] };
+    let mfc = e.kind == Kind::MifareClassic;
+    if mfc && ui.button(tr!("lib-open-editor")).clicked() {
+        acts.push(Act::Open(p.clone()));
+        ui.close();
+    }
+    if mfc && ui.button(tr!("lib-clone")).clicked() {
+        acts.push(Act::Clone(p.clone()));
+        ui.close();
+    }
+    if mfc && ui.add_enabled(app.connected() && !app.busy(), egui::Button::new(tr!("emulate"))).clicked() {
+        acts.push(Act::Emulate(p.clone()));
+        ui.close();
+    }
+    if mfc {
+        ui.separator();
+    }
+    if ui.button(tr!("lib-rename")).clicked() {
+        acts.push(Act::StartRename(p.clone()));
+        ui.close();
+    }
+    if ui.button(tr!("lib-duplicate")).clicked() {
+        acts.push(Act::Duplicate(p.clone()));
+        ui.close();
+    }
+    if ui.button(if e.fav { tr!("lib-unfav") } else { tr!("lib-fav") }).clicked() {
+        acts.push(Act::Fav(targets.clone(), !e.fav));
+        ui.close();
+    }
+    if ui.button(tr!("lib-export-one")).clicked() {
+        acts.push(Act::Export(targets.clone()));
+        ui.close();
+    }
+    if ui.button(tr!("lib-reveal")).clicked() {
+        acts.push(Act::Reveal(p.clone()));
+        ui.close();
+    }
+    ui.separator();
+    if ui.button(RichText::new(tr!("delete")).color(app.t.danger)).clicked() {
+        acts.push(Act::Delete(targets));
+        ui.close();
+    }
+}
+
+/// Nombre (o el campo de renombrar si está activo).
+fn name_cell(app: &mut App, ui: &mut egui::Ui, e: &Entry, size: f32, acts: &mut Vec<Act>) {
+    let t = app.t.clone();
+    if let Some((p, mut txt, err)) = app.dumps.renaming.clone()
+        && p == e.path
+    {
+        let r = ui.add(egui::TextEdit::singleline(&mut txt).desired_width(220.0));
+        r.request_focus();
+        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        if esc {
+            app.dumps.renaming = None;
+        } else {
+            if enter {
+                acts.push(Act::Rename(p.clone(), txt.clone()));
             }
-            ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new(tr!("delete")).color(eframe::egui::Color32::WHITE)).fill(t.danger)).clicked() {
-                    done = Some(true);
-                }
-                if ui.button(tr!("cancel")).clicked() {
-                    done = Some(false);
-                }
-            });
-        });
-        if let Some(d) = done {
-            if d {
-                let _ = app.dumps.lib.delete(i);
-                app.dumps.lib.save();
-                app.dumps.selected.clear();
-            }
-            app.dumps.confirm_delete = None;
+            app.dumps.renaming = Some((p, txt, err));
+        }
+        if let Some(k) = err {
+            ui.label(RichText::new(tr!(k)).small().color(t.danger));
+        }
+        return;
+    }
+    let name = lib::display_name(e);
+    let r = ui.add(egui::Label::new(hl(&t, &name, &app.dumps.query, t.text, false, size)).truncate().sense(egui::Sense::click()));
+    let r = r.on_hover_text(crate::platform::shown(&e.path.display().to_string()));
+    row_interact(app, &r, e, acts);
+}
+
+fn tag_chips(ui: &mut egui::Ui, t: &Tokens, tags: &[String], dots: bool) {
+    for tag in tags.iter().take(4) {
+        if dots {
+            ui.label(RichText::new("●").small().color(tag_color(t, tag))).on_hover_text(tag);
+        } else {
+            ui.label(RichText::new(tag).small().color(blend(t.muted, t.text, 0.3)).background_color(blend(t.surface, t.text, 0.06)));
         }
     }
 }
 
-fn batch_export(ctx: &egui::Context) {
-    // diálogo no bloqueante: se abre aquí y se recoge en `batch_export_poll`.
-    crate::filedlg::open_keyed(ctx, "dumps-batch", crate::filedlg::Pick::Folder, rfd::FileDialog::new());
+/// Color estable y discreto por etiqueta.
+fn tag_color(t: &Tokens, tag: &str) -> egui::Color32 {
+    let pal = [t.hex_key_a, t.hex_key_b, t.hex_uid, t.hex_access, t.hex_modified, t.secondary];
+    pal[(lib::fnv64(tag.to_lowercase().as_bytes()) % pal.len() as u64) as usize]
 }
 
-/// Recoge la carpeta elegida para la exportación por lotes.
+/// Alto de fila de la lista según densidad.
+pub fn lib_row_h(compact: bool) -> f32 {
+    if compact { 22.0 } else { 48.0 }
+}
+
+/// Vista de lista (cómoda: dos líneas; compacta: una línea de 22 px).
+fn list(app: &mut App, ui: &mut egui::Ui, rows: &[usize], acts: &mut Vec<Act>) {
+    let t = app.t.clone();
+    let compact = app.settings.library.compact;
+    let h = lib_row_h(compact);
+    egui::ScrollArea::vertical().id_salt("lib-list").auto_shrink(false).show(ui, |ui| {
+        for (key, g) in groups(app, rows) {
+            if !group_header(app, ui, &key, g.len()) {
+                continue;
+            }
+            for i in g {
+                let e = app.dumps.lib.entries[i].clone();
+                let selected = app.dumps.sel.contains(&e.path);
+                let focused = app.dumps.focus.as_ref() == Some(&e.path);
+                let fresh = app.dumps.fresh.contains(&e.path);
+                let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::click_and_drag());
+                let p = ui.painter();
+                if selected {
+                    p.rect_filled(rect, t.small_radius(), t.accent_soft);
+                } else if fresh {
+                    p.rect_filled(rect, t.small_radius(), blend(t.bg, t.success, 0.10));
+                } else if resp.hovered() {
+                    p.rect_filled(rect, t.small_radius(), blend(t.bg, t.text, 0.04));
+                }
+                if focused && !selected {
+                    p.rect_stroke(rect, t.small_radius(), egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+                }
+                row_interact(app, &resp, &e, acts);
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(6.0, if compact { 0.0 } else { 4.0 }))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+                let ui = &mut child;
+                if star(ui, &t, e.fav).clicked() {
+                    acts.push(Act::Fav(vec![e.path.clone()], !e.fav));
+                }
+                if compact {
+                    // Columnas fijas en proporción al ancho de la fila: nada se pisa.
+                    let inner = ui.available_rect_before_wrap();
+                    let mut x = inner.left();
+                    for (k, f) in [0.40f32, 0.22, 0.16, 0.22].into_iter().enumerate() {
+                        let r = egui::Rect::from_min_size(egui::pos2(x, inner.top()), egui::vec2(inner.width() * f - 8.0, inner.height()));
+                        x += inner.width() * f;
+                        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)));
+                        c.set_clip_rect(r.intersect(ui.clip_rect()));
+                        match k {
+                            0 => name_cell(app, &mut c, &e, 13.0, acts),
+                            1 => {
+                                c.add(egui::Label::new(RichText::new(&e.card).small().color(t.muted)).truncate());
+                            }
+                            2 => {
+                                c.label(hl(&t, e.uid.as_deref().unwrap_or(""), &app.dumps.query, t.hex_uid, true, 12.0));
+                            }
+                            _ => {
+                                c.label(RichText::new(human(e.created)).small().color(t.muted));
+                                tag_chips(&mut c, &t, &e.tags, true);
+                            }
+                        }
+                    }
+                } else {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.set_width((ui.available_width() - 90.0).max(200.0));
+                        name_cell(app, ui, &e, 14.5, acts);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            ui.label(RichText::new(&e.card).small().color(t.muted));
+                            if let Some(u) = e.uid.as_deref() {
+                                ui.label(hl(&t, u, &app.dumps.query, t.hex_uid, true, 12.0));
+                            }
+                            ui.label(RichText::new(human(e.created)).small().color(t.muted));
+                            tag_chips(ui, &t, &e.tags, false);
+                        });
+                    });
+                    if (resp.hovered() || selected) && e.kind == Kind::MifareClassic {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button(tr!("open")).clicked() {
+                                acts.push(Act::Open(e.path.clone()));
+                            }
+                        });
+                    }
+                }
+            }
+            ui.add_space(6.0);
+        }
+    });
+}
+
+/// Vista de tabla con columnas ordenables, ocultables y redimensionables.
+fn table(app: &mut App, ui: &mut egui::Ui, rows: &[usize], acts: &mut Vec<Act>) {
+    use egui_extras::{Column, TableBuilder};
+    let t = app.t.clone();
+    let cols: Vec<(&str, &str)> = lib::COLUMNS.iter().filter(|c| !app.settings.library.hidden_cols.iter().any(|h| h == c.0)).map(|c| (c.0, c.1)).collect();
+    let (exact, same) = app.dumps.lib.duplicates();
+    let dup: HashSet<usize> = exact.iter().chain(same.iter()).flatten().copied().collect();
+    let mut flat: Vec<(Option<(String, usize)>, usize)> = Vec::new();
+    for (k, g) in groups(app, rows) {
+        if app.settings.library.group != GroupBy::None {
+            flat.push((Some((k.clone(), g.len())), usize::MAX));
+            if app.dumps.collapsed.contains(&k) {
+                continue;
+            }
+        }
+        flat.extend(g.into_iter().map(|i| (None, i)));
+    }
+    let h = if app.settings.library.compact { 22.0 } else { 30.0 };
+    let mut tb = TableBuilder::new(ui).striped(false).resizable(true).sense(egui::Sense::click_and_drag()).cell_layout(egui::Layout::left_to_right(egui::Align::Center));
+    for (k, _) in &cols {
+        tb = tb.column(match *k {
+            "fav" => Column::exact(24.0),
+            "name" => Column::initial(220.0).at_least(120.0).clip(true),
+            "uid" => Column::initial(110.0).clip(true),
+            "size" | "keys" | "dup" => Column::initial(64.0),
+            _ => Column::initial(120.0).clip(true),
+        });
+    }
+    let mut sort_click = None;
+    let mut toggle_group = None;
+    tb.header(24.0, |mut header| {
+        for (k, label) in &cols {
+            header.col(|ui| {
+                let s = lib::column_sort(k);
+                let cur = s.is_some_and(|s| s == app.settings.library.sort);
+                let arrow = if cur {
+                    if app.settings.library.desc { ic::SORT_DESC } else { ic::SORT_ASC }
+                } else {
+                    ""
+                };
+                let txt = if *k == "fav" { ic::STAR.to_string() } else { format!("{} {arrow}", tr!(label)) };
+                let r = ui.add(egui::Label::new(RichText::new(txt).small().color(t.muted)).sense(egui::Sense::click()));
+                if r.clicked()
+                    && let Some(s) = s
+                {
+                    sort_click = Some(s);
+                }
+            });
+        }
+    })
+    .body(|body| {
+        body.rows(h, flat.len(), |mut row| {
+            let (grp, i) = flat[row.index()].clone();
+            if let Some((k, n)) = grp {
+                for (c, _) in cols.iter().enumerate() {
+                    row.col(|ui| {
+                        if c == 1 {
+                            let caret = if app.dumps.collapsed.contains(&k) { ic::CARET_RIGHT } else { ic::CARET_DOWN };
+                            if ui.add(egui::Label::new(RichText::new(format!("{caret}  {}  {n}", group_title(app, &k))).small().strong().color(t.muted)).sense(egui::Sense::click())).clicked() {
+                                toggle_group = Some(k.clone());
+                            }
+                        }
+                    });
+                }
+                return;
+            }
+            let e = app.dumps.lib.entries[i].clone();
+            row.set_selected(app.dumps.sel.contains(&e.path));
+            for (k, _) in &cols {
+                row.col(|ui| match *k {
+                    "fav" => {
+                        if star(ui, &t, e.fav).clicked() {
+                            acts.push(Act::Fav(vec![e.path.clone()], !e.fav));
+                        }
+                    }
+                    "name" => name_cell(app, ui, &e, 13.5, acts),
+                    "type" => {
+                        let kind = if e.card.is_empty() { tr!(e.kind.key()) } else { e.card.clone() };
+                        ui.label(RichText::new(kind).color(t.muted));
+                    }
+                    "uid" => {
+                        ui.label(hl(&t, e.uid.as_deref().unwrap_or(""), &app.dumps.query, t.hex_uid, true, 12.5));
+                    }
+                    "size" => {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(RichText::new(size_text(e.size)).monospace().small().color(t.muted)));
+                    }
+                    "date" => {
+                        ui.label(RichText::new(human(e.created)).small().color(t.muted));
+                    }
+                    "folder" => {
+                        ui.label(RichText::new(lib::folder_of(&e, &root()).to_string_lossy()).small().color(t.muted));
+                    }
+                    "tags" => tag_chips(ui, &t, &e.tags, app.settings.library.compact),
+                    "source" => {
+                        ui.label(RichText::new(tr!(source_key(e.source))).small().color(t.muted));
+                    }
+                    "keys" => {
+                        let txt = if e.kind == Kind::MifareClassic { app.dumps.preview(&e.path).facts.iter().find(|f| f.0 == "pv-keys").map(|f| f.1.clone()).unwrap_or_default() } else { String::new() };
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(RichText::new(txt).monospace().small().color(t.muted)));
+                    }
+                    "dup" if dup.contains(&i) => {
+                        ui.label(RichText::new(ic::COPY).color(t.warning)).on_hover_text(tr!("lib-dups"));
+                    }
+                    _ => {}
+                });
+            }
+            let r = row.response();
+            row_interact(app, &r, &e, acts);
+        });
+    });
+    if let Some(k) = toggle_group
+        && !app.dumps.collapsed.remove(&k)
+    {
+        app.dumps.collapsed.insert(k);
+    }
+    if let Some(s) = sort_click {
+        let p = &mut app.settings.library;
+        if p.sort == s {
+            p.desc = !p.desc;
+        } else {
+            p.sort = s;
+        }
+        app.settings.save();
+    }
+}
+
+fn source_key(s: lib::Source) -> &'static str {
+    match s {
+        lib::Source::Proxmark => "lib-src-pm3",
+        lib::Source::Flipper => "lib-src-flipper",
+        lib::Source::Import => "lib-src-import",
+    }
+}
+
+/// Lado de tesela según la preferencia S/M/L.
+pub fn tile_side(pref: u8) -> f32 {
+    [150.0, 190.0, 240.0][pref.min(2) as usize]
+}
+
+/// Cuadrícula de teselas virtualizada por filas; cada tesela lleva un resumen
+/// visual que informa (mapa de sectores, identificador grande), no adorna.
+fn grid(app: &mut App, ui: &mut egui::Ui, rows: &[usize], acts: &mut Vec<Act>) {
+    let t = app.t.clone();
+    let tile = tile_side(app.settings.library.tile);
+    let gap = 12.0;
+    let cols = lib::grid_columns(ui.available_width(), tile, gap);
+    let items: Vec<usize> = groups(app, rows).into_iter().flat_map(|g| g.1).collect();
+    let n_rows = items.len().div_ceil(cols);
+    let row_h = tile * 0.86 + gap;
+    egui::ScrollArea::vertical().id_salt("lib-grid").auto_shrink(false).show_rows(ui, row_h, n_rows, |ui, range| {
+        for r in range {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for c in 0..cols {
+                    let Some(&i) = items.get(r * cols + c) else { break };
+                    let e = app.dumps.lib.entries[i].clone();
+                    tile_ui(app, ui, &t, &e, tile, acts);
+                }
+            });
+            ui.add_space(gap - ui.spacing().item_spacing.y);
+        }
+    });
+}
+
+fn key_color(t: &Tokens, k: crate::preview::KeyState) -> egui::Color32 {
+    use crate::preview::KeyState as K;
+    match k {
+        K::Unknown => blend(t.surface, t.danger, 0.5),
+        K::Default => blend(t.surface, t.text, 0.15),
+        K::Known => blend(t.surface, t.success, 0.55),
+    }
+}
+
+fn tile_ui(app: &mut App, ui: &mut egui::Ui, t: &Tokens, e: &Entry, w_: f32, acts: &mut Vec<Act>) {
+    let h = w_ * 0.86;
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w_, h), egui::Sense::click_and_drag());
+    let selected = app.dumps.sel.contains(&e.path);
+    let p = ui.painter().clone();
+    let fill = if selected { t.accent_soft } else if resp.hovered() { blend(t.surface, t.text, 0.05) } else { t.surface };
+    p.rect_filled(rect, t.small_radius(), fill);
+    if app.dumps.focus.as_ref() == Some(&e.path) {
+        p.rect_stroke(rect, t.small_radius(), egui::Stroke::new(1.0, if selected { t.accent } else { t.border }), egui::StrokeKind::Inside);
+    }
+    row_interact(app, &resp, e, acts);
+    let inner = rect.shrink(10.0);
+    let vis = egui::Rect::from_min_size(inner.min, egui::vec2(inner.width(), inner.height() * 0.48));
+    let pv = if e.kind == Kind::MifareClassic { Some(app.dumps.preview(&e.path)) } else { None };
+    if let Some(pv) = pv.filter(|p| !p.sectors.is_empty()) {
+        // Mapa de sectores: mitad izquierda clave A, derecha clave B.
+        let n = pv.sectors.len();
+        let per_row = if n <= 16 { 8 } else { 10 };
+        let rows_n = n.div_ceil(per_row);
+        let cw = vis.width() / per_row as f32;
+        let ch = (vis.height() / rows_n as f32).min(cw);
+        for (s, cell) in pv.sectors.iter().enumerate() {
+            let x = vis.left() + (s % per_row) as f32 * cw;
+            let y = vis.top() + (s / per_row) as f32 * ch;
+            let r = egui::Rect::from_min_size(egui::pos2(x + 1.0, y + 1.0), egui::vec2(cw - 2.0, ch - 2.0));
+            let (a, b) = r.split_left_right_at_fraction(0.5);
+            p.rect_filled(a, 1.5, key_color(t, cell.a));
+            p.rect_filled(b, 1.5, key_color(t, cell.b));
+            if cell.values > 0 {
+                p.circle_filled(r.center(), 1.8, t.text);
+            }
+        }
+    } else {
+        let id = e.uid.clone().unwrap_or_else(|| e.card.clone());
+        p.text(vis.center(), egui::Align2::CENTER_CENTER, id, egui::FontId::monospace((w_ / 11.0).clamp(12.0, 20.0)), t.hex_uid);
+    }
+    let mut y = vis.bottom() + 8.0;
+    let mut job = egui::text::LayoutJob::simple_singleline(lib::display_name(e), egui::FontId::proportional(13.0), t.text);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(inner.width() - 18.0);
+    let galley = p.layout_job(job);
+    let name_h = galley.size().y;
+    p.galley(egui::pos2(inner.left(), y), galley, t.text);
+    if e.fav {
+        p.text(egui::pos2(inner.right(), y + 7.0), egui::Align2::RIGHT_CENTER, ic::STAR, egui::FontId::proportional(13.0), t.warning);
+    }
+    y += name_h + 2.0;
+    let sub = format!("{}  {}", e.card, e.uid.as_deref().map(|u| u.chars().take(8).collect::<String>()).unwrap_or_default());
+    p.text(egui::pos2(inner.left(), y + 7.0), egui::Align2::LEFT_CENTER, sub, egui::FontId::proportional(11.5), t.muted);
+    p.text(egui::pos2(inner.left(), inner.bottom() - 6.0), egui::Align2::LEFT_CENTER, human(e.created), egui::FontId::proportional(11.0), t.muted);
+    for (k, tag) in e.tags.iter().take(5).enumerate() {
+        p.circle_filled(egui::pos2(inner.right() - 4.0 - k as f32 * 10.0, inner.bottom() - 6.0), 3.5, tag_color(t, tag));
+    }
+}
+
+/// Panel de vista previa del volcado enfocado (sin abrir el editor).
+fn preview_pane(app: &mut App, ui: &mut egui::Ui, acts: &mut Vec<Act>, big: bool) {
+    let t = app.t.clone();
+    let Some(path) = app.dumps.focus.clone() else { return };
+    let Some(i) = app.dumps.index_of(&path) else { return };
+    let e = app.dumps.lib.entries[i].clone();
+    let pv = app.dumps.preview(&path);
+    egui::ScrollArea::vertical().id_salt(("lib-pv", big)).auto_shrink([false, true]).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            if star(ui, &t, e.fav).clicked() {
+                acts.push(Act::Fav(vec![path.clone()], !e.fav));
+            }
+            ui.add(egui::Label::new(RichText::new(lib::display_name(&e)).size(16.0).strong().color(t.text)).wrap());
+        });
+        ui.label(RichText::new(if pv.title.is_empty() { e.card.clone() } else { pv.title.clone() }).color(t.muted));
+        ui.add_space(6.0);
+        egui::Grid::new(("pv-facts", big)).num_columns(2).spacing([14.0, 4.0]).show(ui, |ui| {
+            let mut kv = |k: String, v: String, mono: bool| {
+                ui.label(RichText::new(k).small().color(t.muted));
+                ui.add(egui::Label::new(if mono { RichText::new(v).monospace().color(t.text) } else { RichText::new(v).color(t.text) }).wrap());
+                ui.end_row();
+            };
+            for (k, v) in &pv.facts {
+                kv(tr!(k), v.clone(), ["col-uid", "pv-data", "pv-keys"].contains(k));
+            }
+            kv(tr!("lib-col-size"), size_text(e.size), false);
+            kv(tr!("col-date"), human(e.created), false);
+            let folder = lib::folder_of(&e, &root());
+            kv(tr!("lib-col-folder"), if folder.as_os_str().is_empty() { tr!("lib-root") } else { folder.to_string_lossy().to_string() }, false);
+            kv(tr!("lib-col-source"), tr!(source_key(e.source)), false);
+        });
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(tr!("lib-tags")).small().color(t.muted));
+            tag_chips(ui, &t, &e.tags, false);
+            ui.menu_button(RichText::new(ic::PLUS).small(), |ui| tag_editor(app, ui, std::slice::from_ref(&path), acts)).response.on_hover_text(tr!("lib-tag-add"));
+        });
+        if !e.notes.is_empty() {
+            ui.label(RichText::new(&e.notes).small().color(t.muted));
+        }
+        ui.add_space(8.0);
+        // Acciones: llevan a los flujos de siempre (las escrituras siguen pidiendo confirmación).
+        ui.horizontal_wrapped(|ui| {
+            let mfc = e.kind == Kind::MifareClassic;
+            if mfc && w::primary(ui, &t, &tr!("lib-open-editor"), true).clicked() {
+                acts.push(Act::Open(path.clone()));
+            }
+            if mfc && ui.button(tr!("lib-clone")).on_hover_text(tr!("lib-clone-tip")).clicked() {
+                acts.push(Act::Clone(path.clone()));
+            }
+            if mfc && ui.add_enabled(app.connected() && !app.busy(), egui::Button::new(tr!("emulate"))).on_hover_text("hf mf eload + hf mf sim").clicked() {
+                acts.push(Act::Emulate(path.clone()));
+            }
+            if ui.button(format!("{}  {}", ic::EXPORT, tr!("lib-export-one"))).clicked() {
+                acts.push(Act::Export(vec![path.clone()]));
+            }
+            if ui.button(tr!("lib-rename")).clicked() {
+                acts.push(Act::StartRename(path.clone()));
+            }
+            if ui.button(tr!("lib-duplicate")).clicked() {
+                acts.push(Act::Duplicate(path.clone()));
+            }
+            if ui.button(RichText::new(ic::TRASH).color(t.danger)).on_hover_text(tr!("delete")).clicked() {
+                acts.push(Act::Delete(vec![path.clone()]));
+            }
+        });
+        ui.add_space(10.0);
+        if let Some(err) = pv.error {
+            ui.label(RichText::new(tr!(err)).color(t.warning));
+        }
+        if !pv.sectors.is_empty() {
+            sector_map(ui, &t, &pv.sectors);
+            ui.add_space(8.0);
+        }
+        for l in &pv.ndef {
+            ui.label(RichText::new(format!("NDEF  {l}")).small().color(t.text)); // i18n-ok: término técnico
+        }
+        for (addr, bytes) in &pv.hex {
+            let hexs: Vec<String> = bytes.iter().map(|b| b.map(|x| format!("{x:02X}")).unwrap_or_else(|| "??".into())).collect();
+            ui.label(RichText::new(format!("{addr}  {}", hexs.join(" "))).monospace().size(10.5).color(blend(t.muted, t.text, 0.4)));
+        }
+    });
+}
+
+/// Mapa de sectores: un cuadro por sector con A y B (conocida, de fábrica o desconocida).
+fn sector_map(ui: &mut egui::Ui, t: &Tokens, cells: &[crate::preview::SectorCell]) {
+    use crate::preview::KeyState as K;
+    let per_row = 8;
+    let cw = (ui.available_width() / per_row as f32).min(34.0);
+    let ch = 22.0;
+    let n_rows = cells.len().div_ceil(per_row);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(cw * per_row as f32, ch * n_rows as f32), egui::Sense::hover());
+    let p = ui.painter();
+    for (s, c) in cells.iter().enumerate() {
+        let x = rect.left() + (s % per_row) as f32 * cw;
+        let y = rect.top() + (s / per_row) as f32 * ch;
+        let r = egui::Rect::from_min_size(egui::pos2(x + 1.0, y + 1.0), egui::vec2(cw - 2.0, ch - 2.0));
+        let (a, b) = r.split_left_right_at_fraction(0.5);
+        p.rect_filled(a, 2.0, key_color(t, c.a));
+        p.rect_filled(b, 2.0, key_color(t, c.b));
+        p.text(r.center(), egui::Align2::CENTER_CENTER, format!("{s}"), egui::FontId::monospace(10.0), if c.values > 0 { t.text } else { blend(t.muted, t.text, 0.3) });
+    }
+    ui.horizontal_wrapped(|ui| {
+        for (c, k) in [(key_color(t, K::Known), "pv-key-known"), (key_color(t, K::Default), "pv-key-default"), (key_color(t, K::Unknown), "pv-key-unknown")] {
+            ui.label(RichText::new("■").small().color(c));
+            ui.label(RichText::new(tr!(k)).small().color(t.muted));
+        }
+    });
+}
+
+/// Vista rápida (Espacio): la vista previa en grande, sin salir de la lista.
+fn quick_look(app: &mut App, ctx: &egui::Context, acts: &mut Vec<Act>) {
+    if !app.dumps.quick_look || app.dumps.focus.is_none() {
+        return;
+    }
+    let t = app.t.clone();
+    let modal = egui::Modal::new(egui::Id::unique("lib-ql")).show(ctx, |ui| {
+        ui.set_width(560.0);
+        ui.set_max_height(560.0);
+        preview_pane(app, ui, acts, true);
+        ui.add_space(6.0);
+        ui.label(RichText::new(tr!("lib-ql-hint")).small().color(t.muted));
+    });
+    if modal.should_close() {
+        app.dumps.quick_look = false;
+    }
+}
+
+/// Confirmación de borrado: dice qué ficheros se van y que van a la papelera.
+fn delete_dialog(app: &mut App, ctx: &egui::Context) {
+    let Some(ps) = app.dumps.confirm_delete.clone() else { return };
+    let t = app.t.clone();
+    let root = root();
+    let files: Vec<PathBuf> = ps.iter().filter(|p| lib::confined(p, &root)).flat_map(|p| lib::siblings(p)).collect();
+    let mut done = None;
+    egui::Modal::new(egui::Id::unique("lib-del")).show(ctx, |ui| {
+        ui.set_width(460.0);
+        ui.label(RichText::new(tr!("lib-delete-title", n = ps.len())).size(16.0).strong());
+        ui.label(RichText::new(tr!("lib-delete-body")).color(t.muted));
+        ui.add_space(6.0);
+        egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+            for f in &files {
+                ui.label(RichText::new(f.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default()).monospace().small()).on_hover_text(crate::platform::shown(&f.display().to_string()));
+            }
+        });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if w::danger(ui, &t, &tr!("lib-delete-go"), !files.is_empty()).clicked() {
+                done = Some(true);
+            }
+            if ui.button(tr!("cancel")).clicked() {
+                done = Some(false);
+            }
+        });
+    });
+    let Some(go) = done else { return };
+    app.dumps.confirm_delete = None;
+    if !go {
+        return;
+    }
+    // Un borrado anterior pendiente se cierra antes de abrir otro.
+    finalize_pending(app);
+    match lib::hold(&files, &hold_dir()) {
+        Ok(items) => {
+            let entries: Vec<Entry> = app.dumps.lib.entries.iter().filter(|e| ps.contains(&e.path)).cloned().collect();
+            app.dumps.lib.entries.retain(|e| !ps.contains(&e.path));
+            for p in &ps {
+                retarget(app, p, None);
+            }
+            app.dumps.lib.save();
+            app.dumps.pending = Some(Pending { items, entries, until: Instant::now() + Duration::from_secs(10) });
+        }
+        Err(e) => app.toast(e.to_string(), ToastKind::Error),
+    }
+}
+
+/// Recoge la carpeta elegida y exporta la selección: MIFARE Classic en el
+/// formato elegido, el resto tal cual; nombres de las etiquetas, sin pisar nada.
 fn batch_export_poll(app: &mut App) {
     let Some(dirs) = crate::filedlg::take_keyed("dumps-batch") else { return };
     let Some(dir) = dirs.into_iter().next() else { return };
     let f = app.dumps.format;
-    let mut ok = 0;
-    for &i in &app.dumps.selected {
-        let Some(e) = app.dumps.lib.entries.get(i) else { continue };
-        let Ok(bytes) = std::fs::read(&e.path) else { continue };
-        if let Ok(Imported::Mfc(d, _)) = export::import_bytes(&bytes, &e.path.to_string_lossy()) {
-            let name = format!("hf-mf-{}{}.{}", d.uid(), f.file_suffix(), f.ext());
-            if std::fs::write(dir.join(name), export::export(&d, f)).is_ok() {
-                ok += 1;
-            }
+    let mut used = HashSet::new();
+    let (mut ok, mut copied, mut failed) = (0, 0, 0);
+    let stem_of = |n: &str| Path::new(n).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    for p in app.dumps.sel.clone() {
+        let Some(e) = app.dumps.lib.entries.iter().find(|e| e.path == p).cloned() else { continue };
+        let Ok(bytes) = std::fs::read(&e.path) else {
+            failed += 1;
+            continue;
+        };
+        let res = if let Ok(Imported::Mfc(d, _)) = export::import_bytes(&bytes, &e.path.to_string_lossy()) {
+            let name = lib::export_name(&e, f.ext(), &mut used);
+            std::fs::write(lib::free_name(&dir, &format!("{}{}", stem_of(&name), f.file_suffix()), f.ext(), &|p| p.exists()), export::export(&d, f)).map(|_| ok += 1)
+        } else {
+            let ext = e.path.extension().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| "bin".into());
+            let name = lib::export_name(&e, &ext, &mut used);
+            std::fs::write(lib::free_name(&dir, &stem_of(&name), &ext, &|p| p.exists()), &bytes).map(|_| copied += 1)
+        };
+        if res.is_err() {
+            failed += 1;
         }
     }
-    app.toast(tr!("exported-n", n = ok), ToastKind::Ok);
+    app.toast(tr!("lib-export-summary", ok = ok, copied = copied, failed = failed), if failed == 0 { ToastKind::Ok } else { ToastKind::Error });
+}
+
+/// Biblioteca de ejemplo para las capturas e2e. Solo escribe si la carpeta de
+/// datos es la alternativa (`PM3STUDIO_DATA_DIR`), nunca en la del usuario.
+pub fn e2e_state(app: &mut App, state: &str) {
+    if crate::platform::env_var("DATA_DIR").is_none() {
+        return;
+    }
+    let root = root();
+    let now = crate::builds::now_secs();
+    // (carpeta, uid, etiqueta, etiquetas, favorito, antigüedad en segundos, sectores sin clave)
+    type Spec<'a> = (&'a str, &'a str, &'a str, &'a [&'a str], bool, u64, usize);
+    let specs: [Spec; 7] = [
+        ("", "3AF73501", "Portal oficina", &["trabajo"], true, 900, 0), // i18n-ok: datos de ejemplo
+        ("", "04A1B29F", "Gimnasio", &["personal"], false, 3 * 3600, 2),
+        ("Oficina", "9C3E1A77", "Garaje planta -1", &["trabajo", "garaje"], true, 86400 + 3600, 0), // i18n-ok: datos de ejemplo
+        ("Oficina", "5B0D44E2", "Taquilla 12", &["trabajo"], false, 3 * 86400, 5),
+        ("", "E1F0C3A9", "", &[], false, 9 * 86400, 0),
+        ("Pruebas", "A7A7A701", "Tarjeta mágica gen1", &["pruebas"], false, 40 * 86400, 0), // i18n-ok: datos de ejemplo
+        ("Pruebas", "3AF73501", "Portal oficina (otra lectura)", &["pruebas"], false, 41 * 86400, 0), // i18n-ok: datos de ejemplo
+    ];
+    for (folder, uid, label, tags, fav, age, unknown) in specs {
+        let dir = if folder.is_empty() { root.clone() } else { root.join(folder) };
+        let _ = std::fs::create_dir_all(&dir);
+        let p = dir.join(format!("hf-mf-{uid}-{age}-dump.json"));
+        if !p.exists() {
+            let mut d = crate::mock::mock_dump();
+            let _ = d.set_block_hex(0, &format!("{uid}F90804006263646566676869"));
+            for s in 16 - unknown..16 {
+                let t = crate::mifare::trailer_of(s);
+                d.unknown[t] = [true; 16];
+            }
+            let _ = std::fs::write(&p, d.to_json());
+        }
+        app.dumps.refresh();
+        if let Some(i) = app.dumps.index_of(&p) {
+            let e = &mut app.dumps.lib.entries[i];
+            e.label = label.into();
+            e.tags = tags.iter().map(|t| t.to_string()).collect();
+            e.fav = fav;
+            e.created = now - age;
+            e.source = if folder == "Pruebas" { lib::Source::Import } else { lib::Source::Proxmark };
+        }
+    }
+    let d = &mut app.dumps;
+    d.query.clear();
+    d.scope = Scope::All;
+    d.sel.clear();
+    d.confirm_delete = None;
+    d.renaming = None;
+    d.quick_look = false;
+    d.import_report.clear();
+    let p = &mut app.settings.library;
+    *p = lib::Prefs::default();
+    let first = |app: &App| visible(app).first().map(|&i| app.dumps.lib.entries[i].path.clone());
+    match state {
+        "lib-list" => {}
+        "lib-compact" => {
+            p.compact = true;
+            p.group = GroupBy::Date;
+        }
+        "lib-table" => p.view = View::Table,
+        "lib-grid" => p.view = View::Grid,
+        "lib-search" => app.dumps.query = "3af7".into(),
+        "lib-folder" => {
+            app.dumps.scope = Scope::Folder("Oficina".into());
+            p.view = View::Table;
+            p.group = GroupBy::Tag;
+        }
+        "lib-bulk" => {
+            let v = visible(app);
+            app.dumps.sel = v.iter().take(3).map(|&i| app.dumps.lib.entries[i].path.clone()).collect();
+        }
+        "lib-delete" => app.dumps.confirm_delete = first(app).map(|p| vec![p]),
+        "lib-ql" => app.dumps.quick_look = true,
+        _ => {}
+    }
+    app.dumps.focus = first(app);
+    if let Some(f) = app.dumps.focus.clone()
+        && state != "lib-bulk"
+    {
+        app.dumps.sel.insert(f);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn dates() {
-        assert_eq!(super::date(0), "1970-01-01 00:00");
-        assert_eq!(super::date(1_785_628_800), "2026-08-02 00:00");
+    fn densities_and_tiles() {
+        assert_eq!(super::lib_row_h(true), 22.0);
+        assert!(super::lib_row_h(false) > 40.0);
+        assert!(super::tile_side(0) < super::tile_side(1) && super::tile_side(1) < super::tile_side(2));
+        assert_eq!(super::tile_side(9), super::tile_side(2));
     }
 }

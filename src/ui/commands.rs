@@ -467,7 +467,10 @@ fn command_panel(app: &mut App, ui: &mut egui::Ui, cmd: &Command) {
     for (i, o) in cmd.options.iter().enumerate() {
         let Some(lib) = o.library.as_deref() else { continue };
         let want = if lib == "keys" { crate::library::Kind::Keys } else { crate::library::Kind::MifareClassic };
-        let files: Vec<(String, String)> = app.dumps.lib.entries.iter().filter(|e| e.kind == want).map(|e| (e.path.to_string_lossy().to_string(), if e.label.is_empty() { e.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default() } else { e.label.clone() })).collect();
+        // Favoritos primero, luego los más recientes.
+        let mut picks: Vec<&crate::library::Entry> = app.dumps.lib.entries.iter().filter(|e| e.kind == want).collect();
+        picks.sort_by_key(|e| (!e.fav, std::cmp::Reverse(e.created)));
+        let files: Vec<(String, String)> = picks.into_iter().map(|e| (e.path.to_string_lossy().to_string(), format!("{}{}", if e.fav { format!("{} ", crate::icons::STAR) } else { String::new() }, crate::library::display_name(e)))).collect();
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("{}  {}", ic::ARCHIVE, tr!("ovr-from-library", opt = o.display_name()))).small().color(t.muted));
             let Some(st) = app.cmds.form.as_mut() else { return };

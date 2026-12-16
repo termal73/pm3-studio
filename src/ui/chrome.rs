@@ -497,6 +497,14 @@ impl E2e {
                 steps.push((Section::Learn, theme, lang, "learn-gl"));
             }
         }
+        // Biblioteca de volcados: vistas, búsqueda, selección y borrado.
+        for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
+            for lang in [LangPref::Es, LangPref::En] {
+                for st in ["lib-list", "lib-compact", "lib-table", "lib-grid", "lib-search", "lib-folder", "lib-bulk", "lib-delete", "lib-ql"] {
+                    steps.push((Section::Dumps, theme, lang, st));
+                }
+            }
+        }
         if let Some(o) = only {
             steps.retain(|s| format!("{:?}", s.0).to_lowercase().contains(&o) || s.3.contains(&o));
         }
@@ -603,6 +611,7 @@ impl E2e {
                     app.tut.minimized = true;
                     app.learn.query = "clon".into();
                 }
+                s if s.starts_with("lib-") => super::dumps::e2e_state(app, s),
                 "palette" => {
                     app.palette.open = true;
                     app.palette.query = "mf auto".into();

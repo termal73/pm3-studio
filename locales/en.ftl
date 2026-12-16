@@ -504,3 +504,141 @@ clone-gen1-why = Available if the target card answers the gen1a backdoor. Press 
 clone-gen2-why = Available if the target card is a gen2/CUID (Identify shows it).
 restore-normal-tip = Writes the data with the dump keys. Block 0 (UID) does not change.
 confirm-cmd-tip = Full command (click to copy)
+
+# Dump library
+lib-search-hint = Search by name, UID or tag
+lib-n-of-m = { $n } of { $m }
+lib-no-match = Nothing matches the search
+lib-import-tip = Import files or folders: .bin, .eml, .json, .nfc, .mct, .dic. They are copied, never moved. You can also drop them here.
+lib-import-more = (more files)
+lib-import-dup = Already in the library as "{ $other }".
+lib-import-copied = Copied into the library.
+lib-import-summary = Import: { $ok } of { $total } succeeded.
+lib-import-zip = .zip files are not opened yet; extract it first.
+lib-import-big = Too large to be a dump (over 4 MB).
+lib-import-cap = The first { $max } files were imported; the rest were skipped.
+lib-options = View
+lib-sort-by = Sort by
+lib-sort-date = Date
+lib-sort-name = Name
+lib-sort-type = Type
+lib-sort-uid = UID
+lib-sort-size = Size
+lib-desc = Newest or largest first
+lib-pin-favs = Favourites on top
+lib-group-by = Group by
+lib-group-none = None
+lib-group-date = Date
+lib-group-type = Type (LF / HF)
+lib-group-folder = Folder
+lib-group-tag = Tag
+lib-group-uid = UID
+lib-density = Density
+lib-density-comfy = Comfortable
+lib-density-compact = Compact
+lib-tile = Tile size
+lib-columns = Columns
+lib-view-list = List
+lib-view-table = Table
+lib-view-grid = Grid
+lib-col-fav = Favourite
+lib-col-name = Name
+lib-col-type = Type
+lib-col-size = Size
+lib-col-folder = Folder
+lib-col-tags = Tags
+lib-col-source = Source
+lib-col-keys = Keys
+lib-col-dup = Duplicate
+lib-src-pm3 = Proxmark3
+lib-src-flipper = Flipper Zero
+lib-src-import = Imported
+lib-all = All
+lib-favs = Favourites
+lib-root = Main folder
+lib-new-folder = New folder
+lib-folder-name = Folder name
+lib-folder-delete = Delete folder
+lib-folder-delete-tip = Only deleted when empty.
+lib-folder-not-empty = The folder is not empty: move its dumps first.
+lib-tags = Tags
+lib-tag-add = Add a tag and press Enter
+lib-tag-remove = Remove tag
+lib-no-tag = No tag
+lib-no-uid = No UID
+lib-dups = Show duplicates
+lib-dups-tip = Dumps with the same content or the same UID.
+lib-selected = { $n } selected
+lib-deselect = Clear selection
+lib-export-tip = Pick a folder. Names come from the labels and nothing is ever overwritten.
+lib-export-one = Export
+lib-export-summary = Exported { $ok }, copied as is { $copied }, failed { $failed }.
+lib-move-to = Move to
+lib-moved = { $n ->
+    [one] 1 dump moved.
+   *[other] { $n } dumps moved.
+}
+lib-fav = Mark as favourite
+lib-unfav = Remove from favourites
+lib-open-editor = Open in editor
+lib-clone = Clone
+lib-clone-tip = Opens the dump in the clone-to-card section.
+lib-rename = Rename
+lib-duplicate = Duplicate
+lib-copy-suffix = copy
+lib-reveal = Show in folder
+lib-delete-title = { $n ->
+    [one] Move this dump to the trash?
+   *[other] Move { $n } dumps to the trash?
+}
+lib-delete-body = These files go to the system trash. For a few seconds you can undo it here.
+lib-delete-go = Move to trash
+lib-deleted-n = { $n ->
+    [one] Dump moved to the trash.
+   *[other] { $n } dumps moved to the trash.
+}
+lib-undo = Undo
+lib-restored = { $n ->
+    [one] Dump restored.
+   *[other] { $n } dumps restored.
+}
+lib-trash-failed = Could not use the trash ({ $err }). The files are still set aside in the dumps folder.
+lib-ql-hint = Space or Esc to close
+lib-name-empty = Type a name.
+lib-name-long = The name is too long.
+lib-name-chars = The name cannot contain \ / : * ? " < > |
+lib-name-end = The name cannot end with a dot or a space.
+lib-name-reserved = That name is reserved by the system.
+lib-name-same = It is the same name.
+lib-name-taken = A file with that name already exists.
+lib-ago-min = { $n } min ago
+lib-ago-h = { $n } h ago
+lib-yesterday = yesterday
+lib-today = Today
+lib-this-week = This week
+lib-earlier = Earlier
+lib-month-1 = Jan
+lib-month-2 = Feb
+lib-month-3 = Mar
+lib-month-4 = Apr
+lib-month-5 = May
+lib-month-6 = Jun
+lib-month-7 = Jul
+lib-month-8 = Aug
+lib-month-9 = Sep
+lib-month-10 = Oct
+lib-month-11 = Nov
+lib-month-12 = Dec
+pv-keys = Known keys
+pv-values = Value blocks
+pv-mad = MAD directory
+pv-pages = Pages
+pv-data = Data
+pv-fc = Facility code
+pv-cn = Card number
+pv-unknown = Unrecognised format: showing the first bytes.
+pv-unreadable = The file cannot be read.
+pv-key-known = known key
+pv-key-default = factory default
+pv-key-unknown = unknown
+lib-day-yesterday = Yesterday

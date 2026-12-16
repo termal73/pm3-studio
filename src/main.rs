@@ -27,6 +27,7 @@ mod transit;
 mod tutorial;
 mod parse;
 mod platform;
+mod preview;
 mod session;
 mod settings;
 mod sysinfo;

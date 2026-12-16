@@ -30,6 +30,8 @@ pub struct Settings {
     pub port_override: String,
     /// Tutorial: progreso, oferta inicial y ayudas para principiantes.
     pub learn: crate::tutorial::Progress,
+    /// Biblioteca de volcados: vista, orden, agrupación y columnas.
+    pub library: crate::library::Prefs,
 }
 
 impl Default for Settings {
@@ -52,6 +54,7 @@ impl Default for Settings {
             port_override_on: false,
             port_override: String::new(),
             learn: Default::default(),
+            library: Default::default(),
         }
     }
 }

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "What is this?" notes on ten sections (collapsible, can be hidden in Settings) and a searchable glossary of 37 terms with links from the UI.
 - File arguments of commands that load a dump (`hf mf cload`, `restore`, `eload`, `gload` and similar) are prefilled with the last dump read or opened, its key file and size flag, with a note, a Clear button and a UID mismatch warning.
 - MIFARE Classic: "Clone to another card" placed right after key recovery, with target detection and one recommended method; disabled methods explain why.
+- **Dumps library**: list (comfortable or compact), table (sortable, resizable, hideable columns) and grid views over one model; folders with counts and drag and drop, tags with autocomplete, favourites (also first in command file pickers), forgiving UID search with highlights and an "N of M" count, remembered sort and "Group by"; preview pane and Space quick look with a sector key map; rename (F2) with validation that keeps key and companion files together; duplicate; delete to the system trash with a 10 second Undo; multi-select with batch export (names from labels, never overwrites), move and tagging; recursive import with size and count caps that skips content already in the library and never moves the originals; "Show duplicates" by content or UID.
 
 ### Changed
 

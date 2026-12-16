@@ -36,7 +36,7 @@
 - **LF 125/134 kHz**: parsed `lf search` and one panel per protocol with decoded fields, a validated encoder, three-step cloning (detect, write, verify by reading back) to T5577/Q5/EM4305, emulation and batch mode. T5577, EM4x05/4x50/4x70, Hitag and PCF7931 get their own panels (reads, passwords, guarded writes).
 - **HF 13.56 MHz**: `hf search` and one panel per family with a decoded card sheet, a memory map with roles and actions grouped by intent. MIFARE Classic with live `autopwn`, "Clone to another card" right after it (detects the target magic card and suggests the method) and a hex sector editor; NTAG 424 DNA with local SUN verification; DESFire explorer; magic cards; APDU console; NDEF (read, compose, write).
 - **Transit**: read Calypso/Intercode, Clipper, ORCA, Opal, myki, HSL/Waltti and the Suica family, with encrypted data flagged and the holder masked.
-- **Dumps**: library with search and labels, emulation (`eload` + `sim`), export to binary, EML, Iceman JSON, Flipper `.nfc`, MCT, key dictionary and TXT/HTML reports; import by dropping files.
+- **Dumps**: library with a list view (comfortable or compact), a table with sortable and hideable columns, and a grid that shows each card's sector map; folders, tags, favourites, a search that ignores spaces and colons in UIDs, remembered sort and grouping (date, type, folder, tag, UID), a preview without opening the editor (Space for a large view), rename (F2), duplicate, move by dragging onto a folder, delete to the system trash with Undo, multi-select with batch export, folder import that skips what you already have, and "Show duplicates". Emulation (`eload` + `sim`) and export to binary, EML, Iceman JSON, Flipper `.nfc`, MCT, key dictionary and TXT/HTML reports.
 - **Learn**: a hands-on tutorial in six lessons where you do every step in the real interface (also in demo mode, no Proxmark needed), a "What is this?" note on each section and a searchable glossary.
 - **Forms that fill themselves**: commands that load a dump (`cload`, `restore`, `eload`, `gload`…) come with the last dump you read or opened, its key file and the size, with a warning if the UID does not match.
 - **Flipper Zero**: import `.rfid`, `.nfc` and `.picopass` with a per-file result.
@@ -179,7 +179,7 @@ The binary ends up in `target/release/pm3-studio` (`pm3-studio.exe` on Windows).
 | **HF 13.56 MHz** | **MIFARE Classic editor** |
 | ![HF](docs/screenshots/hf.png) | ![MIFARE editor](docs/screenshots/mifare-editor-en.png) |
 | **Transit (Calypso)** | **Dumps** |
-| ![Transit](docs/screenshots/transporte.png) | ![Dumps](docs/screenshots/volcados.png) |
+| ![Transit](docs/screenshots/transporte.png) | ![Dumps](docs/screenshots/dumps-en.png) |
 | **Trace** | **Console** |
 | ![Trace](docs/screenshots/traza.png) | ![Console](docs/screenshots/consola.png) |
 | **Firmware** | **Settings** |

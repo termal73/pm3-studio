@@ -29,6 +29,15 @@ impl Kind {
     }
 }
 
+/// De dónde salió un volcado.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Source {
+    #[default]
+    Proxmark,
+    Flipper,
+    Import,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub path: PathBuf,
@@ -38,10 +47,27 @@ pub struct Entry {
     pub created: u64,
     pub label: String,
     pub notes: String,
+    #[serde(default)]
+    pub fav: bool,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub source: Source,
+    /// Tamaño del fichero en bytes.
+    #[serde(default)]
+    pub size: u64,
+    /// Huella del contenido (FNV-1a 64) con el tamaño y la fecha con que se calculó.
+    #[serde(default)]
+    pub hash: Option<(u64, u64, u64)>,
 }
+
+/// Versión del índice: 0 = sin campo (formato 0.1.0), 1 = favoritos, etiquetas, origen y huella.
+pub const INDEX_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Library {
+    #[serde(default)]
+    pub version: u32,
     pub entries: Vec<Entry>,
 }
 
@@ -59,7 +85,21 @@ pub fn inspect(path: &Path) -> Option<Entry> {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let mk = |kind, uid: Option<String>, card: String| Entry { path: path.to_path_buf(), kind, uid, card, created, label: String::new(), notes: String::new() };
+    let size = data.len() as u64;
+    let mk = |kind, uid: Option<String>, card: String| Entry {
+        path: path.to_path_buf(),
+        kind,
+        uid,
+        card,
+        created,
+        label: String::new(),
+        notes: String::new(),
+        fav: false,
+        tags: Vec::new(),
+        source: Source::Proxmark,
+        size,
+        hash: None,
+    };
     if name.starts_with("lf-t55xx") || name.contains("t55") {
         return Some(mk(Kind::T55xx, None, "T55xx".into()));
     }
@@ -82,7 +122,22 @@ pub fn inspect(path: &Path) -> Option<Entry> {
 
 impl Library {
     pub fn load() -> Library {
-        std::fs::read_to_string(index_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        let mut l: Library = std::fs::read_to_string(index_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        l.migrate();
+        l
+    }
+
+    /// Migra un índice antiguo: los campos nuevos llegan por defecto; se
+    /// rellena el tamaño que faltaba y se marca la versión.
+    pub fn migrate(&mut self) {
+        if self.version < 1 {
+            for e in &mut self.entries {
+                if e.size == 0 {
+                    e.size = std::fs::metadata(&e.path).map(|m| m.len()).unwrap_or(0);
+                }
+            }
+        }
+        self.version = INDEX_VERSION;
     }
 
     pub fn save(&self) {
@@ -91,23 +146,19 @@ impl Library {
         }
     }
 
-    /// Añade los ficheros nuevos de la carpeta de volcados y olvida los borrados.
+    /// Añade los ficheros nuevos de la carpeta de volcados (y sus subcarpetas,
+    /// con límites) y olvida los borrados.
     pub fn refresh(&mut self, dir: &Path) -> bool {
         let before = self.entries.len();
         self.entries.retain(|e| e.path.exists());
         let mut changed = before != self.entries.len();
-        if let Ok(rd) = std::fs::read_dir(dir) {
-            for f in rd.flatten() {
-                let p = f.path();
-                let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-                if !["bin", "eml", "json", "nfc", "mct", "dic", "trace", "picopass"].contains(&ext.as_str()) || self.entries.iter().any(|e| e.path == p) {
-                    continue;
-                }
-                // Los ficheros de claves que genera autopwn acompañan al volcado.
-                if let Some(e) = inspect(&p) {
-                    self.entries.push(e);
-                    changed = true;
-                }
+        for p in scan_files(dir) {
+            if self.entries.iter().any(|e| e.path == p) || is_companion(&p) {
+                continue;
+            }
+            if let Some(e) = inspect(&p) {
+                self.entries.push(e);
+                changed = true;
             }
         }
         self.entries.sort_by_key(|a| std::cmp::Reverse(a.created));
@@ -119,25 +170,640 @@ impl Library {
         self.entries.insert(0, e);
     }
 
-    pub fn filter(&self, q: &str) -> Vec<usize> {
-        let q = q.to_lowercase();
-        (0..self.entries.len())
-            .filter(|&i| {
-                let e = &self.entries[i];
-                q.is_empty()
-                    || e.label.to_lowercase().contains(&q)
-                    || e.notes.to_lowercase().contains(&q)
-                    || e.card.to_lowercase().contains(&q)
-                    || e.uid.as_deref().unwrap_or("").to_lowercase().contains(&q)
-                    || e.path.to_string_lossy().to_lowercase().contains(&q)
-            })
-            .collect()
+    /// Etiquetas en uso, ordenadas, para autocompletar y filtrar.
+    pub fn all_tags(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.entries.iter().flat_map(|e| e.tags.iter().cloned()).collect();
+        v.sort_by_key(|t| t.to_lowercase());
+        v.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        v
     }
 
-    pub fn delete(&mut self, i: usize) -> std::io::Result<()> {
-        let e = self.entries.remove(i);
-        std::fs::remove_file(e.path)
+    /// Calcula (o reutiliza) la huella de cada volcado; se invalida si cambian tamaño o fecha.
+    pub fn ensure_hashes(&mut self) {
+        for e in &mut self.entries {
+            let Ok(m) = std::fs::metadata(&e.path) else { continue };
+            let mt = mtime(&m);
+            if e.hash.is_some_and(|(_, sz, t)| sz == m.len() && t == mt) {
+                continue;
+            }
+            if let Ok(b) = std::fs::read(&e.path) {
+                e.hash = Some((fnv64(&b), m.len(), mt));
+                e.size = m.len();
+            }
+        }
     }
+
+    /// Grupos de duplicados exactos (misma huella) y de mismo UID con contenido distinto.
+    pub fn duplicates(&self) -> (Vec<Vec<usize>>, Vec<Vec<usize>>) {
+        let mut by_hash: std::collections::BTreeMap<u64, Vec<usize>> = Default::default();
+        let mut by_uid: std::collections::BTreeMap<String, Vec<usize>> = Default::default();
+        for (i, e) in self.entries.iter().enumerate() {
+            if let Some((h, _, _)) = e.hash {
+                by_hash.entry(h).or_default().push(i);
+            }
+            if let Some(u) = e.uid.as_deref().filter(|u| !u.is_empty()) {
+                by_uid.entry(norm_uid(u)).or_default().push(i);
+            }
+        }
+        let exact: Vec<Vec<usize>> = by_hash.into_values().filter(|v| v.len() > 1).collect();
+        let same_uid = by_uid
+            .into_values()
+            .filter(|v| v.len() > 1)
+            .filter(|v| {
+                // Solo si hay al menos dos contenidos distintos con ese UID.
+                let mut hs: Vec<Option<u64>> = v.iter().map(|&i| self.entries[i].hash.map(|h| h.0)).collect();
+                hs.sort();
+                hs.dedup();
+                hs.len() > 1
+            })
+            .collect();
+        (exact, same_uid)
+    }
+}
+
+fn mtime(m: &std::fs::Metadata) -> u64 {
+    m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// FNV-1a de 64 bits: huella rápida para detectar duplicados (se confirma comparando bytes).
+pub fn fnv64(b: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for x in b {
+        h ^= *x as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+pub const EXTS: [&str; 8] = ["bin", "eml", "json", "nfc", "mct", "dic", "trace", "picopass"];
+/// Límites del recorrido de carpetas (biblioteca e importación).
+pub const MAX_DEPTH: usize = 4;
+pub const MAX_FILES: usize = 5000;
+pub const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Ficheros de volcado bajo `dir`, recorriendo subcarpetas con límites.
+pub fn scan_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![(dir.to_path_buf(), 0usize)];
+    while let Some((d, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for f in rd.flatten() {
+            let p = f.path();
+            let Ok(ft) = f.file_type() else { continue };
+            if ft.is_dir() {
+                let hidden = p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
+                if depth < MAX_DEPTH && !hidden {
+                    stack.push((p, depth + 1));
+                }
+            } else if ft.is_file() {
+                let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+                if EXTS.contains(&ext.as_str()) && f.metadata().is_ok_and(|m| m.len() <= MAX_FILE_BYTES) {
+                    out.push(p);
+                    if out.len() >= MAX_FILES {
+                        return out;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Ficheros que acompañan a otro y no son entradas propias: el `-key.bin`
+/// de autopwn y las copias `.eml`/`.json` de un `-dump.bin` que existe.
+pub fn is_companion(p: &Path) -> bool {
+    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let lower = name.to_lowercase();
+    if lower.ends_with("-key.bin") {
+        return true;
+    }
+    for ext in [".eml", ".json"] {
+        if let Some(stem) = lower.strip_suffix(ext)
+            && stem.ends_with("-dump")
+        {
+            let bin = p.with_file_name(format!("{}.bin", &name[..stem.len()]));
+            if bin.exists() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// El volcado y sus ficheros hermanos que existen (otras extensiones y el de claves).
+pub fn siblings(p: &Path) -> Vec<PathBuf> {
+    let mut v = vec![p.to_path_buf()];
+    let Some(stem) = p.file_stem().map(|s| s.to_string_lossy().to_string()) else { return v };
+    let base = stem.strip_suffix("-dump").unwrap_or(&stem).to_string();
+    let mut cands: Vec<String> = ["bin", "eml", "json"].iter().map(|e| format!("{stem}.{e}")).collect();
+    cands.push(format!("{base}-key.bin"));
+    for c in cands {
+        let q = p.with_file_name(&c);
+        if q != p && q.exists() && !v.contains(&q) {
+            v.push(q);
+        }
+    }
+    v
+}
+
+/// UID normalizado para comparar: sin espacios, dos puntos ni guiones, en mayúsculas.
+pub fn norm_uid(s: &str) -> String {
+    s.chars().filter(|c| c.is_ascii_hexdigit()).map(|c| c.to_ascii_uppercase()).collect()
+}
+
+/// ¿Coincide la entrada con la búsqueda? UID tolerante (formato y parcial),
+/// nombre, etiqueta, tipo, etiquetas y nombre de fichero.
+pub fn matches(e: &Entry, q: &str) -> bool {
+    let q = q.trim().to_lowercase();
+    if q.is_empty() {
+        return true;
+    }
+    let file = e.path.file_name().map(|f| f.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let nq = norm_uid(&q);
+    let hexish = !nq.is_empty() && q.chars().all(|c| c.is_ascii_hexdigit() || " :-".contains(c));
+    (hexish && e.uid.as_deref().is_some_and(|u| norm_uid(u).contains(&nq)))
+        || e.label.to_lowercase().contains(&q)
+        || e.notes.to_lowercase().contains(&q)
+        || e.card.to_lowercase().contains(&q)
+        || file.contains(&q)
+        || e.tags.iter().any(|t| t.to_lowercase().contains(&q))
+}
+
+/// Tramos (inicio, fin en bytes) de `text` donde aparece `q`, sin distinguir mayúsculas.
+pub fn highlight(text: &str, q: &str) -> Vec<(usize, usize)> {
+    let q = q.trim().to_lowercase();
+    if q.is_empty() {
+        return vec![];
+    }
+    let lower = text.to_lowercase();
+    if lower.len() != text.len() {
+        return vec![];
+    }
+    lower.match_indices(&q).map(|(i, m)| (i, i + m.len())).collect()
+}
+
+/// Nombre visible: la etiqueta o, si no hay, el nombre del fichero.
+pub fn display_name(e: &Entry) -> String {
+    if e.label.trim().is_empty() { e.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default() } else { e.label.clone() }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SortKey {
+    #[default]
+    Date,
+    Name,
+    Type,
+    Uid,
+    Size,
+}
+
+impl SortKey {
+    pub const ALL: [SortKey; 5] = [SortKey::Date, SortKey::Name, SortKey::Type, SortKey::Uid, SortKey::Size];
+    pub fn key(self) -> &'static str {
+        match self {
+            SortKey::Date => "lib-sort-date",
+            SortKey::Name => "lib-sort-name",
+            SortKey::Type => "lib-sort-type",
+            SortKey::Uid => "lib-sort-uid",
+            SortKey::Size => "lib-sort-size",
+        }
+    }
+}
+
+/// Ordena las filas; los favoritos fijados van primero si `pin_favs`.
+pub fn sort_rows(entries: &[Entry], rows: &mut [usize], key: SortKey, desc: bool, pin_favs: bool) {
+    rows.sort_by(|&a, &b| {
+        let (x, y) = (&entries[a], &entries[b]);
+        let ord = match key {
+            SortKey::Date => x.created.cmp(&y.created),
+            SortKey::Name => display_name(x).to_lowercase().cmp(&display_name(y).to_lowercase()),
+            SortKey::Type => x.card.to_lowercase().cmp(&y.card.to_lowercase()),
+            SortKey::Uid => norm_uid(x.uid.as_deref().unwrap_or("")).cmp(&norm_uid(y.uid.as_deref().unwrap_or(""))),
+            SortKey::Size => x.size.cmp(&y.size),
+        };
+        let ord = if desc { ord.reverse() } else { ord };
+        let fav = if pin_favs { y.fav.cmp(&x.fav) } else { std::cmp::Ordering::Equal };
+        fav.then(ord).then_with(|| y.created.cmp(&x.created))
+    });
+}
+
+/// Agrupación por fecha relativa al día local.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DateGroup {
+    Today,
+    Yesterday,
+    ThisWeek,
+    Earlier,
+}
+
+impl DateGroup {
+    pub fn key(self) -> &'static str {
+        match self {
+            DateGroup::Today => "lib-today",
+            DateGroup::Yesterday => "lib-day-yesterday",
+            DateGroup::ThisWeek => "lib-this-week",
+            DateGroup::Earlier => "lib-earlier",
+        }
+    }
+}
+
+/// Día local (días desde 1970) de un instante, con el desfase UTC dado en segundos.
+pub fn local_day(secs: u64, offset: i64) -> i64 {
+    (secs as i64 + offset).div_euclid(86400)
+}
+
+pub fn date_group(secs: u64, now: u64, offset: i64) -> DateGroup {
+    let (d, today) = (local_day(secs, offset), local_day(now, offset));
+    match today - d {
+        i64::MIN..=0 => DateGroup::Today,
+        1 => DateGroup::Yesterday,
+        2..=6 => DateGroup::ThisWeek,
+        _ => DateGroup::Earlier,
+    }
+}
+
+/// (año, mes, día) de un día civil (días desde 1970).
+pub fn civil(days: i64) -> (i64, u32, u32) {
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Fecha para personas: "hace 5 min", "hace 3 h", "ayer 14:30" o "12 dic 2026 14:30".
+/// `months` son las abreviaturas del idioma; `words` = (ahora, min, h, ayer).
+pub fn human_date(secs: u64, now: u64, offset: i64, months: &[String; 12], words: (&str, &str, &str, &str)) -> String {
+    let local = secs as i64 + offset;
+    let hm = format!("{:02}:{:02}", local.rem_euclid(86400) / 3600, local.rem_euclid(3600) / 60);
+    let age = now.saturating_sub(secs);
+    if age < 60 {
+        return words.0.to_string();
+    }
+    if age < 3600 {
+        return words.1.replace("{n}", &(age / 60).to_string());
+    }
+    match date_group(secs, now, offset) {
+        DateGroup::Today => words.2.replace("{n}", &(age / 3600).to_string()),
+        DateGroup::Yesterday => format!("{} {hm}", words.3),
+        _ => {
+            let (y, m, d) = civil(local_day(secs, offset));
+            format!("{d} {} {y} {hm}", months[(m - 1) as usize])
+        }
+    }
+}
+
+/// Valida un nombre nuevo para un volcado (sin extensión). Devuelve la clave del error.
+pub fn validate_name(name: &str) -> Result<String, &'static str> {
+    let n = name.trim();
+    if n.is_empty() || n == "." || n == ".." {
+        return Err("lib-name-empty");
+    }
+    if n.chars().count() > 120 {
+        return Err("lib-name-long");
+    }
+    if n.chars().any(|c| c.is_control() || "/\\:*?\"<>|".contains(c)) {
+        return Err("lib-name-chars");
+    }
+    if n.ends_with('.') || n.ends_with(' ') {
+        return Err("lib-name-end");
+    }
+    let stem = n.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit() && stem.as_bytes()[3] != b'0');
+    if reserved {
+        return Err("lib-name-reserved");
+    }
+    Ok(n.to_string())
+}
+
+/// Nombre de fichero seguro a partir de una etiqueta libre (exportación).
+pub fn sanitize(name: &str) -> String {
+    let s: String = name.trim().chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    let s = s.trim_end_matches(['.', ' ']).to_string();
+    match validate_name(&s) {
+        Ok(v) => v,
+        Err(_) if s.is_empty() => "dump".into(),
+        Err(_) => format!("_{s}"),
+    }
+}
+
+/// Primer nombre libre: `base.ext`, `base (2).ext`, `base (3).ext`…
+pub fn free_name(dir: &Path, base: &str, ext: &str, taken: &dyn Fn(&Path) -> bool) -> PathBuf {
+    let mut p = dir.join(format!("{base}.{ext}"));
+    let mut n = 2;
+    while taken(&p) {
+        p = dir.join(format!("{base} ({n}).{ext}"));
+        n += 1;
+    }
+    p
+}
+
+/// ¿Está `p` dentro de `root`? (tras resolver `..` y enlaces).
+pub fn confined(p: &Path, root: &Path) -> bool {
+    match (p.canonicalize(), root.canonicalize()) {
+        (Ok(a), Ok(b)) => a.starts_with(&b) && a != b,
+        _ => false,
+    }
+}
+
+/// Renombra un volcado y sus hermanos: el nombre nuevo sustituye a la raíz
+/// común (`X-dump.bin` y `X-key.bin` pasan a `Nuevo-dump.bin` y `Nuevo-key.bin`).
+/// Comprueba antes que ningún destino existe. Devuelve (viejo, nuevo) por fichero.
+pub fn rename_plan(p: &Path, new_name: &str) -> Result<Vec<(PathBuf, PathBuf)>, &'static str> {
+    let new = validate_name(new_name)?;
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).ok_or("lib-name-empty")?;
+    let base = stem.strip_suffix("-dump").unwrap_or(&stem).to_string();
+    let new_base = new.strip_suffix("-dump").unwrap_or(&new).to_string();
+    let mut plan = Vec::new();
+    for s in siblings(p) {
+        let name = s.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let renamed = if let Some(rest) = name.strip_prefix(&base) { format!("{new_base}{rest}") } else { continue };
+        plan.push((s.clone(), s.with_file_name(renamed)));
+    }
+    if plan.iter().all(|(a, b)| a == b) {
+        return Err("lib-name-same");
+    }
+    for (a, b) in &plan {
+        if a != b && b.exists() && !a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()) {
+            return Err("lib-name-taken");
+        }
+    }
+    Ok(plan)
+}
+
+/// Aplica un plan de renombrado; si un paso falla, deshace los anteriores.
+pub fn apply_moves(plan: &[(PathBuf, PathBuf)]) -> std::io::Result<()> {
+    for (i, (a, b)) in plan.iter().enumerate() {
+        if let Err(e) = std::fs::rename(a, b) {
+            for (x, y) in plan[..i].iter().rev() {
+                let _ = std::fs::rename(y, x);
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+/// Plan para duplicar con sufijo " (copia)" (o el texto dado), con los hermanos.
+pub fn duplicate_plan(p: &Path, suffix: &str) -> Vec<(PathBuf, PathBuf)> {
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let base = stem.strip_suffix("-dump").unwrap_or(&stem).to_string();
+    let mut n = 1;
+    loop {
+        let tag = if n == 1 { format!(" ({suffix})") } else { format!(" ({suffix} {n})") };
+        let new_base = format!("{base}{tag}");
+        let plan: Vec<(PathBuf, PathBuf)> = siblings(p)
+            .into_iter()
+            .filter_map(|s| {
+                let name = s.file_name()?.to_string_lossy().to_string();
+                let rest = name.strip_prefix(&base)?.to_string();
+                Some((s.clone(), s.with_file_name(format!("{new_base}{rest}"))))
+            })
+            .collect();
+        if plan.iter().all(|(_, b)| !b.exists()) {
+            return plan;
+        }
+        n += 1;
+    }
+}
+
+/// Mueve un volcado y sus hermanos a otra carpeta (sin pisar nada).
+pub fn move_plan(p: &Path, dest: &Path) -> Result<Vec<(PathBuf, PathBuf)>, &'static str> {
+    let plan: Vec<(PathBuf, PathBuf)> = siblings(p).into_iter().filter_map(|s| Some((s.clone(), dest.join(s.file_name()?)))).collect();
+    if plan.iter().any(|(a, b)| a != b && b.exists()) {
+        return Err("lib-name-taken");
+    }
+    Ok(plan)
+}
+
+/// Aparta ficheros a una carpeta de espera (para poder deshacer un borrado).
+/// Si algo falla, devuelve los ya movidos a su sitio.
+pub fn hold(paths: &[PathBuf], hold_dir: &Path) -> std::io::Result<Vec<(PathBuf, PathBuf)>> {
+    let mut n = 0;
+    let mut slot = hold_dir.join(format!("{}", std::process::id()));
+    while slot.exists() {
+        n += 1;
+        slot = hold_dir.join(format!("{}-{n}", std::process::id()));
+    }
+    std::fs::create_dir_all(&slot)?;
+    let plan: Vec<(PathBuf, PathBuf)> = paths.iter().filter_map(|p| Some((p.clone(), slot.join(p.file_name()?)))).collect();
+    apply_moves(&plan)?;
+    Ok(plan)
+}
+
+/// Deshace `hold`: cada fichero vuelve a su ruta original.
+pub fn restore(items: &[(PathBuf, PathBuf)]) -> std::io::Result<()> {
+    let back: Vec<(PathBuf, PathBuf)> = items.iter().map(|(a, b)| (b.clone(), a.clone())).collect();
+    apply_moves(&back)?;
+    if let Some(dir) = items.first().and_then(|x| x.1.parent()) {
+        let _ = std::fs::remove_dir(dir);
+    }
+    Ok(())
+}
+
+/// Ficheros a importar desde lo soltado o elegido: carpetas recorridas con
+/// límites de profundidad, número y tamaño. Devuelve también lo descartado.
+pub fn collect_import(paths: &[PathBuf]) -> (Vec<PathBuf>, Vec<(String, &'static str)>) {
+    let mut files = Vec::new();
+    let mut skipped = Vec::new();
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    for p in paths {
+        if p.is_dir() {
+            files.extend(scan_files(p));
+        } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+            skipped.push((name(p), "lib-import-zip"));
+        } else if std::fs::metadata(p).is_ok_and(|m| m.len() > MAX_FILE_BYTES) {
+            skipped.push((name(p), "lib-import-big"));
+        } else if p.is_file() {
+            files.push(p.clone());
+        }
+        if files.len() >= MAX_FILES {
+            files.truncate(MAX_FILES);
+            skipped.push((String::new(), "lib-import-cap"));
+            break;
+        }
+    }
+    (files, skipped)
+}
+
+/// ¿Ya hay en la biblioteca un volcado con exactamente estos bytes?
+pub fn find_same(entries: &[Entry], bytes: &[u8]) -> Option<usize> {
+    let h = fnv64(bytes);
+    entries.iter().position(|e| e.hash.is_some_and(|x| x.0 == h) && std::fs::read(&e.path).is_ok_and(|b| b == bytes))
+}
+
+/// Nombre de exportación para una entrada: su etiqueta saneada (o el nombre
+/// del fichero), sin repetir ninguno de `used`.
+pub fn export_name(e: &Entry, ext: &str, used: &mut std::collections::HashSet<String>) -> String {
+    let base = if e.label.trim().is_empty() { e.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "dump".into()) } else { sanitize(&e.label) };
+    let mut name = format!("{base}.{ext}");
+    let mut n = 2;
+    while !used.insert(name.to_lowercase()) {
+        name = format!("{base} ({n}).{ext}");
+        n += 1;
+    }
+    name
+}
+
+/// Carpetas bajo la de volcados (rutas relativas), con el número de volcados de cada una.
+pub fn folder_counts(entries: &[Entry], root: &Path) -> Vec<(PathBuf, usize)> {
+    let mut m: std::collections::BTreeMap<PathBuf, usize> = Default::default();
+    let mut stack = vec![(root.to_path_buf(), 0)];
+    while let Some((d, depth)) = stack.pop() {
+        if let Ok(rd) = std::fs::read_dir(&d) {
+            for f in rd.flatten() {
+                let p = f.path();
+                if f.file_type().is_ok_and(|t| t.is_dir()) && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) && depth < MAX_DEPTH {
+                    if let Ok(rel) = p.strip_prefix(root) {
+                        m.entry(rel.to_path_buf()).or_insert(0);
+                    }
+                    stack.push((p, depth + 1));
+                }
+            }
+        }
+    }
+    for e in entries {
+        if let Some(parent) = e.path.parent().and_then(|x| x.strip_prefix(root).ok())
+            && !parent.as_os_str().is_empty()
+        {
+            *m.entry(parent.to_path_buf()).or_insert(0) += 1;
+        }
+    }
+    m.into_iter().collect()
+}
+
+/// Carpeta (relativa) de una entrada; vacía si está en la raíz.
+pub fn folder_of(e: &Entry, root: &Path) -> PathBuf {
+    e.path.parent().and_then(|x| x.strip_prefix(root).ok()).map(Path::to_path_buf).unwrap_or_default()
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum View {
+    #[default]
+    List,
+    Table,
+    Grid,
+}
+
+/// Preferencias de la biblioteca que se recuerdan (en `config.json`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    pub view: View,
+    pub compact: bool,
+    pub sort: SortKey,
+    pub desc: bool,
+    pub group: GroupBy,
+    pub pin_favs: bool,
+    /// Tamaño de tesela de la cuadrícula: 0 = S, 1 = M, 2 = L.
+    pub tile: u8,
+    /// Columnas ocultas de la tabla (por clave).
+    pub hidden_cols: Vec<String>,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs { view: View::List, compact: false, sort: SortKey::Date, desc: true, group: GroupBy::None, pin_favs: true, tile: 1, hidden_cols: vec!["source".into(), "folder".into()] }
+    }
+}
+
+/// Columnas de la tabla: (clave, clave i18n de la cabecera, ¿se puede ocultar?).
+pub const COLUMNS: [(&str, &str, bool); 11] = [
+    ("fav", "lib-col-fav", false),
+    ("name", "lib-col-name", false),
+    ("type", "lib-col-type", true),
+    ("uid", "col-uid", true),
+    ("size", "lib-col-size", true),
+    ("date", "col-date", true),
+    ("folder", "lib-col-folder", true),
+    ("tags", "lib-col-tags", true),
+    ("source", "lib-col-source", true),
+    ("keys", "lib-col-keys", true),
+    ("dup", "lib-col-dup", true),
+];
+
+/// Clave de orden asociada a una columna (para ordenar pulsando la cabecera).
+pub fn column_sort(col: &str) -> Option<SortKey> {
+    Some(match col {
+        "name" => SortKey::Name,
+        "type" => SortKey::Type,
+        "uid" => SortKey::Uid,
+        "size" => SortKey::Size,
+        "date" => SortKey::Date,
+        _ => return None,
+    })
+}
+
+/// Agrupar la lista por un criterio.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GroupBy {
+    #[default]
+    None,
+    Date,
+    Type,
+    Folder,
+    Tag,
+    Uid,
+}
+
+impl GroupBy {
+    pub const ALL: [GroupBy; 6] = [GroupBy::None, GroupBy::Date, GroupBy::Type, GroupBy::Folder, GroupBy::Tag, GroupBy::Uid];
+    pub fn key(self) -> &'static str {
+        match self {
+            GroupBy::None => "lib-group-none",
+            GroupBy::Date => "lib-group-date",
+            GroupBy::Type => "lib-group-type",
+            GroupBy::Folder => "lib-group-folder",
+            GroupBy::Tag => "lib-group-tag",
+            GroupBy::Uid => "lib-group-uid",
+        }
+    }
+}
+
+/// Clave de grupo de una entrada. Las de fecha empiezan por un dígito de
+/// orden para que Hoy vaya antes que Ayer; las de tipo, por LF/HF.
+pub fn group_keys(e: &Entry, by: GroupBy, root: &Path, now: u64, offset: i64) -> Vec<String> {
+    match by {
+        GroupBy::None => vec![String::new()],
+        GroupBy::Date => vec![format!("{}", date_group(e.created, now, offset) as u8)],
+        GroupBy::Type => {
+            let band = if is_lf(e) { "LF" } else { "HF" };
+            vec![format!("{band} / {}", e.card)]
+        }
+        GroupBy::Folder => vec![folder_of(e, root).to_string_lossy().to_string()],
+        GroupBy::Tag if e.tags.is_empty() => vec![String::new()],
+        GroupBy::Tag => e.tags.clone(),
+        GroupBy::Uid => vec![e.uid.as_deref().map(norm_uid).unwrap_or_default()],
+    }
+}
+
+/// ¿Es una tarjeta de baja frecuencia (125/134 kHz)?
+pub fn is_lf(e: &Entry) -> bool {
+    let c = e.card.to_lowercase();
+    matches!(e.kind, Kind::T55xx) || ["lf", "em4", "em410", "hid prox", "t55", "indala", "awid", "fdx", "hitag", "ioprox", "125 khz", "134 khz", ".rfid"].iter().any(|k| c.contains(k))
+}
+
+/// Agrupa filas ya ordenadas, conservando el orden dentro de cada grupo.
+/// Los grupos se ordenan por su clave (vacía al final).
+pub fn group_rows(entries: &[Entry], rows: &[usize], by: GroupBy, root: &Path, now: u64, offset: i64) -> Vec<(String, Vec<usize>)> {
+    let mut m: std::collections::BTreeMap<(bool, String), Vec<usize>> = Default::default();
+    for &i in rows {
+        for k in group_keys(&entries[i], by, root, now, offset) {
+            m.entry((k.is_empty(), k)).or_default().push(i);
+        }
+    }
+    m.into_iter().map(|((_, k), v)| (k, v)).collect()
+}
+
+/// Columnas de una cuadrícula para un ancho y lado de tesela dados.
+pub fn grid_columns(width: f32, tile: f32, gap: f32) -> usize {
+    (((width + gap) / (tile + gap)).floor() as usize).max(1)
 }
 
 #[cfg(test)]
@@ -158,10 +824,283 @@ mod tests {
         let mfc = lib.entries.iter().position(|e| e.kind == Kind::MifareClassic).unwrap();
         assert_eq!(lib.entries[mfc].uid.as_deref(), Some("3AF73501"));
         lib.entries[mfc].label = "Portal".into();
-        assert_eq!(lib.filter("portal"), vec![mfc]);
-        assert_eq!(lib.filter("3af7").len(), 1);
-        lib.delete(mfc).unwrap();
-        assert!(!dir.join("hf-mf-3AF73501-dump.bin").exists());
+        assert!(matches(&lib.entries[mfc], "portal"));
+        assert_eq!(lib.entries.iter().filter(|e| matches(e, "3af7")).count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("pm3-studio-libt-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn entry(path: &str, card: &str, uid: Option<&str>, created: u64) -> Entry {
+        Entry {
+            path: PathBuf::from(path),
+            kind: Kind::MifareClassic,
+            uid: uid.map(Into::into),
+            card: card.into(),
+            created,
+            label: String::new(),
+            notes: String::new(),
+            fav: false,
+            tags: vec![],
+            source: Source::Proxmark,
+            size: 1024,
+            hash: None,
+        }
+    }
+
+    #[test]
+    fn names_are_validated() {
+        assert_eq!(validate_name("  Portal casa "), Ok("Portal casa".into()));
+        for (bad, why) in [("", "lib-name-empty"), ("a/b", "lib-name-chars"), ("a\\b", "lib-name-chars"), ("x:y", "lib-name-chars"), ("q?", "lib-name-chars"), ("dot.", "lib-name-end"), ("CON", "lib-name-reserved"), ("nul.txt", "lib-name-reserved"), ("com3", "lib-name-reserved"), ("LPT9", "lib-name-reserved")] {
+            assert_eq!(validate_name(bad), Err(why), "{bad}");
+        }
+        assert!(validate_name("COM0").is_ok() && validate_name("console").is_ok());
+        assert!(validate_name(&"x".repeat(121)).is_err());
+        assert_eq!(sanitize("Portal: casa/1"), "Portal_ casa_1");
+        assert_eq!(sanitize("   "), "dump");
+        assert_eq!(sanitize("CON"), "_CON");
+    }
+
+    #[test]
+    fn rename_moves_siblings_and_refuses_collisions() {
+        let d = tmp("ren");
+        for f in ["hf-mf-AA-dump.bin", "hf-mf-AA-dump.eml", "hf-mf-AA-dump.json", "hf-mf-AA-key.bin", "other.bin"] {
+            std::fs::write(d.join(f), [1u8]).unwrap();
+        }
+        let p = d.join("hf-mf-AA-dump.bin");
+        assert_eq!(siblings(&p).len(), 4);
+        assert!(is_companion(&d.join("hf-mf-AA-key.bin")) && is_companion(&d.join("hf-mf-AA-dump.eml")));
+        assert!(!is_companion(&p));
+        std::fs::write(d.join("other-key.bin"), [1u8]).unwrap();
+        assert_eq!(rename_plan(&p, "other"), Err("lib-name-taken"));
+        let plan = rename_plan(&p, "Portal").unwrap();
+        apply_moves(&plan).unwrap();
+        for f in ["Portal-dump.bin", "Portal-dump.eml", "Portal-dump.json", "Portal-key.bin"] {
+            assert!(d.join(f).exists(), "{f}");
+        }
+        assert!(!p.exists());
+        assert_eq!(rename_plan(&d.join("Portal-dump.bin"), "Portal"), Err("lib-name-same"));
+        assert_eq!(rename_plan(&d.join("Portal-dump.bin"), "a|b"), Err("lib-name-chars"));
+        // Duplicar: "(copia)" con los hermanos, y numerado si ya existe.
+        let dup = duplicate_plan(&d.join("Portal-dump.bin"), "copia");
+        assert_eq!(dup.len(), 4);
+        assert!(dup.iter().any(|(_, b)| b.ends_with("Portal (copia)-key.bin")));
+        for (a, b) in &dup {
+            std::fs::copy(a, b).unwrap();
+        }
+        assert!(duplicate_plan(&d.join("Portal-dump.bin"), "copia").iter().all(|(_, b)| b.to_string_lossy().contains("(copia 2)")));
+        // Mover a una subcarpeta.
+        let sub = d.join("Casa");
+        std::fs::create_dir_all(&sub).unwrap();
+        let mv = move_plan(&d.join("Portal-dump.bin"), &sub).unwrap();
+        apply_moves(&mv).unwrap();
+        assert!(sub.join("Portal-key.bin").exists());
+        assert!(confined(&sub.join("Portal-dump.bin"), &d));
+        assert!(!confined(&d, &d));
+        assert!(!confined(&std::env::temp_dir(), &d));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn sort_keys_and_favourites() {
+        let mut es = vec![entry("b.bin", "NTAG215", Some("04:AA"), 30), entry("a.bin", "MIFARE Classic 1K", Some("3A F7"), 10), entry("c.bin", "EM4100", None, 20)];
+        es[2].size = 5;
+        es[0].fav = true;
+        let mut rows = vec![0, 1, 2];
+        sort_rows(&es, &mut rows, SortKey::Date, true, false);
+        assert_eq!(rows, vec![0, 2, 1]);
+        sort_rows(&es, &mut rows, SortKey::Name, false, false);
+        assert_eq!(rows, vec![1, 0, 2]);
+        sort_rows(&es, &mut rows, SortKey::Type, false, false);
+        assert_eq!(rows, vec![2, 1, 0]);
+        sort_rows(&es, &mut rows, SortKey::Size, false, false);
+        assert_eq!(rows[0], 2);
+        sort_rows(&es, &mut rows, SortKey::Uid, false, false);
+        assert_eq!(rows, vec![2, 0, 1], "UID normalizado: vacío, 04AA, 3AF7");
+        sort_rows(&es, &mut rows, SortKey::Date, false, true);
+        assert_eq!(rows[0], 0, "favorito fijado arriba");
+    }
+
+    #[test]
+    fn search_is_forgiving_with_uids() {
+        let mut e = entry("C:/d/hf-mf-3AF73501-dump.bin", "MIFARE Classic 1K", Some("3AF73501"), 0);
+        e.label = "Portal casa".into();
+        e.tags = vec!["oficina".into()];
+        for q in ["3af7", "3A:F7:35", "3a-f7 35 01", "F735", "portal", "CASA", "classic", "dump.bin", "ofi", ""] {
+            assert!(matches(&e, q), "{q}");
+        }
+        for q in ["3B", "ntag", "garaje"] {
+            assert!(!matches(&e, q), "{q}");
+        }
+        assert_eq!(highlight("Portal casa", "CASA"), vec![(7, 11)]);
+        assert!(highlight("x", "").is_empty());
+    }
+
+    #[test]
+    fn dates_and_groups() {
+        let months: [String; 12] = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"].map(String::from);
+        let w = ("ahora", "hace {n} min", "hace {n} h", "ayer");
+        // 2026-12-17 12:00 UTC; local UTC+1.
+        let now = 1_797_508_800;
+        assert_eq!(civil(local_day(now, 0)), (2026, 12, 17));
+        assert_eq!(human_date(now - 30, now, 3600, &months, w), "ahora");
+        assert_eq!(human_date(now - 300, now, 3600, &months, w), "hace 5 min");
+        assert_eq!(human_date(now - 3 * 3600, now, 3600, &months, w), "hace 3 h");
+        assert_eq!(human_date(now - 86400, now, 3600, &months, w), "ayer 13:00");
+        assert_eq!(human_date(now - 5 * 86400, now, 3600, &months, w), "12 dic 2026 13:00");
+        assert_eq!(date_group(now - 3600, now, 3600), DateGroup::Today);
+        assert_eq!(date_group(now - 86400, now, 3600), DateGroup::Yesterday);
+        assert_eq!(date_group(now - 4 * 86400, now, 3600), DateGroup::ThisWeek);
+        assert_eq!(date_group(now - 30 * 86400, now, 3600), DateGroup::Earlier);
+        // El desfase cambia el día local: 23:30 UTC del 16 es ya el 17 en UTC+1.
+        let late = 1_797_463_800; // 2026-12-16 23:30 UTC
+        assert_eq!(civil(local_day(late, 0)), (2026, 12, 16));
+        assert_eq!(civil(local_day(late, 3600)), (2026, 12, 17));
+        assert_eq!(civil(local_day(951_782_400, 0)), (2000, 2, 29), "bisiesto");
+    }
+
+    #[test]
+    fn grouping_keeps_order_inside_groups() {
+        let root = PathBuf::from("/d");
+        let now = 1_797_508_800;
+        let mut es = vec![entry("/d/a.bin", "MIFARE Classic 1K", Some("AA"), now - 60), entry("/d/Casa/b.bin", "EM4100", Some("aa"), now - 86400), entry("/d/c.bin", "MIFARE Classic 1K", None, now - 40 * 86400)];
+        es[0].tags = vec!["casa".into(), "llaves".into()];
+        let rows = vec![2, 0, 1];
+        let g = group_rows(&es, &rows, GroupBy::Date, &root, now, 0);
+        assert_eq!(g.iter().map(|x| x.1.clone()).collect::<Vec<_>>(), vec![vec![0], vec![1], vec![2]]);
+        let g = group_rows(&es, &rows, GroupBy::Type, &root, now, 0);
+        assert_eq!(g.len(), 2);
+        assert_eq!(g[0].1, vec![2, 0], "orden conservado dentro del grupo");
+        let g = group_rows(&es, &rows, GroupBy::Tag, &root, now, 0);
+        assert_eq!(g.last().unwrap().0, "", "sin etiqueta al final");
+        assert_eq!(g.len(), 3);
+        let g = group_rows(&es, &rows, GroupBy::Uid, &root, now, 0);
+        assert_eq!(g[0].1, vec![0, 1], "UID sin distinguir mayúsculas");
+        let g = group_rows(&es, &rows, GroupBy::Folder, &root, now, 0);
+        assert_eq!(g.len(), 2);
+        assert_eq!(group_rows(&es, &rows, GroupBy::None, &root, now, 0)[0].1, rows);
+    }
+
+    #[test]
+    fn duplicates_and_hash_cache() {
+        let d = tmp("dup");
+        std::fs::write(d.join("a.bin"), [1u8, 2, 3]).unwrap();
+        std::fs::write(d.join("b.bin"), [1u8, 2, 3]).unwrap();
+        std::fs::write(d.join("c.bin"), [9u8]).unwrap();
+        let mut lib = Library { version: 1, entries: vec![entry("", "x", Some("AA"), 0), entry("", "x", Some("aa"), 0), entry("", "x", Some("AA"), 0)] };
+        for (e, f) in lib.entries.iter_mut().zip(["a.bin", "b.bin", "c.bin"]) {
+            e.path = d.join(f);
+        }
+        lib.ensure_hashes();
+        let (exact, uid) = lib.duplicates();
+        assert_eq!(exact, vec![vec![0, 1]]);
+        assert_eq!(uid, vec![vec![0, 1, 2]]);
+        // La huella se recalcula si cambia el tamaño.
+        let h = lib.entries[2].hash.unwrap();
+        std::fs::write(d.join("c.bin"), [9u8, 9]).unwrap();
+        lib.ensure_hashes();
+        assert_ne!(lib.entries[2].hash.unwrap().0, h.0);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn old_index_migrates() {
+        let old = r#"{"entries":[{"path":"x.bin","kind":"MifareClassic","uid":"AA","card":"c","created":1,"label":"L","notes":""}]}"#;
+        let mut l: Library = serde_json::from_str(old).unwrap();
+        assert_eq!(l.version, 0);
+        l.migrate();
+        assert_eq!(l.version, INDEX_VERSION);
+        assert!(!l.entries[0].fav && l.entries[0].tags.is_empty() && l.entries[0].source == Source::Proxmark);
+        assert_eq!(l.entries[0].label, "L");
+    }
+
+    #[test]
+    fn prefs_and_columns_persist() {
+        let mut p = Prefs::default();
+        assert!(p.hidden_cols.contains(&"source".to_string()));
+        p.hidden_cols.retain(|c| c != "source");
+        p.hidden_cols.push("size".into());
+        p.view = View::Table;
+        p.sort = SortKey::Uid;
+        let back: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
+        let old: Prefs = serde_json::from_str("{}").unwrap();
+        assert_eq!(old, Prefs::default());
+        assert_eq!(column_sort("uid"), Some(SortKey::Uid));
+        assert_eq!(column_sort("tags"), None);
+        assert!(COLUMNS.iter().filter(|c| !c.2).all(|c| ["fav", "name"].contains(&c.0)));
+    }
+
+    #[test]
+    fn grid_math() {
+        assert_eq!(grid_columns(1000.0, 180.0, 12.0), 5);
+        assert_eq!(grid_columns(100.0, 180.0, 12.0), 1);
+    }
+
+    #[test]
+    fn scan_respects_limits_and_companions() {
+        let d = tmp("scan");
+        std::fs::create_dir_all(d.join("Casa/Sub")).unwrap();
+        std::fs::create_dir_all(d.join(".trash-pending")).unwrap();
+        let dump = crate::mock::mock_dump().to_bin();
+        std::fs::write(d.join("Casa/hf-mf-3AF73501-dump.bin"), &dump).unwrap();
+        std::fs::write(d.join("Casa/hf-mf-3AF73501-key.bin"), [0u8; 12]).unwrap();
+        std::fs::write(d.join(".trash-pending/x.bin"), &dump).unwrap();
+        std::fs::write(d.join("big.bin"), vec![0u8; (MAX_FILE_BYTES + 1) as usize]).unwrap();
+        let mut lib = Library::default();
+        lib.refresh(&d);
+        assert_eq!(lib.entries.len(), 1, "{:?}", lib.entries.iter().map(|e| &e.path).collect::<Vec<_>>());
+        assert_eq!(folder_of(&lib.entries[0], &d), PathBuf::from("Casa"));
+        let fc = folder_counts(&lib.entries, &d);
+        assert!(fc.contains(&(PathBuf::from("Casa"), 1)));
+        assert!(fc.iter().any(|(p, n)| p.ends_with("Sub") && *n == 0));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn delete_can_be_undone() {
+        let d = tmp("hold");
+        std::fs::write(d.join("x-dump.bin"), [1u8]).unwrap();
+        std::fs::write(d.join("x-key.bin"), [2u8]).unwrap();
+        let items = hold(&siblings(&d.join("x-dump.bin")), &d.join(".trash-pending")).unwrap();
+        assert_eq!(items.len(), 2);
+        assert!(!d.join("x-dump.bin").exists() && !d.join("x-key.bin").exists());
+        restore(&items).unwrap();
+        assert!(d.join("x-dump.bin").exists() && d.join("x-key.bin").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn import_collects_with_limits_and_dedupes() {
+        let d = tmp("imp");
+        std::fs::create_dir_all(d.join("in/sub")).unwrap();
+        std::fs::write(d.join("in/a.bin"), [1u8]).unwrap();
+        std::fs::write(d.join("in/sub/b.eml"), "00").unwrap();
+        std::fs::write(d.join("in/readme.txt"), "x").unwrap();
+        std::fs::write(d.join("x.zip"), "PK").unwrap();
+        let (files, skipped) = collect_import(&[d.join("in"), d.join("x.zip")]);
+        assert_eq!(files.len(), 2);
+        assert_eq!(skipped, vec![("x.zip".to_string(), "lib-import-zip")]);
+        let mut e = entry("", "x", None, 0);
+        e.path = d.join("in/a.bin");
+        e.hash = Some((fnv64(&[1u8]), 1, 0));
+        assert_eq!(find_same(&[e.clone()], &[1u8]), Some(0));
+        assert_eq!(find_same(&[e], &[2u8]), None);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn export_names_from_labels() {
+        let mut used = std::collections::HashSet::new();
+        let mut a = entry("/d/hf-mf-AA-dump.bin", "x", None, 0);
+        assert_eq!(export_name(&a, "nfc", &mut used), "hf-mf-AA-dump.nfc");
+        a.label = "Portal: casa".into();
+        assert_eq!(export_name(&a, "nfc", &mut used), "Portal_ casa.nfc");
+        assert_eq!(export_name(&a, "nfc", &mut used), "Portal_ casa (2).nfc");
     }
 }

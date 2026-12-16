@@ -695,6 +695,7 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_session();
         self.poll_background();
+        dumps::tick(self);
         self.fw.poll();
         self.setup.poll();
         self.scan_ports();
@@ -752,6 +753,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        dumps::finalize_pending(self);
         self.settings.save();
         self.session = None;
     }

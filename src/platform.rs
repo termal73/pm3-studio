@@ -319,6 +319,106 @@ pub fn open_external(target: &str) {
     let _ = c.spawn();
 }
 
+
+/// Desfase de la hora local respecto a UTC, en segundos (se calcula una vez).
+pub fn utc_offset() -> i64 {
+    static OFF: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *OFF.get_or_init(local_offset)
+}
+
+#[cfg(windows)]
+fn local_offset() -> i64 {
+    use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    // SAFETY: estructura POD que la llamada rellena.
+    let mut tz: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
+    let r = unsafe { GetTimeZoneInformation(&mut tz) };
+    // UTC = local + Bias (minutos); en horario de verano se suma DaylightBias.
+    let bias = tz.Bias as i64 + if r == 2 { tz.DaylightBias as i64 } else { tz.StandardBias as i64 };
+    -bias * 60
+}
+
+#[cfg(not(windows))]
+fn local_offset() -> i64 {
+    // `date +%z` da "+0100"; sin él, UTC.
+    std::process::Command::new("date")
+        .arg("+%z")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|s| {
+            let s = s.trim();
+            let sign = if s.starts_with('-') { -1 } else { 1 };
+            let d = s.trim_start_matches(['+', '-']);
+            let h: i64 = d.get(..2)?.parse().ok()?;
+            let m: i64 = d.get(2..4)?.parse().ok()?;
+            Some(sign * (h * 3600 + m * 60))
+        })
+        .unwrap_or(0)
+}
+
+/// Envía ficheros a la papelera del sistema (Papelera de reciclaje en
+/// Windows, Trash de freedesktop en Linux). No borra nada si falla.
+#[cfg(windows)]
+pub fn to_trash(paths: &[PathBuf]) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::{FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW, SHFileOperationW};
+    if paths.is_empty() {
+        return Ok(());
+    }
+    // Lista de rutas absolutas separadas por NUL y terminada en doble NUL.
+    let mut from: Vec<u16> = Vec::new();
+    for p in paths {
+        let abs = p.canonicalize().map_err(|e| e.to_string())?;
+        let s = abs.to_string_lossy();
+        let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
+        from.extend(s.encode_utf16());
+        from.push(0);
+    }
+    from.push(0);
+    let mut op = SHFILEOPSTRUCTW {
+        hwnd: std::ptr::null_mut(),
+        wFunc: FO_DELETE,
+        pFrom: from.as_ptr(),
+        pTo: std::ptr::null(),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI) as u16,
+        fAnyOperationsAborted: 0,
+        hNameMappings: std::ptr::null_mut(),
+        lpszProgressTitle: std::ptr::null(),
+    };
+    // SAFETY: `from` vive hasta después de la llamada y está doblemente terminado.
+    let r = unsafe { SHFileOperationW(&mut op) };
+    if r == 0 && op.fAnyOperationsAborted == 0 { Ok(()) } else { Err(format!("SHFileOperation {r}")) }
+}
+
+#[cfg(not(windows))]
+pub fn to_trash(paths: &[PathBuf]) -> Result<(), String> {
+    let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share"))).ok_or("no HOME")?;
+    let (files, info) = (base.join("Trash/files"), base.join("Trash/info"));
+    std::fs::create_dir_all(&files).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&info).map_err(|e| e.to_string())?;
+    for p in paths {
+        let abs = p.canonicalize().map_err(|e| e.to_string())?;
+        let name = abs.file_name().ok_or("sin nombre")?.to_string_lossy().to_string();
+        let mut target = files.join(&name);
+        let mut n = 2;
+        while target.exists() || info.join(format!("{}.trashinfo", target.file_name().unwrap_or_default().to_string_lossy())).exists() {
+            target = files.join(format!("{n}.{name}"));
+            n += 1;
+        }
+        let tname = target.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let enc: String = abs.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64 + utc_offset();
+        let (y, mo, d) = crate::library::civil(secs.div_euclid(86400));
+        let t = secs.rem_euclid(86400);
+        let date = format!("{y:04}-{mo:02}-{d:02}T{:02}:{:02}:{:02}", t / 3600, t % 3600 / 60, t % 60);
+        std::fs::write(info.join(format!("{tname}.trashinfo")), format!("[Trash Info]\nPath={enc}\nDeletionDate={date}\n")).map_err(|e| e.to_string())?;
+        if std::fs::rename(&abs, &target).is_err() {
+            std::fs::copy(&abs, &target).map_err(|e| e.to_string())?;
+            std::fs::remove_file(&abs).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

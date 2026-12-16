@@ -504,3 +504,141 @@ clone-gen1-why = Disponible si la tarjeta de destino responde a la puerta traser
 clone-gen2-why = Disponible si la tarjeta de destino es una gen2/CUID (lo indica Identificar).
 restore-normal-tip = Escribe los datos con las claves del volcado. El bloque 0 (UID) no cambia.
 confirm-cmd-tip = Orden completa (clic para copiarla)
+
+# Biblioteca de volcados
+lib-search-hint = Buscar por nombre, UID o etiqueta
+lib-n-of-m = { $n } de { $m }
+lib-no-match = Nada coincide con la búsqueda
+lib-import-tip = Importa ficheros o carpetas: .bin, .eml, .json, .nfc, .mct, .dic. Se copian, nunca se mueven. También puedes arrastrarlos aquí.
+lib-import-more = (más ficheros)
+lib-import-dup = Ya estaba en la biblioteca como "{ $other }".
+lib-import-copied = Copiado a la biblioteca.
+lib-import-summary = Importación: { $ok } de { $total } correctos.
+lib-import-zip = Los .zip todavía no se abren; descomprímelo antes.
+lib-import-big = Demasiado grande para ser un volcado (más de 4 MB).
+lib-import-cap = Se han importado los primeros { $max } ficheros; el resto se ha omitido.
+lib-options = Ver
+lib-sort-by = Ordenar por
+lib-sort-date = Fecha
+lib-sort-name = Nombre
+lib-sort-type = Tipo
+lib-sort-uid = UID
+lib-sort-size = Tamaño
+lib-desc = Más recientes o mayores primero
+lib-pin-favs = Favoritos arriba
+lib-group-by = Agrupar por
+lib-group-none = Ninguno
+lib-group-date = Fecha
+lib-group-type = Tipo (LF / HF)
+lib-group-folder = Carpeta
+lib-group-tag = Etiqueta
+lib-group-uid = UID
+lib-density = Densidad
+lib-density-comfy = Cómoda
+lib-density-compact = Compacta
+lib-tile = Tamaño de tesela
+lib-columns = Columnas
+lib-view-list = Lista
+lib-view-table = Tabla
+lib-view-grid = Cuadrícula
+lib-col-fav = Favorito
+lib-col-name = Nombre
+lib-col-type = Tipo
+lib-col-size = Tamaño
+lib-col-folder = Carpeta
+lib-col-tags = Etiquetas
+lib-col-source = Origen
+lib-col-keys = Claves
+lib-col-dup = Duplicado
+lib-src-pm3 = Proxmark3
+lib-src-flipper = Flipper Zero
+lib-src-import = Importado
+lib-all = Todos
+lib-favs = Favoritos
+lib-root = Carpeta principal
+lib-new-folder = Carpeta nueva
+lib-folder-name = Nombre de la carpeta
+lib-folder-delete = Borrar carpeta
+lib-folder-delete-tip = Solo se borra si está vacía.
+lib-folder-not-empty = La carpeta no está vacía: mueve antes sus volcados.
+lib-tags = Etiquetas
+lib-tag-add = Añadir etiqueta y pulsar Intro
+lib-tag-remove = Quitar etiqueta
+lib-no-tag = Sin etiqueta
+lib-no-uid = Sin UID
+lib-dups = Ver duplicados
+lib-dups-tip = Volcados con el mismo contenido o el mismo UID.
+lib-selected = { $n } seleccionados
+lib-deselect = Quitar selección
+lib-export-tip = Elige una carpeta. Los nombres salen de las etiquetas y nunca se sobrescribe nada.
+lib-export-one = Exportar
+lib-export-summary = Exportados { $ok }, copiados tal cual { $copied }, con error { $failed }.
+lib-move-to = Mover a
+lib-moved = { $n ->
+    [one] 1 volcado movido.
+   *[other] { $n } volcados movidos.
+}
+lib-fav = Marcar como favorito
+lib-unfav = Quitar de favoritos
+lib-open-editor = Abrir en el editor
+lib-clone = Clonar
+lib-clone-tip = Abre el volcado en la sección de clonar a una tarjeta.
+lib-rename = Renombrar
+lib-duplicate = Duplicar
+lib-copy-suffix = copia
+lib-reveal = Mostrar en la carpeta
+lib-delete-title = { $n ->
+    [one] ¿Enviar este volcado a la papelera?
+   *[other] ¿Enviar { $n } volcados a la papelera?
+}
+lib-delete-body = Estos ficheros van a la papelera del sistema. Durante unos segundos puedes deshacerlo aquí.
+lib-delete-go = Enviar a la papelera
+lib-deleted-n = { $n ->
+    [one] Volcado enviado a la papelera.
+   *[other] { $n } volcados enviados a la papelera.
+}
+lib-undo = Deshacer
+lib-restored = { $n ->
+    [one] Volcado recuperado.
+   *[other] { $n } volcados recuperados.
+}
+lib-trash-failed = No se pudo usar la papelera ({ $err }). Los ficheros siguen apartados en la carpeta de volcados.
+lib-ql-hint = Espacio o Esc para cerrar
+lib-name-empty = Escribe un nombre.
+lib-name-long = El nombre es demasiado largo.
+lib-name-chars = El nombre no puede llevar \ / : * ? " < > |
+lib-name-end = El nombre no puede acabar en punto ni en espacio.
+lib-name-reserved = Ese nombre está reservado por el sistema.
+lib-name-same = Es el mismo nombre.
+lib-name-taken = Ya existe un fichero con ese nombre.
+lib-ago-min = hace { $n } min
+lib-ago-h = hace { $n } h
+lib-yesterday = ayer
+lib-today = Hoy
+lib-this-week = Esta semana
+lib-earlier = Antes
+lib-month-1 = ene
+lib-month-2 = feb
+lib-month-3 = mar
+lib-month-4 = abr
+lib-month-5 = may
+lib-month-6 = jun
+lib-month-7 = jul
+lib-month-8 = ago
+lib-month-9 = sept
+lib-month-10 = oct
+lib-month-11 = nov
+lib-month-12 = dic
+pv-keys = Claves conocidas
+pv-values = Monederos
+pv-mad = Directorio MAD
+pv-pages = Páginas
+pv-data = Datos
+pv-fc = Código de instalación
+pv-cn = Número de tarjeta
+pv-unknown = Formato no reconocido: se muestran los primeros bytes.
+pv-unreadable = No se puede leer el fichero.
+pv-key-known = clave conocida
+pv-key-default = de fábrica
+pv-key-unknown = desconocida
+lib-day-yesterday = Ayer
