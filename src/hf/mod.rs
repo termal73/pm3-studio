@@ -11,6 +11,7 @@ pub mod mask;
 pub mod mfc;
 pub mod mfu;
 pub mod mock;
+pub mod ntag424;
 
 use crate::ansi::strip_level;
 

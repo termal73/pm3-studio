@@ -19,6 +19,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 directories = "6"
 fluent-bundle = "0.16"
 unic-langid = "0.9"
+aes = "0.9" # [A] NTAG 424 / DESFire: verificación SUN local (AES-128 + CMAC)
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # En Linux winit necesita sus backends de ventana (las caracterÃ­sticas por defecto van desactivadas arriba).

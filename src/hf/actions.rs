@@ -289,6 +289,7 @@ pub fn readback(cat: &Catalog, name: &str, line: &str) -> Option<String> {
         "gdmsetblk" => format!("{base} gdmgetblk"),
         "gdmsethidblk" => format!("{base} gdmgethidblk"),
         "gdmsetcfg" => format!("{base} gdmgetcfg"),
+        "changefs" => format!("{base} getfs"),
         _ => {
             for r in ["info", "reader"] {
                 let n = format!("{base} {r}");

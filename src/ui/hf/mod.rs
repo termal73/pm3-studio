@@ -6,6 +6,7 @@ mod apdu;
 mod batch;
 mod context;
 mod emv;
+mod fam;
 mod mfc;
 mod mfu;
 mod view;
@@ -67,6 +68,8 @@ pub struct HfState {
     pub ctx: context::CtxState,
     /// Modo e2e: desplaza la vista hasta el panel de acciones.
     pub e2e_focus: bool,
+    /// Estado de los extras por familia (NTAG 424, …).
+    pub fam: fam::FamUi,
 }
 
 /// Estados de demostración del modo e2e (`PM3GUI_E2E`) para el área HF.
@@ -262,6 +265,7 @@ fn generic_result(app: &mut App, fam: &str, step: &str, lines: &[String]) {
     if !c.found {
         c.notes.push("hf-no-tag-note");
     }
+    fam::enrich(app, fam, step, lines, &mut c);
     app.hf.cards.insert(fam.to_string(), c);
 }
 
@@ -487,6 +491,7 @@ pub fn family_panel_head(app: &mut App, ui: &mut egui::Ui, f: &Family) -> bool {
         });
         ui.add_space(8.0);
     }
+    fam::extra(app, ui, &prefix);
     let last: Vec<String> = app.hf.out.iter().filter(|(k, _)| k.starts_with(&format!("{prefix}|"))).flat_map(|(_, v)| v.clone()).collect();
     view::raw(ui, &t, &last, &prefix);
     ui.add_space(8.0);
