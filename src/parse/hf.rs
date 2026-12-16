@@ -70,6 +70,10 @@ impl HfSearch {
         self.types.iter().any(|t| t.contains("MIFARE Classic") || t.contains("MIFARE Mini") || t.contains("MIFARE Plus"))
             || self.sak.as_deref().is_some_and(|s| matches!(s, "08" | "09" | "18" | "88" | "28" | "38"))
     }
+    /// ¿El cliente la lista expresamente como Classic/Mini (no solo como Plus)?
+    pub fn is_mifare_classic_only(&self) -> bool {
+        self.types.iter().any(|t| t.contains("MIFARE Classic") || t.contains("MIFARE Mini"))
+    }
     /// Tamaño de MIFARE Classic deducido del SAK / tipos.
     pub fn mfc_size(&self) -> MfcSize {
         if self.types.iter().any(|t| t.contains("4K")) || self.sak.as_deref() == Some("18") {

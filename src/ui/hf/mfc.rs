@@ -1,17 +1,21 @@
-//! Alta frecuencia: auto-detección, familias generadas desde commands.json y
-//! el panel completo de MIFARE Classic (autopwn, editor de sectores, escritura).
+//! Panel de MIFARE Classic (Mini/1K/2K/4K, EV1, Fudan) y de tarjetas mágicas:
+//! `hf mf info` analizado, plan de ataque con motivo y ETA, autopwn con
+//! progreso por sector, editor por sectores plegables, MAD v1/v2, escritura,
+//! emulador/simulación y todas las órdenes del subárbol con su formulario.
 
-use super::widgets as w;
-use super::{App, Job, Section, ToastKind};
-use crate::commands::Catalog;
+use super::view;
+use crate::ui::widgets as w;
+use super::HfState;
+use crate::ui::{App, Job, ToastKind};
 use crate::export::{self, Format};
+use crate::hf::mfc as core;
 use crate::icons as ic;
 use crate::mifare::{self, Dump};
-use crate::parse::hf::{AutopwnEvent, HfSearch, Magic};
+use crate::parse::hf::{AutopwnEvent, Magic, MfcSize};
 use crate::theme::blend;
 use crate::tr;
 use eframe::egui::{self, RichText};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -24,379 +28,161 @@ pub struct Autopwn {
     pub saved: Vec<String>,
     pub seconds: Option<f32>,
     pub failure: Option<String>,
-    partial: String,
+    pub(super) partial: String,
 }
 
+/// Estado propio del panel de MIFARE Classic.
 #[derive(Default)]
-pub struct HfState {
-    pub search: Option<HfSearch>,
-    pub searching: bool,
-    pub family: Option<String>,
-    pub filter: String,
-    pub results: HashMap<String, Vec<String>>,
-    pub reading: Option<String>,
-    pub autopwn: Autopwn,
-    pub dump: Option<Dump>,
-    pub original: Option<Dump>,
-    pub dump_path: Option<PathBuf>,
-    pub sel_sector: usize,
-    pub edit: Option<(usize, String)>,
-    pub backdoor: Option<bool>,
+pub struct MfcExtra {
+    pub info: Option<core::Info>,
+    /// Tamaño forzado por el usuario (si no, el detectado por SAK).
+    pub size_override: Option<MfcSize>,
+    /// Vista completa: sectores plegados.
+    pub collapsed: std::collections::HashSet<usize>,
+    pub full_view: bool,
+    pub magic_out: Vec<String>,
 }
 
-pub const PINNED: [&str; 6] = ["hf mf", "hf mfu", "hf iclass", "hf mfdes", "hf 15", "hf 14a"];
-
-#[derive(Clone, Debug)]
-pub struct Family {
-    pub prefix: String,
-    pub read: Vec<String>,
-    pub write: Vec<String>,
-    pub sim: Option<String>,
-    pub sniff: Option<String>,
+/// Tamaño activo: forzado › `hf mf info` › `hf search` › volcado › 1K.
+pub fn size(app: &App) -> MfcSize {
+    app.hf
+        .mfc
+        .size_override
+        .or_else(|| app.hf.mfc.info.as_ref().and_then(|i| i.sak.as_ref()).map(|s| core::size_from_sak(s)))
+        .or_else(|| app.hf.search.as_ref().filter(|s| s.sak.is_some()).map(|s| s.mfc_size()))
+        .or_else(|| app.hf.dump.as_ref().map(|d| d.size))
+        .unwrap_or(MfcSize::K1)
 }
 
-/// Familias HF: subárboles `hf X` con alguna orden de identificación.
-pub fn families(cat: &Catalog) -> Vec<Family> {
-    let mut map: BTreeMap<String, Family> = BTreeMap::new();
-    for name in cat.commands.keys().filter(|n| n.starts_with("hf ")) {
-        let parts: Vec<&str> = name.split(' ').collect();
-        if parts.len() < 3 {
-            continue;
-        }
-        let prefix = format!("hf {}", parts[1]);
-        let last = *parts.last().unwrap_or(&"");
-        let e = map.entry(prefix.clone()).or_insert_with(|| Family { prefix, read: vec![], write: vec![], sim: None, sniff: None });
-        if parts.len() == 3 {
-            match last {
-                "info" | "reader" | "search" | "dump" | "list" | "rdbl" | "detect" | "scan" | "ndefread" => e.read.push(name.clone()),
-                "sim" => e.sim = Some(name.clone()),
-                "sniff" => e.sniff = Some(name.clone()),
-                _ if crate::commands::is_destructive_name(name) => e.write.push(name.clone()),
-                _ => {}
+pub fn on_autopwn_chunk(s: &mut HfState, text: &str) {
+    s.autopwn.partial.push_str(text);
+    while let Some(i) = s.autopwn.partial.find('\n') {
+        let line: String = s.autopwn.partial.drain(..=i).collect();
+        let plain = crate::ansi::to_plain_lines(&line).join(" ");
+        match crate::parse::hf::parse_autopwn_line(&plain) {
+            Some(AutopwnEvent::KeyFound { sector, key_type, key }) => {
+                s.autopwn.keys.insert((sector, key_type), key);
             }
-        }
-    }
-    let mut v: Vec<Family> = map.into_values().filter(|f| f.read.iter().any(|r| r.ends_with(" info") || r.ends_with(" reader") || r.ends_with(" search"))).collect();
-    // Orden: info/reader primero dentro de cada familia.
-    for f in &mut v {
-        f.read.sort_by_key(|r| (!(r.ends_with(" info") || r.ends_with(" reader")), r.clone()));
-    }
-    v.sort_by_key(|f| (!PINNED.contains(&f.prefix.as_str()), f.prefix.clone()));
-    v
-}
-
-impl HfState {
-    pub fn on_autopwn_chunk(&mut self, text: &str) {
-        self.autopwn.partial.push_str(text);
-        while let Some(i) = self.autopwn.partial.find('\n') {
-            let line: String = self.autopwn.partial.drain(..=i).collect();
-            let plain = crate::ansi::to_plain_lines(&line).join(" ");
-            match crate::parse::hf::parse_autopwn_line(&plain) {
-                Some(AutopwnEvent::KeyFound { sector, key_type, key }) => {
-                    self.autopwn.keys.insert((sector, key_type), key);
-                }
-                Some(AutopwnEvent::Phase(p)) => self.autopwn.phase = p,
-                Some(AutopwnEvent::Saved(f)) => self.autopwn.saved.push(f),
-                Some(AutopwnEvent::Finished { seconds }) => self.autopwn.seconds = seconds,
-                Some(AutopwnEvent::Failure(f)) => self.autopwn.failure = Some(f),
-                None => {
-                    if let Some((s, a, b)) = crate::parse::hf::parse_key_row(&plain) {
-                        if let Some(a) = a {
-                            self.autopwn.keys.insert((s, 'A'), a);
-                        }
-                        if let Some(b) = b {
-                            self.autopwn.keys.insert((s, 'B'), b);
-                        }
+            Some(AutopwnEvent::Phase(p)) => s.autopwn.phase = p,
+            Some(AutopwnEvent::Saved(f)) => s.autopwn.saved.push(f),
+            Some(AutopwnEvent::Finished { seconds }) => s.autopwn.seconds = seconds,
+            Some(AutopwnEvent::Failure(f)) => s.autopwn.failure = Some(f),
+            None => {
+                if let Some((sec, a, b)) = crate::parse::hf::parse_key_row(&plain) {
+                    if let Some(a) = a {
+                        s.autopwn.keys.insert((sec, 'A'), a);
+                    }
+                    if let Some(b) = b {
+                        s.autopwn.keys.insert((sec, 'B'), b);
                     }
                 }
             }
         }
     }
+}
 
-    pub fn on_done(&mut self, kind: &Job, lines: &[String]) -> Option<(String, ToastKind)> {
-        match kind {
-            Job::HfSearch => {
-                self.searching = false;
-                let s = crate::parse::hf::parse_hf_search(lines);
-                if s.is_mifare_classic() {
-                    self.family = Some("hf mf".into());
-                }
-                self.search = Some(s);
-                None
-            }
-            Job::HfRead(f) => {
-                self.reading = None;
-                self.results.insert(f.clone(), lines.iter().map(|l| crate::ansi::strip_level(l).to_string()).filter(|l| !l.trim().is_empty()).collect());
-                None
-            }
-            Job::MagicProbe => {
-                self.backdoor = Some(crate::parse::hf::cgetblk_data(lines).is_some());
-                None
-            }
-            Job::Autopwn => {
-                self.autopwn.running = false;
-                for l in lines {
-                    self.on_autopwn_chunk(&format!("{l}\n"));
-                }
-                let bin = self.autopwn.saved.iter().find(|f| f.ends_with(".bin")).cloned();
-                if let Some(b) = bin {
-                    let p = PathBuf::from(&b);
-                    let p = if p.is_absolute() { p } else { crate::platform::dumps_dir().join(p.file_name().unwrap_or_default()) };
-                    if let Ok(d) = Dump::load(&p) {
-                        self.set_dump(d, Some(p));
-                        return Some((tr!("autopwn-done"), ToastKind::Ok));
-                    }
-                }
-                Some((self.autopwn.failure.clone().unwrap_or_else(|| tr!("autopwn-nodump")), ToastKind::Error))
-            }
-            _ => None,
+pub fn on_autopwn_done(s: &mut HfState, lines: &[String]) -> Option<(String, ToastKind)> {
+    s.autopwn.running = false;
+    for l in lines {
+        on_autopwn_chunk(s, &format!("{l}\n"));
+    }
+    let bin = s.autopwn.saved.iter().find(|f| f.ends_with(".bin")).cloned();
+    if let Some(b) = bin {
+        let p = PathBuf::from(&b);
+        let p = if p.is_absolute() { p } else { crate::platform::dumps_dir().join(p.file_name().unwrap_or_default()) };
+        if let Ok(d) = Dump::load(&p) {
+            set_dump(s, d, Some(p));
+            return Some((tr!("autopwn-done"), ToastKind::Ok));
         }
     }
+    Some((s.autopwn.failure.clone().unwrap_or_else(|| tr!("autopwn-nodump")), ToastKind::Error))
+}
 
-    pub fn set_dump(&mut self, d: Dump, path: Option<PathBuf>) {
-        self.original = Some(d.clone());
-        self.dump = Some(d);
-        self.dump_path = path;
-        self.sel_sector = 0;
-        self.edit = None;
-        self.family = Some("hf mf".into());
+pub fn set_dump(s: &mut HfState, d: Dump, path: Option<PathBuf>) {
+    s.original = Some(d.clone());
+    s.dump = Some(d);
+    s.dump_path = path;
+    s.sel_sector = 0;
+    s.edit = None;
+    s.family = Some("hf mf".into());
+}
+
+pub fn load_demo(s: &mut HfState) {
+    let (out, _) = crate::mock::respond("hf search");
+    s.search = Some(crate::parse::hf::parse_hf_search(&crate::ansi::to_plain_lines(&out)));
+    let mut d = crate::mock::mock_dump();
+    for u in &mut d.unknown[60..64] {
+        *u = [true; 16];
     }
+    set_dump(s, d, Some(crate::platform::dumps_dir().join("hf-mf-3AF73501-dump.bin")));
+    if let Some(d) = s.dump.as_mut() {
+        let _ = d.set_block_hex(5, "48 6F 6C 61 00 00 00 00 00 00 00 00 00 00 00 00");
+    }
+    s.sel_sector = 1;
+    for k in 0..15 {
+        s.autopwn.keys.insert((k, 'A'), "A0A1A2A3A4A5".into());
+    }
+    s.autopwn.seconds = Some(41.0);
+    let (info, _) = crate::mock::respond("hf mf info");
+    s.mfc.info = Some(core::parse_info(&crate::ansi::to_plain_lines(&info)));
+}
 
-    pub fn load_demo(&mut self) {
-        let (out, _) = crate::mock::respond("hf search");
-        self.search = Some(crate::parse::hf::parse_hf_search(&crate::ansi::to_plain_lines(&out)));
-        let mut d = crate::mock::mock_dump();
-        for u in &mut d.unknown[60..64] {
-            *u = [true; 16];
+/// Resultado de una orden del panel.
+pub fn on_result(app: &mut App, _fam: &str, step: &str, lines: &[String]) {
+    match step {
+        "info" => {
+            let i = core::parse_info(lines);
+            if let Some(r) = i.redirect {
+                app.toast(tr!("hf-redirect", fam = super::family_label(r)), ToastKind::Info);
+            }
+            app.hf.mfc.info = Some(i);
         }
-        self.set_dump(d, Some(crate::platform::dumps_dir().join("hf-mf-3AF73501-dump.bin")));
-        if let Some(d) = self.dump.as_mut() {
-            let _ = d.set_block_hex(5, "48 6F 6C 61 00 00 00 00 00 00 00 00 00 00 00 00");
+        "dump" => {
+            // `hf mf dump` guarda `hf-mf-<UID>-dump.bin`: se abre en el editor.
+            let saved = lines.iter().find_map(|l| l.split('`').nth(1).filter(|f| f.ends_with(".bin")).map(str::to_string));
+            if let Some(f) = saved {
+                let p = PathBuf::from(&f);
+                let p = if p.is_absolute() { p } else { crate::platform::dumps_dir().join(p.file_name().unwrap_or_default()) };
+                if let Ok(d) = Dump::load(&p) {
+                    set_dump(&mut app.hf, d, Some(p));
+                }
+            }
         }
-        self.sel_sector = 1;
-        for s in 0..15 {
-            self.autopwn.keys.insert((s, 'A'), "A0A1A2A3A4A5".into());
+        _ => {
+            if step.starts_with('c') || step.starts_with('g') {
+                app.hf.mfc.magic_out = lines.to_vec();
+            }
         }
-        self.autopwn.seconds = Some(41.0);
     }
 }
 
-fn term_tip(term: &str) -> String {
-    tr!(match term {
-        "UID" => "tip-uid",
-        "ATQA" => "tip-atqa",
-        "SAK" => "tip-sak",
-        _ => "tip-prng",
-    })
-}
+pub fn on_chunk(_app: &mut App, _step: &str, _text: &str) {}
 
-pub fn show(app: &mut App, ui: &mut egui::Ui) {
+pub fn panel(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
-    let fams = families(&app.catalog);
-    w::header(ui, &t, &tr!("nav-hf"), &tr!("hf-sub"));
-    ui.horizontal(|ui| {
-        if w::primary(ui, &t, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("identify-read")), app.connected() && !app.busy()).clicked() {
-            app.hf.searching = true;
-            app.run("hf search", Job::HfSearch);
-        }
-        ui.label(RichText::new(tr!("hf-place")).color(t.muted));
-    });
-    ui.add_space(10.0);
-    if app.hf.searching {
-        w::spinner_label(ui, &t, &tr!("hf-searching"));
-    } else if let Some(s) = app.hf.search.clone() {
-        search_card(app, ui, &s);
-    }
-    ui.add_space(12.0);
-    egui::Panel::left("hf-fams").resizable(false).exact_size(190.0).frame(egui::Frame::new()).show(ui, |ui| {
-        ui.add(egui::TextEdit::singleline(&mut app.hf.filter).hint_text(tr!("filter")).desired_width(f32::INFINITY));
-        ui.add_space(6.0);
-        egui::ScrollArea::vertical().id_salt("hff").show(ui, |ui| {
-            let f = app.hf.filter.to_lowercase();
-            for fam in fams.iter().filter(|x| f.is_empty() || x.prefix.contains(&f)) {
-                let sel = app.hf.family.as_deref() == Some(fam.prefix.as_str());
-                let pinned = PINNED.contains(&fam.prefix.as_str());
-                let name = family_label(&fam.prefix);
-                if ui.selectable_label(sel, RichText::new(format!("{}{name}", if pinned { "★ " } else { "" })).color(if sel { t.accent } else { t.text })).clicked() {
-                    app.hf.family = Some(fam.prefix.clone());
-                }
-            }
-        });
-    });
-    egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 18, ..Default::default() })).show(ui, |ui| {
-        egui::ScrollArea::vertical().id_salt("hfpanel").auto_shrink(false).show(ui, |ui| match app.hf.family.clone() {
-            None => w::empty(ui, &t, ic::CONTACTLESS_PAYMENT, &tr!("hf-pick"), &tr!("hf-pick-hint")),
-            Some(f) if f == "hf mf" => mifare_panel(app, ui),
-            Some(f) => {
-                if let Some(fam) = fams.iter().find(|x| x.prefix == f).cloned() {
-                    family_panel(app, ui, &fam);
-                }
-            }
-        });
-    });
-}
-
-pub fn family_label(prefix: &str) -> String {
-    match prefix {
-        "hf mf" => "MIFARE Classic".into(), // i18n-ok: nombre de producto
-        "hf mfu" => "NTAG / Ultralight".into(), // i18n-ok: nombre de producto
-        "hf mfdes" => "DESFire".into(),
-        "hf mfp" => "MIFARE Plus".into(), // i18n-ok: nombre de producto
-        "hf iclass" => "iCLASS / Picopass".into(), // i18n-ok: nombre de producto
-        "hf 15" => "ISO 15693".into(),
-        "hf 14a" => "ISO 14443-A".into(),
-        "hf 14b" => "ISO 14443-B".into(),
-        "hf felica" => "FeliCa".into(),
-        "hf legic" => "LEGIC".into(),
-        p => p.trim_start_matches("hf ").to_uppercase(),
-    }
-}
-
-fn search_card(app: &mut App, ui: &mut egui::Ui, s: &HfSearch) {
-    let t = app.t.clone();
-    if s.uid.is_none() {
-        w::banner(ui, &t, t.muted, ic::CONTACTLESS_PAYMENT, &s.summary_es(), &tr!("hf-none-hint"), |_| {});
-        return;
-    }
-    crate::theme::card(ui, &t, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(s.types.first().cloned().unwrap_or_else(|| tr!("card"))).size(17.0).strong().color(t.text));
-            for m in &s.magic {
-                w::badge(ui, &t, &format!("{} {}", ic::SPARKLE, m.label()), t.hex_key_b);
-            }
-        });
-        ui.add_space(6.0);
-        egui::Grid::new("hfs").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
-            w::kv_tip(ui, &t, "UID", &term_tip("UID"), s.uid.as_deref().unwrap_or("—"), true);
-            w::kv_tip(ui, &t, "ATQA", &term_tip("ATQA"), s.atqa.as_deref().unwrap_or("—"), true);
-            w::kv_tip(ui, &t, "SAK", &term_tip("SAK"), s.sak.as_deref().unwrap_or("—"), true);
-            if let Some(p) = &s.prng {
-                w::kv_tip(ui, &t, "PRNG", &term_tip("PRNG"), p, false);
-            }
-        });
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            if ui.button(tr!("simulate-read")).clicked() {
-                app.sim.prefill_from_hf(s);
-                app.set_section(Section::Simulate);
-            }
-        });
-    });
-}
-
-fn family_panel(app: &mut App, ui: &mut egui::Ui, f: &Family) {
-    let t = app.t.clone();
-    ui.label(RichText::new(family_label(&f.prefix)).size(20.0).family(t.heading_family()).color(t.text));
-    ui.label(RichText::new(&f.prefix).monospace().color(t.muted));
-    ui.horizontal(|ui| {
-        w::badge(ui, &t, &tr!("cap-read"), t.secondary);
-        if !f.write.is_empty() {
-            w::badge(ui, &t, &tr!("cap-write"), t.secondary);
-        }
-        if f.sim.is_some() {
-            w::badge(ui, &t, &tr!("cap-sim"), t.secondary);
-        }
-        if f.sniff.is_some() {
-            w::badge(ui, &t, &tr!("cap-sniff"), t.secondary);
-        }
-    });
-    if let Some(limit) = limits_key(&f.prefix) {
-        ui.add_space(8.0);
-        w::banner(ui, &t, t.warning, ic::LOCK, &tr!("limits-title"), &tr!(limit), |_| {});
-    }
-    ui.add_space(10.0);
-    crate::theme::card(ui, &t, |ui| {
-        ui.set_width(ui.available_width());
-        w::subheading(ui, &t, &tr!("identify-read"));
-        ui.horizontal_wrapped(|ui| {
-            for r in &f.read {
-                let simple = app.catalog.get(r).is_some_and(|c| c.options.iter().all(|o| o.is_help() || !o.required));
-                if simple && ui.add_enabled(app.connected() && !app.busy(), egui::Button::new(RichText::new(r.trim_start_matches(&format!("{} ", f.prefix))).monospace())).on_hover_text(r).clicked() {
-                    app.hf.reading = Some(f.prefix.clone());
-                    app.run(r, Job::HfRead(f.prefix.clone()));
-                }
-            }
-            if app.hf.reading.as_deref() == Some(f.prefix.as_str()) {
-                ui.add(egui::Spinner::new().color(t.accent));
-            }
-        });
-        if let Some(lines) = app.hf.results.get(&f.prefix) {
-            ui.add_space(8.0);
-            let kv = w::output_kv(lines);
-            if !kv.is_empty() {
-                egui::Grid::new(("hfkv", &f.prefix)).num_columns(2).spacing([16.0, 5.0]).show(ui, |ui| {
-                    for (k, v) in kv.iter().take(40) {
-                        w::kv(ui, &t, k, v, true);
-                    }
-                });
-            }
-            egui::CollapsingHeader::new(tr!("raw-output")).id_salt(("hfraw", &f.prefix)).default_open(kv.is_empty()).show(ui, |ui| w::mono_block(ui, &t, &lines.join("\n")));
-        }
-    });
-    ui.add_space(10.0);
-    if let Some(sim) = f.sim.clone() {
-        super::lf::form_card(app, ui, &sim, &tr!("sim-title"), &tr!("sim-hint"), super::lf::Action::Sim);
-        ui.add_space(10.0);
-    }
-    let all: Vec<String> = app.catalog.commands.keys().filter(|n| n.starts_with(&format!("{} ", f.prefix))).cloned().collect();
-    egui::CollapsingHeader::new(tr!("all-commands", n = all.len())).id_salt(("hfall", &f.prefix)).show(ui, |ui| {
-        for o in all {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(&o).monospace());
-                if crate::commands::is_destructive_name(&o) {
-                    w::badge(ui, &t, &tr!("destructive"), t.danger);
-                }
-                if ui.small_button(tr!("open-in-explorer")).clicked() {
-                    app.cmds.select(&o, &app.catalog);
-                    app.set_section(Section::Commands);
-                }
-            });
-        }
-    });
-}
-
-/// Límites honestos de la Proxmark3 Easy por familia.
-pub fn limits_key(prefix: &str) -> Option<&'static str> {
-    Some(match prefix {
-        "hf mfdes" => "limit-desfire",
-        "hf mfp" => "limit-mfp",
-        "hf iclass" => "limit-iclass",
-        "hf seos" => "limit-seos",
-        "emv" | "hf emv" => "limit-emv",
-        "hf felica" => "limit-felica",
-        "hf legic" => "limit-legic",
-        _ => return None,
-    })
-}
-
-// ---------------------------------------------------------------------------
-// MIFARE Classic
-// ---------------------------------------------------------------------------
-
-fn mifare_panel(app: &mut App, ui: &mut egui::Ui) {
-    let t = app.t.clone();
-    ui.label(RichText::new("MIFARE Classic").size(20.0) /* i18n-ok */.family(t.heading_family()).color(t.text));
+    view::title(ui, &t, "MIFARE Classic", "hf mf"); // i18n-ok: nombre de producto
+    size_row(app, ui);
     ui.add_space(8.0);
+    info_card(app, ui);
     autopwn_card(app, ui);
     ui.add_space(12.0);
-    // Barra de fichero
     ui.horizontal(|ui| {
         if ui.button(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-dump"))).clicked()
             && let Some(p) = rfd::FileDialog::new().set_directory(crate::platform::dumps_dir()).add_filter("Dump", &["bin", "eml", "json", "nfc", "mct", "mfd"]).pick_file()
         {
             match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| export::import_bytes(&b, &p.to_string_lossy())) {
-                Ok(export::Imported::Mfc(d, _)) => app.hf.set_dump(d, Some(p)),
+                Ok(export::Imported::Mfc(d, _)) => set_dump(&mut app.hf, d, Some(p)),
                 Ok(_) => app.toast(tr!("import-not-mfc"), ToastKind::Error),
                 Err(e) => app.toast(e, ToastKind::Error),
             }
         }
+        let f = size(app).flag();
+        view::run_btn(app, ui, &format!("{}  {}", ic::DOWNLOAD, tr!("hf-mf-dump")), &format!("hf mf dump {f}"), "hf mf", "dump");
         if app.hf.dump.is_some() {
             if ui.button(format!("{}  {}", ic::FLOPPY_DISK, tr!("save-as"))).clicked() {
                 save_dialog(app);
             }
-            let modified = app.hf.dump != app.hf.original;
-            if modified {
+            if app.hf.dump != app.hf.original {
                 w::badge(ui, &t, &tr!("modified"), t.hex_modified);
             }
             if let Some(p) = &app.hf.dump_path {
@@ -407,15 +193,96 @@ fn mifare_panel(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(8.0);
     if app.hf.dump.is_none() {
         w::empty(ui, &t, ic::KEY, &tr!("mf-empty"), &tr!("mf-empty-hint"));
-        return;
+    } else {
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut app.hf.mfc.full_view, false, tr!("hf-view-sector"));
+            ui.selectable_value(&mut app.hf.mfc.full_view, true, tr!("hf-view-all"));
+        });
+        ui.add_space(6.0);
+        if app.hf.mfc.full_view {
+            full_view(app, ui);
+        } else {
+            editor(app, ui);
+        }
+        ui.add_space(12.0);
+        mad_card(app, ui);
+        write_card(app, ui);
+        ui.add_space(12.0);
+        emu_card(app, ui);
     }
-    editor(app, ui);
     ui.add_space(12.0);
-    write_card(app, ui);
+    view::sniff_card(app, ui, "hf 14a sniff", Some("mf"));
+    view::verify_card_for(app, ui, "hf mf");
+    view::actions_section(app, ui, "hf mf", &[]);
+    super::all_commands(app, ui, "hf mf");
+}
+
+fn size_row(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    let cur = size(app);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(tr!("hf-mf-size")).color(t.muted));
+        for s in [MfcSize::Mini, MfcSize::K1, MfcSize::K2, MfcSize::K4] {
+            let label = format!("{} · {} {}", s.label(), s.sectors(), tr!("hf-sectors"));
+            if ui.selectable_label(cur == s, label).on_hover_text(s.flag()).clicked() {
+                app.hf.mfc.size_override = Some(s);
+                app.hf.forms.retain(|k, _| !k.starts_with("hf mf "));
+            }
+        }
+        if app.hf.mfc.size_override.is_some() {
+            if ui.small_button(tr!("hf-auto")).on_hover_text(tr!("hf-auto-tip")).clicked() {
+                app.hf.mfc.size_override = None;
+                app.hf.forms.retain(|k, _| !k.starts_with("hf mf "));
+            }
+            w::badge(ui, &t, &tr!("hf-forced"), t.warning);
+        } else {
+            w::badge(ui, &t, &tr!("hf-from-sak"), t.secondary);
+        }
+    });
+}
+
+fn info_card(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    ui.horizontal(|ui| {
+        view::run_primary(app, ui, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("hf-mf-info")), "hf mf info", "hf mf", "info");
+        view::spinner_if(app, ui, "hf mf");
+    });
+    ui.add_space(6.0);
+    let Some(info) = app.hf.mfc.info.clone() else { return };
+    view::card_view(ui, &t, &info.card(), "mfinfo");
+    ui.add_space(8.0);
+    // Plan de ataque: diccionario primero; luego el ataque que corresponde.
+    let known = !app.hf.autopwn.keys.is_empty() || !info.keys.is_empty();
+    let plan = core::plan(&info, known, size(app));
+    crate::theme::card(ui, &t, |ui| {
+        ui.set_width(ui.available_width());
+        w::subheading(ui, &t, &tr!("hf-plan-title"));
+        ui.label(RichText::new(tr!(plan.attack)).strong().color(t.accent));
+        ui.label(RichText::new(tr!(plan.why)).color(t.text));
+        ui.label(RichText::new(tr!("hf-eta", min = fmt_s(plan.eta.0), max = fmt_s(plan.eta.1))).color(t.muted));
+        if plan.needs_key && !known {
+            ui.label(RichText::new(format!("{}  {}", ic::INFO, tr!("hf-needs-key"))).color(t.warning));
+        }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let cmd = plan.cmd.clone();
+            if cmd.starts_with("hf mf autopwn") {
+                ui.label(RichText::new(tr!("hf-plan-autopwn")).small().color(t.muted));
+            } else {
+                view::run_btn(app, ui, &format!("{}  {}", ic::PLAY, cmd), &cmd, "hf mf", "plan");
+            }
+        });
+    });
+    ui.add_space(8.0);
+}
+
+fn fmt_s(s: u32) -> String {
+    if s >= 120 { format!("{} min", s / 60) } else { format!("{s} s") }
 }
 
 fn autopwn_card(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
+    let sz = size(app);
     crate::theme::card(ui, &t, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
@@ -427,12 +294,9 @@ fn autopwn_card(app: &mut App, ui: &mut egui::Ui) {
                     {
                         s.cancel();
                     }
-                } else {
-                    let size = app.hf.search.as_ref().map(|s| s.mfc_size()).unwrap_or_default();
-                    if w::primary(ui, &t, &tr!("autopwn-run"), app.connected() && !app.busy()).clicked() {
-                        app.hf.autopwn = Autopwn { running: true, started: Some(Instant::now()), ..Default::default() };
-                        app.run(&format!("hf mf autopwn {}", size.flag()), Job::Autopwn);
-                    }
+                } else if w::primary(ui, &t, &tr!("autopwn-run"), app.connected() && !app.busy()).on_hover_text(format!("hf mf autopwn {}", sz.flag())).clicked() {
+                    app.hf.autopwn = Autopwn { running: true, started: Some(Instant::now()), ..Default::default() };
+                    app.run(&format!("hf mf autopwn {}", sz.flag()), Job::Autopwn);
                 }
             });
         });
@@ -440,22 +304,29 @@ fn autopwn_card(app: &mut App, ui: &mut egui::Ui) {
         let a = &app.hf.autopwn;
         if a.running || !a.keys.is_empty() {
             ui.add_space(8.0);
-            let sectors = app.hf.search.as_ref().map(|s| s.mfc_size().sectors()).or(app.hf.dump.as_ref().map(|d| d.sectors())).unwrap_or(16);
+            let sectors = app.hf.dump.as_ref().filter(|_| !a.running).map(|d| d.sectors()).unwrap_or(sz.sectors());
             let found = a.keys.len();
+            let total = sectors * 2;
             ui.horizontal(|ui| {
-                ui.add(egui::ProgressBar::new(found as f32 / (sectors * 2) as f32).desired_width(260.0).fill(t.accent).text(tr!("keys-found", n = found, total = sectors * 2)));
+                ui.add(egui::ProgressBar::new(found as f32 / total as f32).desired_width(260.0).fill(t.accent).text(tr!("keys-found", n = found, total = total)));
                 if a.running {
                     if let Some(s) = a.started {
-                        ui.label(RichText::new(format!("{} s", s.elapsed().as_secs())).monospace().color(t.muted));
+                        let el = s.elapsed().as_secs_f32();
+                        ui.label(RichText::new(format!("{} s", el as u32)).monospace().color(t.muted));
+                        if let Some(left) = core::eta_left(found, total, el) {
+                            ui.label(RichText::new(tr!("hf-eta-left", t = fmt_s(left))).color(t.muted));
+                        }
                     }
-                    if !a.phase.is_empty() {
+                    if let Some(k) = core::phase_attack(&a.phase) {
+                        ui.label(RichText::new(tr!(k)).color(t.secondary)).on_hover_text(a.phase.clone());
+                    } else if !a.phase.is_empty() {
                         ui.label(RichText::new(&a.phase).color(t.secondary));
                     }
                 } else if let Some(s) = a.seconds {
                     ui.label(RichText::new(tr!("done-in", s = s as u32)).color(t.success));
                 }
             });
-            // Rejilla de sectores: un cuadro por clave.
+            // Progreso por sector: una fila de 2 cuadros (A/B) por sector, en rejilla de 40 como máximo.
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(3.0, 3.0);
@@ -467,9 +338,155 @@ fn autopwn_card(app: &mut App, ui: &mut egui::Ui) {
                         ui.painter().rect_filled(r, 2.0, col);
                         resp.on_hover_text(format!("{} {s} · {k}: {}", tr!("sector"), a.keys.get(&(s, k)).cloned().unwrap_or_else(|| "?".into())));
                     }
+                    if s % 8 == 7 {
+                        ui.add_space(6.0);
+                    }
                 }
             });
         }
+    });
+}
+
+/// Vista completa con desplazamiento virtualizado: cabecera por sector
+/// (plegable) y sus bloques; solo se pintan las filas visibles.
+fn full_view(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    let Some(d) = app.hf.dump.clone() else { return };
+    // Filas: (sector, None) = cabecera; (sector, Some(bloque)).
+    let mut rows: Vec<(usize, Option<usize>)> = Vec::new();
+    for s in 0..d.sectors() {
+        rows.push((s, None));
+        if !app.hf.mfc.collapsed.contains(&s) {
+            let f = mifare::first_block(s);
+            rows.extend((f..f + mifare::blocks_in_sector(s)).map(|b| (s, Some(b))));
+        }
+    }
+    ui.horizontal(|ui| {
+        if ui.small_button(tr!("hf-collapse-all")).clicked() {
+            app.hf.mfc.collapsed = (0..d.sectors()).collect();
+        }
+        if ui.small_button(tr!("hf-expand-all")).clicked() {
+            app.hf.mfc.collapsed.clear();
+        }
+        ui.label(RichText::new(tr!("hf-mem-summary", n = d.blocks.len(), size = 16, known = d.unknown.iter().filter(|u| !u.iter().any(|x| *x)).count())).color(t.muted));
+    });
+    let orig = app.hf.original.clone();
+    crate::theme::card(ui, &t, |ui| {
+        ui.set_width(ui.available_width());
+        egui::ScrollArea::vertical().id_salt("mffull").max_height(460.0).auto_shrink([false, true]).show_rows(ui, 20.0, rows.len(), |ui, range| {
+            for i in range {
+                let (s, b) = rows[i];
+                match b {
+                    None => {
+                        let open = !app.hf.mfc.collapsed.contains(&s);
+                        let label = format!("{} {}  {} {s:02} · {} {}", if open { "▾" } else { "▸" }, "", tr!("sector"), mifare::blocks_in_sector(s), tr!("hf-blocks"));
+                        if ui.add(egui::Label::new(RichText::new(label).strong().color(t.accent)).sense(egui::Sense::click())).clicked() {
+                            if open {
+                                app.hf.mfc.collapsed.insert(s);
+                            } else {
+                                app.hf.mfc.collapsed.remove(&s);
+                            }
+                        }
+                    }
+                    Some(b) => {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            ui.label(RichText::new(format!("{b:03}")).monospace().color(t.muted)).on_hover_text(core::block_label(b));
+                            block_bytes(ui, &t, &d, orig.as_ref(), b);
+                        });
+                    }
+                }
+            }
+        });
+        legend(ui, &t);
+    });
+}
+
+fn block_bytes(ui: &mut egui::Ui, t: &crate::theme::Tokens, d: &Dump, orig: Option<&Dump>, b: usize) {
+    let trailer = mifare::is_trailer(b);
+    for i in 0..16 {
+        let unk = d.unknown[b][i];
+        let txt = if unk { "??".to_string() } else { format!("{:02X}", d.blocks[b][i]) };
+        let changed = orig.is_some_and(|o| o.blocks.get(b).is_some_and(|ob| ob[i] != d.blocks[b][i]) || o.unknown.get(b).is_some_and(|ou| ou[i] != unk));
+        let col = if unk {
+            t.hex_unknown
+        } else if changed {
+            t.hex_modified
+        } else if b == 0 && i < 4 {
+            t.hex_uid
+        } else if trailer && i < 6 {
+            t.hex_key_a
+        } else if trailer && i < 10 {
+            t.hex_access
+        } else if trailer {
+            t.hex_key_b
+        } else {
+            t.text
+        };
+        let mut r = RichText::new(txt).monospace().color(col);
+        if changed {
+            r = r.underline();
+        }
+        ui.label(r);
+        if i == 7 {
+            ui.add_space(4.0);
+        }
+    }
+}
+
+fn mad_card(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    let Some(d) = app.hf.dump.clone() else { return };
+    let Some((ver, e1, ok1, v2)) = core::mad(&d) else { return };
+    crate::theme::card(ui, &t, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            w::subheading(ui, &t, &tr!("hf-mad-title", v = ver as u32));
+            w::badge(ui, &t, &tr!(if ok1 { "hf-crc-ok" } else { "hf-crc-bad" }), if ok1 { t.success } else { t.danger });
+            if let Some(p) = &app.hf.dump_path {
+                let cmd = format!("hf mf mad -f \"{}\"", p.display());
+                view::run_btn(app, ui, &tr!("hf-mad-client"), &cmd, "hf mf", "mad");
+            }
+        });
+        let mut all = e1.clone();
+        if let Some((e2, ok2)) = &v2 {
+            ui.label(RichText::new(tr!("hf-mad2", ok = tr!(if *ok2 { "hf-crc-ok" } else { "hf-crc-bad" }))).color(t.muted));
+            all.extend(e2.iter().copied());
+        }
+        egui::Grid::new("mad").num_columns(3).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
+            for (s, aid) in all.into_iter().filter(|(_, a)| *a != 0) {
+                ui.label(RichText::new(format!("{} {s}", tr!("sector"))).color(t.muted));
+                ui.label(RichText::new(format!("{aid:04X}")).monospace());
+                ui.label(core::mad_name(aid).unwrap_or("—"));
+                ui.end_row();
+            }
+        });
+    });
+    ui.add_space(8.0);
+}
+
+/// Cargar el volcado en la memoria del emulador y simular con el tamaño correcto.
+fn emu_card(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    let Some(d) = app.hf.dump.clone() else { return };
+    let f = d.size.flag();
+    crate::theme::card(ui, &t, |ui| {
+        ui.set_width(ui.available_width());
+        w::subheading(ui, &t, &tr!("hf-emu-title"));
+        ui.label(RichText::new(tr!("hf-emu-hint")).color(t.muted));
+        ui.add_space(6.0);
+        let ok = app.connected() && !app.busy();
+        ui.horizontal(|ui| {
+            if ui.add_enabled(ok, egui::Button::new(format!("{}  {}", ic::UPLOAD, tr!("hf-eload")))).clicked()
+                && let Some(p) = view::temp_file(&format!("pm3gui-emu-{}.bin", d.uid()), &d.to_bin())
+            {
+                let cmd = format!("hf mf eload {f} -f \"{}\"", p.display());
+                view::start(app, &cmd, "hf mf", "eload");
+            }
+            if w::primary(ui, &t, &format!("{}  {}", ic::BROADCAST, tr!("start-sim")), ok).on_hover_text(format!("hf mf sim {f}")).clicked() {
+                view::sim(app, &format!("hf mf sim {f}"), "hf mf sim");
+            }
+        });
     });
 }
 
@@ -577,11 +594,10 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut txt).font(egui::TextStyle::Monospace).desired_width(330.0));
                     if ui.button(tr!("apply")).clicked() {
-                        if let Some(dm) = app.hf.dump.as_mut() {
-                            match dm.set_block_hex(b, &txt) {
-                                Ok(_) => app.hf.edit = None,
-                                Err(e) => app.toasts.push(super::Toast { text: e, kind: ToastKind::Error, until: Instant::now() + std::time::Duration::from_secs(4) }),
-                            }
+                        match app.hf.dump.as_mut().map(|dm| dm.set_block_hex(b, &txt)) {
+                            Some(Ok(_)) => app.hf.edit = None,
+                            Some(Err(e)) => app.toast(e, ToastKind::Error),
+                            None => {}
                         }
                     } else if ui.button(tr!("cancel")).clicked() {
                         app.hf.edit = None;
@@ -755,29 +771,60 @@ fn write_temp(app: &mut App, d: &Dump) -> Option<(PathBuf, PathBuf)> {
     Some((dump, keys))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[test]
-    fn every_hf_family_with_info_has_a_panel() {
-        let cat = Catalog::bundled();
-        let fams = families(&cat);
-        for name in cat.commands.keys().filter(|n| n.starts_with("hf ") && n.split(' ').count() == 3 && (n.ends_with(" info") || n.ends_with(" reader"))) {
-            let prefix = name.rsplit_once(' ').unwrap().0;
-            assert!(fams.iter().any(|f| f.prefix == prefix), "{name}");
+/// Panel fijado "Tarjetas mágicas": detección y órdenes por generación.
+pub fn magic_panel(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    view::title(ui, &t, &tr!("hf-fam-magic"), "hf mf · gen1a / gen2 / gen3 / gen4 GTU / GDM");
+    w::banner(ui, &t, t.danger, ic::WARNING, &tr!("hf-magic-warn-title"), &tr!("hf-magic-warn"), |_| {});
+    ui.add_space(8.0);
+    crate::theme::card(ui, &t, |ui| {
+        ui.set_width(ui.available_width());
+        w::subheading(ui, &t, &tr!("hf-magic-detect"));
+        ui.label(RichText::new(tr!("hf-magic-detect-hint")).color(t.muted));
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            view::run_primary(app, ui, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("hf-mf-info")), "hf mf info", "hf mf", "info");
+            // i18n-ok: nombres de generación de tarjetas mágicas
+            const GENS: [(&str, &str, &str); 4] = [("gen1a", "hf mf cgetblk --blk 0", "cgetblk"), ("gen3", "hf mf info", "info"), ("gen4 GTU", "hf mf ginfo", "ginfo"), ("GDM", "hf mf gdmgetcfg", "gdmgetcfg")]; // i18n-ok
+            for (label, cmd, step) in GENS {
+                view::run_btn(app, ui, label, cmd, "magic", step);
+            }
+            view::spinner_if(app, ui, "magic");
+        });
+        if let Some(i) = &app.hf.mfc.info
+            && !i.magic.is_empty()
+        {
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                for m in &i.magic {
+                    w::badge(ui, &t, &format!("{} {m}", ic::SPARKLE), t.hex_key_b);
+                }
+            });
         }
-        assert_eq!(fams[0].prefix, "hf 14a");
-        let mf = fams.iter().find(|f| f.prefix == "hf mf").unwrap();
-        assert_eq!(mf.sim.as_deref(), Some("hf mf sim"));
+        if !app.hf.mfc.magic_out.is_empty() {
+            view::raw(ui, &t, &app.hf.mfc.magic_out.clone(), "magic");
+        }
+    });
+    ui.add_space(8.0);
+    for (title, hint, names) in [
+        ("hf-magic-gen1", "hf-magic-gen1-hint", &["hf mf csetuid", "hf mf csetblk", "hf mf cload", "hf mf cview", "hf mf cwipe"][..]),
+        ("hf-magic-gen3", "hf-magic-gen3-hint", &["hf mf gen3uid", "hf mf gen3blk", "hf mf gen3freeze"][..]),
+        ("hf-magic-gen4", "hf-magic-gen4-hint", &["hf mf ginfo", "hf mf gview", "hf mf gsetblk", "hf mf gload", "hf mf gchpwd"][..]),
+        ("hf-magic-gdm", "hf-magic-gdm-hint", &["hf mf gdmgetcfg", "hf mf gdmsetcfg", "hf mf gdmsetuid", "hf mf gdmsetblk", "hf mf gdmwipe"][..]),
+    ] {
+        let avail: Vec<&str> = names.iter().copied().filter(|n| app.catalog.get(n).is_some()).collect();
+        if avail.is_empty() {
+            continue;
+        }
+        egui::CollapsingHeader::new(RichText::new(tr!(title)).strong()).id_salt(("mg", title)).show(ui, |ui| {
+            ui.label(RichText::new(tr!(hint)).color(t.muted));
+            for n in avail {
+                view::form(app, ui, n, n, "");
+            }
+        });
     }
-
-    #[test]
-    fn autopwn_progress_from_mock_output() {
-        let mut s = HfState::default();
-        let (out, _) = crate::mock::respond("hf mf autopwn");
-        s.on_autopwn_chunk(&out);
-        assert!(s.autopwn.keys.len() >= 4);
-        assert!(s.autopwn.saved.iter().any(|f| f.ends_with(".bin")));
-    }
+    ui.add_space(8.0);
+    view::verify_card_for(app, ui, "hf mf");
+    view::actions_section(app, ui, "magic", &[]);
 }

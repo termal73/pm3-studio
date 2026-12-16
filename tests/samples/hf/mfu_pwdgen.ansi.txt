@@ -1,0 +1,21 @@
+[[1;31moffline[0m|[32mscript[0m] pm3 --> hf mfu pwdgen -u 04B2A7AA3F4F80
+[[33m=[0m] -----------------------------------
+[[33m=[0m]  UID 4b... [33m04 B2 A7 AA [0m
+[[33m=[0m]  UID 7b... [33m04 B2 A7 AA 3F 4F 80 [0m
+[[33m=[0m] -----------------------------------
+[[33m=[0m]  algo               pwd       pack
+[[33m=[0m] -----------------------------+-----
+[[33m=[0m]  Transport EV1..... 300ACFE7 | 11AF
+[[33m=[0m]  Amiibo............ B2CD4FEA | 8080
+[[33m=[0m]  Lego Dimension.... ED1F0B21 | AA55
+[[33m=[0m]  XYZ 3D printer.... 3AB3AE78 | 837A
+[[33m=[0m]  Xiaomi purifier... 68DB69F2 | AD68
+[[33m=[0m]  NTAG tools........ 51875DB2 | 0000
+[[33m=[0m] -----------------------------+-----
+[[33m=[0m] [36mVingcard[0m
+[[33m=[0m]  Saflok algo        | E1D63ADD49AA
+[[33m=[0m]  SALTO algo
+[[33m=[0m]  Dorma Kaba algo
+[[33m=[0m]  STiD algo
+[[33m=[0m] -------------------------------------
+[[33m=[0m]  Bambu........ 2812237B85B6

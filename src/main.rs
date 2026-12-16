@@ -6,6 +6,9 @@ mod commands;
 mod device;
 mod export;
 mod flasher;
+// [A]
+mod hf;
+// [/A]
 mod i18n;
 mod icons;
 mod library;

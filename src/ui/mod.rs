@@ -105,6 +105,10 @@ pub enum Job {
     /// Escritura confirmada: el resultado se interpreta y se notifica.
     Write(String),
     Quiet,
+    // [A]
+    /// Trabajo de un panel HF: familia y paso (`crate::hf::HfJob`).
+    HfX(crate::hf::HfJob),
+    // [/A]
 }
 
 pub struct Confirm {
@@ -428,6 +432,12 @@ impl App {
                     match self.jobs.get(&job) {
                         Some(Job::Autopwn) => self.hf.on_autopwn_chunk(&text),
                         Some(Job::Sim) => self.sim.on_chunk(&text),
+                        // [A]
+                        Some(Job::HfX(j)) => {
+                            let j = j.clone();
+                            hf::on_chunk(self, &j, &text);
+                        }
+                        // [/A]
                         _ => {}
                     }
                 }
@@ -494,6 +504,9 @@ impl App {
                 }
             }
             Job::Console | Job::Quiet => {}
+            // [A]
+            Job::HfX(j) => hf::on_job(self, j, lines),
+            // [/A]
         }
     }
 
