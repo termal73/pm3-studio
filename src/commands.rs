@@ -644,6 +644,18 @@ fn quote(v: &str) -> String {
     if v.contains(' ') && !v.starts_with('"') { format!("\"{v}\"") } else { v.to_string() }
 }
 
+/// Un valor libre no puede llevar caracteres de control ni comillas sueltas: sólo se
+/// admite un par de comillas que envuelva todo el valor (el cliente no las escapa).
+/// Tampoco admite tabuladores (más estricto que `session::check_line`, que los
+/// tolera en órdenes escritas a mano en la consola).
+pub fn value_is_safe(v: &str) -> bool {
+    if v.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let inner = if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') { &v[1..v.len() - 1] } else { v };
+    !inner.contains('"')
+}
+
 /// Valida un valor y devuelve un error en español si no cumple la ayuda.
 pub fn validate_value(o: &OptSpec, v: &str) -> Result<(), String> {
     let v = v.trim();
@@ -727,6 +739,10 @@ pub fn build_line(c: &Command, st: &FormState) -> Result<String, Vec<(usize, Str
         }
         if let Err(e) = validate_value(o, v) {
             errors.push((i, e));
+            continue;
+        }
+        if !value_is_safe(v) {
+            errors.push((i, "Valor no válido: comillas sin cerrar o caracteres de control.".to_string()));
             continue;
         }
         let values: Vec<String> = if o.repeatable {
@@ -942,6 +958,16 @@ mod tests {
         let c = cat();
         let h = c.get("emv help").map(|c| c.options.clone()).unwrap_or_default();
         assert!(h.iter().any(|o| o.description.contains("Wireshark")) || h.is_empty());
+    }
+
+    #[test]
+    fn sec_value_is_safe_rejects_quote_injection() {
+        assert!(value_is_safe("plain"));
+        assert!(value_is_safe("\"a b\""));
+        assert!(!value_is_safe("a\" --force \"b"));
+        assert!(!value_is_safe("\"a\" --force \"b\""));
+        assert!(!value_is_safe("a\nhw tune"));
+        assert!(!value_is_safe("a\tb"));
     }
 
     #[test]

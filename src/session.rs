@@ -76,6 +76,9 @@ pub struct Session {
     child: Arc<Mutex<Option<Child>>>,
     cancel_flag: Arc<AtomicBool>,
     busy: Arc<AtomicBool>,
+    /// Para informar de las órdenes rechazadas sin pasar por el hilo de la sesión.
+    ev_tx: Sender<SessionEvent>,
+    backend: Backend,
 }
 
 pub const MARK: &str = "PM3STUDIO_";
@@ -89,7 +92,7 @@ impl Session {
         let busy = Arc::new(AtomicBool::new(false));
         let w = Worker {
             cfg: config.clone(),
-            ev: ev_tx,
+            ev: ev_tx.clone(),
             repaint,
             child: child.clone(),
             cancel: cancel_flag.clone(),
@@ -99,14 +102,24 @@ impl Session {
             .name("pm3-session".into())
             .spawn(move || w.run(ctrl_rx))
             .ok();
-        Session { ctrl: ctrl_tx, events: ev_rx, next_id: AtomicU64::new(1), child, cancel_flag, busy }
+        Session { ctrl: ctrl_tx, events: ev_rx, next_id: AtomicU64::new(1), child, cancel_flag, busy, ev_tx, backend: config.backend }
     }
 
-    /// Encola una orden. Devuelve su identificador.
+    /// Encola una orden. Devuelve su identificador. Único punto de entrada hacia el
+    /// stdin del cliente: una orden con caracteres de control (o con `;` en el modo
+    /// `-c`, donde el cliente separa órdenes con `;`) se rechaza sin enviarse.
     pub fn submit(&self, cmd: &str) -> u64 {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let cmd = cmd.replace(['\r', '\n'], " ");
-        let _ = self.ctrl.send(Ctrl::Run { id, cmd });
+        if let Err(why) = check_line(cmd, self.backend == Backend::Spawn) {
+            let _ = self.ev_tx.send(SessionEvent::Done {
+                job: id,
+                output: format!("[!!] Orden rechazada: {why}\n"),
+                status: JobStatus::Cancelled,
+                elapsed: Duration::ZERO,
+            });
+            return id;
+        }
+        let _ = self.ctrl.send(Ctrl::Run { id, cmd: cmd.to_string() });
         id
     }
 
@@ -160,14 +173,39 @@ struct Worker {
     busy: Arc<AtomicBool>,
 }
 
+/// Valida una orden antes de enviarla al cliente: una sola línea, sin caracteres de
+/// control. `spawn` (`-c`): el cliente parte la cadena por `;`, así que se prohíbe.
+pub fn check_line(cmd: &str, spawn: bool) -> Result<(), String> {
+    if cmd.chars().any(|c| c.is_control() && c != '\t') {
+        return Err("contiene saltos de línea o caracteres de control.".into());
+    }
+    if spawn && cmd.contains(';') {
+        return Err("contiene `;` (separador de órdenes del cliente en modo `-c`).".into());
+    }
+    Ok(())
+}
+
+/// ¿Es seguro pasar `p` como ruta entre comillas? Sin comillas (no hay forma de
+/// escaparlas en el cliente), `;` ni caracteres de control.
+pub fn path_is_safe(p: &str) -> bool {
+    !p.chars().any(|c| c.is_control() || c == '"' || c == ';')
+}
+
+/// Entrecomilla una ruta para una orden. Si no es segura devuelve una cadena con un
+/// carácter NUL, que `check_line` rechaza al enviar (así se rechaza, no se altera).
+pub fn quote_path(p: &str) -> String {
+    if path_is_safe(p) { format!("\"{p}\"") } else { format!("\"\0{}\"", p.len()) }
+}
+
 /// Órdenes de preparación al arrancar el cliente (no se guardan en sus preferencias:
-/// se arranca con `--incognito`).
+/// se arranca con `--incognito`). Si la carpeta de volcados no es segura se omite.
 pub fn init_commands(dump_dir: &std::path::Path) -> Vec<String> {
     let d = dump_dir.to_string_lossy();
-    vec![
-        "prefs set color --ansi".into(),
-        format!("prefs set savepaths -c --dump \"{d}\" --def \"{d}\""),
-    ]
+    let mut v = vec!["prefs set color --ansi".to_string()];
+    if path_is_safe(&d) {
+        v.push(format!("prefs set savepaths -c --dump \"{d}\" --def \"{d}\""));
+    }
+    v
 }
 
 /// Quita del texto las líneas de control (`rem PM3STUDIO_n` y su `remark:`).
@@ -478,6 +516,55 @@ mod tests {
         let c = init_commands(std::path::Path::new("C:\\data\\dumps"));
         assert_eq!(c[0], "prefs set color --ansi");
         assert!(c[1].contains("--dump \"C:\\data\\dumps\""));
+    }
+
+    #[test]
+    fn sec_check_line_rejects_control_chars() {
+        assert!(check_line("hw version", false).is_ok());
+        assert!(check_line("hw version\nhw tune", false).is_err());
+        assert!(check_line("hw version\rquit", false).is_err());
+        assert!(check_line("a\u{1b}b", false).is_err());
+        assert!(check_line("a\0b", false).is_err());
+        assert!(check_line("data plot; hw tune", true).is_err());
+        assert!(check_line("data plot; hw tune", false).is_ok());
+    }
+
+    #[test]
+    fn sec_quote_path_rejects_quotes_and_newlines() {
+        assert_eq!(quote_path("C:\\d\\a b.bin"), "\"C:\\d\\a b.bin\"");
+        for bad in ["a\" --force \"b", "a\nb", "a;b"] {
+            let line = format!("hf mf eload -f {}", quote_path(bad));
+            assert!(check_line(&line, false).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn sec_init_skips_unsafe_dump_dir() {
+        let c = init_commands(std::path::Path::new("C:\\x\" --def \"y"));
+        assert_eq!(c.len(), 1);
+    }
+
+    #[test]
+    fn sec_submit_rejects_multiline() {
+        let cfg = SessionConfig {
+            client: ClientConfig::from_exe(PathBuf::from("none")),
+            port: Some("COM9".into()),
+            backend: Backend::Mock,
+            dump_dir: std::env::temp_dir(),
+        };
+        let s = Session::start(cfg, Arc::new(|| {}));
+        let id = s.submit("hw version\nhw tune");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if let Ok(SessionEvent::Done { job, output, status, .. }) = s.events.recv_timeout(Duration::from_millis(200))
+                && job == id
+            {
+                assert_eq!(status, JobStatus::Cancelled);
+                assert!(output.contains("rechazada"));
+                return;
+            }
+        }
+        panic!("sin evento");
     }
 
     #[test]

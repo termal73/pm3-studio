@@ -462,8 +462,7 @@ fn restore_view(app: &mut App, ui: &mut egui::Ui, path: &std::path::Path, d: &Du
 }
 
 fn quote(p: &std::path::Path) -> String {
-    let s = p.to_string_lossy().to_string();
-    if s.contains(' ') { format!("\"{s}\"") } else { s }
+    crate::session::quote_path(&p.to_string_lossy())
 }
 
 fn config_tab(app: &mut App, ui: &mut egui::Ui) {

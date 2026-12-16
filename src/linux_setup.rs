@@ -204,8 +204,19 @@ pub fn error_hint(line: &str, pm: PkgManager) -> Option<String> {
 // Órdenes de los pasos
 // ---------------------------------------------------------------------------
 
+/// SHA de commit válido (7..=40 hex): entra en scripts de shell y rutas.
+pub fn valid_sha(sha: &str) -> bool {
+    (7..=40).contains(&sha.len()) && sha.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// SHA ficticio de pruebas: `mock` + alfanuméricos ASCII (nunca llega a un shell ni a una URL).
+fn valid_mock_sha(sha: &str) -> bool {
+    sha.starts_with("mock") && sha.len() <= 40 && sha.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
 pub fn source_dir_for(sha: &str) -> PathBuf {
-    crate::platform::sources_dir().join(format!("proxmark3-{}", &sha[..sha.len().min(12)]))
+    let short: String = sha.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect();
+    crate::platform::sources_dir().join(format!("proxmark3-{short}"))
 }
 
 /// `git` sin historia completa, solo el commit pedido.
@@ -266,14 +277,17 @@ pub fn estimate_objects(src: &Path, firmware: bool) -> usize {
 }
 
 /// Script privilegiado del paso de permisos (todo en un único `pkexec`).
-pub fn permissions_script(rule_src: &Path, uaccess_src: &Path, group: &str, user: &str, add_group: bool, disable_mm: bool) -> String {
-    let mut parts = vec![
-        format!("install -m 0644 '{}' /etc/udev/rules.d/{}", rule_src.display(), crate::device::UDEV_RULE_NAME),
-        format!("install -m 0644 '{}' /etc/udev/rules.d/{}", uaccess_src.display(), crate::device::UACCESS_RULE_NAME),
-    ];
+pub fn permissions_script(rule_text: &str, uaccess_text: &str, group: &str, user: &str, add_group: bool, disable_mm: bool) -> String {
+    // El contenido va en línea (no se instala un fichero del usuario como root: TOCTOU).
+    let put = |text: &str, name: &str| {
+        let dst = shell_quote(&format!("/etc/udev/rules.d/{name}"));
+        format!("(printf '%s' {} > {dst} && chmod 0644 {dst})", shell_quote(text))
+    };
+    let mut parts = vec![put(rule_text, crate::device::UDEV_RULE_NAME), put(uaccess_text, crate::device::UACCESS_RULE_NAME)];
     if add_group {
-        parts.push(format!("(getent group {group} >/dev/null || groupadd {group})"));
-        parts.push(format!("usermod -aG {group} '{user}'"));
+        let g = shell_quote(group);
+        parts.push(format!("(getent group {g} >/dev/null || groupadd {g})"));
+        parts.push(format!("usermod -aG {g} {}", shell_quote(user)));
     }
     if disable_mm {
         parts.push("(systemctl stop ModemManager 2>/dev/null; systemctl disable ModemManager 2>/dev/null; true)".into());
@@ -597,6 +611,9 @@ fn step_deps(opts: &SetupOptions, ctx: &StepCtx) -> Result<StepStatus, String> {
 }
 
 fn step_source(opts: &SetupOptions, ctx: &StepCtx) -> Result<StepStatus, String> {
+    if !(valid_sha(&opts.sha) || opts.mock && valid_mock_sha(&opts.sha)) {
+        return Err("SHA de commit no válido".into());
+    }
     let dir = source_dir_for(&opts.sha);
     let marker = dir.join(".pm3-studio-sha");
     if std::fs::read_to_string(&marker).map(|s| s.trim() == opts.sha).unwrap_or(false) && dir.join("Makefile").is_file() {
@@ -604,7 +621,7 @@ fn step_source(opts: &SetupOptions, ctx: &StepCtx) -> Result<StepStatus, String>
     }
     std::fs::create_dir_all(&dir).map_err(|e| format!("No se pudo crear {}: {e}", dir.display()))?;
     ctx.log(StepId::Source, format!("Destino: {}", dir.display()));
-    if opts.mock && opts.sha.starts_with("mock") {
+    if opts.mock && valid_mock_sha(&opts.sha) {
         std::fs::write(dir.join("Makefile"), "all:\n").map_err(|e| e.to_string())?;
     } else if crate::platform::which("git").is_some() {
         ctx.sh(StepId::Source, &git_fetch_script(&opts.sha), Some(&dir), |_| {})?;
@@ -627,7 +644,7 @@ fn step_build(opts: &SetupOptions, ctx: &StepCtx) -> Result<StepStatus, String> 
         let _ = ctx.tx.send(SetupMsg::ClientReady(exe.clone()));
         return Ok(StepStatus::Skipped(format!("Cliente ya compilado: {}", exe.display())));
     }
-    if opts.mock && opts.sha.starts_with("mock") {
+    if opts.mock && valid_mock_sha(&opts.sha) {
         for i in 0..=10 {
             ctx.progress(StepId::Build, i as f32 / 10.0);
             ctx.log(StepId::Build, format!("[=] CC src/obj/simulado{i}.o"));
@@ -688,14 +705,8 @@ fn step_permissions(opts: &SetupOptions, ctx: &StepCtx) -> Result<StepStatus, St
     if satisfied {
         return Ok(StepStatus::Skipped(format!("Regla udev instalada y usuario en «{group}»")));
     }
-    let tmp = crate::platform::data_dir().join("udev");
-    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-    let rule = tmp.join(crate::device::UDEV_RULE_NAME);
-    let uac = tmp.join(crate::device::UACCESS_RULE_NAME);
     let rule_text = if group == "uucp" { crate::device::UDEV_RULE_UUCP } else { crate::device::UDEV_RULE_DIALOUT };
-    std::fs::write(&rule, rule_text).map_err(|e| e.to_string())?;
-    std::fs::write(&uac, crate::device::UACCESS_RULE).map_err(|e| e.to_string())?;
-    let script = permissions_script(&rule, &uac, group, &user, !in_group, opts.disable_mm);
+    let script = permissions_script(rule_text, crate::device::UACCESS_RULE, group, &user, !in_group, opts.disable_mm);
     ctx.elevated(StepId::Permissions, &script, opts.mock)?;
     if opts.mock {
         MOCK_PERMS_DONE.store(true, Ordering::SeqCst);
@@ -876,15 +887,41 @@ mod tests {
 
     #[test]
     fn permissions_script_single_call() {
-        let s = permissions_script(Path::new("/tmp/a.rules"), Path::new("/tmp/b.rules"), "dialout", "cris", true, false);
-        assert!(s.contains("install -m 0644 '/tmp/a.rules' /etc/udev/rules.d/77-pm3-usb-device-blacklist.rules"));
+        let s = permissions_script("RULE a\n", "RULE b\n", "dialout", "cris", true, false);
+        assert!(s.contains("printf '%s' 'RULE a\n' > '/etc/udev/rules.d/77-pm3-usb-device-blacklist.rules'"));
         assert!(s.contains("/etc/udev/rules.d/70-pm3-studio-uaccess.rules"));
-        assert!(s.contains("usermod -aG dialout 'cris'"));
+        assert!(s.contains("usermod -aG 'dialout' 'cris'"));
         assert!(!s.contains("ModemManager"));
         assert!(s.ends_with("udevadm trigger --subsystem-match=tty --action=change"));
-        let s2 = permissions_script(Path::new("/a"), Path::new("/b"), "uucp", "cris", false, true);
+        let s2 = permissions_script("a", "b", "uucp", "cris", false, true);
         assert!(!s2.contains("usermod"));
         assert!(s2.contains("systemctl disable ModemManager"));
+    }
+
+    #[test]
+    fn sec_permissions_script_quotes_user_and_group() {
+        let s = permissions_script("r", "u", "dial'out", "o'brien; rm -rf /", true, false);
+        assert!(s.contains("usermod -aG 'dial'\\''out' 'o'\\''brien; rm -rf /'"));
+        assert!(!s.contains("usermod -aG dial"));
+    }
+
+    #[test]
+    fn sec_sha_validation() {
+        assert!(valid_sha(crate::builds::BUNDLED_SHA));
+        assert!(!valid_sha("abc"));
+        assert!(!valid_sha("da509461b; rm -rf ~"));
+        assert!(!valid_sha("ñññññññññññññ"));
+    }
+
+    #[test]
+    fn sec_mock_sha_is_ascii_alnum_and_dir_is_char_safe() {
+        assert!(valid_mock_sha("mock1234"));
+        assert!(!valid_mock_sha("mock; rm -rf ~"));
+        assert!(!valid_mock_sha("mockñññññññññññññ"));
+        assert!(!valid_mock_sha("notmock"));
+        // No debe entrar en pánico al truncar en mitad de un carácter multibyte.
+        let d = source_dir_for("mockñññññññññññññ");
+        assert!(d.to_string_lossy().contains("proxmark3-mock"));
     }
 
     #[test]

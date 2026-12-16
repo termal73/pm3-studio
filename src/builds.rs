@@ -13,6 +13,8 @@ pub const AUTH_USER: &str = "u533973-sub1";
 pub const AUTH_PASS: &str = "publicAccess1!";
 pub const BUNDLED_SHA: &str = "da509461b734a61994f8e430e3151e9084bf9718";
 pub const CACHE_SECS: u64 = 6 * 3600;
+/// Tope de descarga de un build (los reales pesan decenas de MB).
+pub const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
 
 /// Un archivo `rrg_other-YYYYMMDD-<sha>.7z`.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -35,6 +37,10 @@ impl BuildRef {
             date: (d[0..4].parse().ok()?, d[4..6].parse().ok()?, d[6..8].parse().ok()?),
             sha: sha.to_lowercase(),
         })
+    }
+    /// `name` y `sha` coinciden con el patrón `rrg_other-YYYYMMDD-<hex>` (se usan en rutas y URLs).
+    pub fn is_valid(&self) -> bool {
+        BuildRef::parse(&self.name).is_some_and(|b| b.name == self.name && b.sha == self.sha && self.sha.len() <= 40)
     }
     pub fn short_sha(&self) -> &str {
         &self.sha[..self.sha.len().min(9)]
@@ -170,6 +176,7 @@ pub fn evaluate(device: Option<&HwVersion>, legacy: bool, client: Option<&str>, 
 fn agent(redirects: u32) -> ureq::Agent {
     ureq::AgentBuilder::new()
         .redirects(redirects)
+        .https_only(true)
         .timeout_connect(std::time::Duration::from_secs(10))
         .timeout_read(std::time::Duration::from_secs(60))
         .user_agent("pm3-studio")
@@ -226,7 +233,12 @@ fn cache_path() -> PathBuf {
 }
 
 pub fn load_cache() -> UpdateCache {
-    std::fs::read_to_string(cache_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    let mut c: UpdateCache = std::fs::read_to_string(cache_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    // La caché está en disco: no se fía de un nombre que acabaría en una ruta.
+    if c.latest.as_ref().is_some_and(|b| !b.is_valid()) {
+        c.latest = None;
+    }
+    c
 }
 
 pub fn save_cache(c: &UpdateCache) {
@@ -255,12 +267,18 @@ pub fn latest_cached(force: bool) -> (Option<BuildRef>, u64, bool) {
 pub type ProgressFn<'a> = &'a dyn Fn(f32, &str);
 
 pub fn download(build: &BuildRef, dest: &Path, cancel: &Arc<AtomicBool>, progress: ProgressFn) -> Result<(), String> {
+    if !build.is_valid() {
+        return Err("invalid build name".into());
+    }
     let resp = agent(5)
         .get(&build.url())
         .set("Authorization", &basic_auth())
         .call()
         .map_err(|e| e.to_string())?;
     let total: Option<u64> = resp.header("content-length").and_then(|s| s.parse().ok());
+    if total.is_some_and(|t| t > MAX_DOWNLOAD) {
+        return Err("download too large".into());
+    }
     let tmp = dest.with_extension("part");
     let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
     let mut r = resp.into_reader();
@@ -276,12 +294,21 @@ pub fn download(build: &BuildRef, dest: &Path, cancel: &Arc<AtomicBool>, progres
         if n == 0 {
             break;
         }
-        f.write_all(&buf[..n]).map_err(|e| e.to_string())?;
         got += n as u64;
+        if got > MAX_DOWNLOAD {
+            drop(f);
+            let _ = std::fs::remove_file(&tmp);
+            return Err("download too large".into());
+        }
+        f.write_all(&buf[..n]).map_err(|e| e.to_string())?;
         let mb = format!("{:.1} MB", got as f64 / 1_048_576.0);
         progress(total.map(|t| got as f32 / t as f32).unwrap_or(0.0), &mb);
     }
     drop(f);
+    if total.is_some_and(|t| t != got) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("truncated download".into());
+    }
     std::fs::rename(&tmp, dest).map_err(|e| e.to_string())
 }
 
@@ -291,7 +318,10 @@ pub fn extract(archive: &Path, out: &Path, cancel: &Arc<AtomicBool>, progress: P
     let total = std::fs::metadata(archive).map(|m| m.len()).unwrap_or(1).max(1) as f32;
     let mut done = 0f32;
     let cancel = cancel.clone();
-    sevenz_rust2::decompress_file_with_extract_fn(archive, out, |entry, reader, dest| {
+    // Sin límites la librería descomprime lo que declare el fichero (bomba de compresión).
+    let limits = sevenz_rust2::ExtractLimits::new().max_total_size(4 << 30).max_entries(100_000).max_memory_kb(1 << 20);
+    let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
+    sevenz_rust2::decompress_with_extract_fn_password_and_limits(file, out, sevenz_rust2::Password::empty(), limits, |entry, reader, dest| {
         if cancel.load(Ordering::SeqCst) {
             return Ok(false);
         }
@@ -308,6 +338,9 @@ pub fn extract(archive: &Path, out: &Path, cancel: &Arc<AtomicBool>, progress: P
 
 /// commands.json del commit del build (para el explorador de órdenes).
 pub fn fetch_commands_json(sha: &str, out: &Path) -> Result<(), String> {
+    if !crate::linux_setup::valid_sha(sha) {
+        return Err("invalid sha".into());
+    }
     let url = format!("https://raw.githubusercontent.com/RfidResearchGroup/proxmark3/{sha}/doc/commands.json");
     let body = agent(5).get(&url).call().map_err(|e| e.to_string())?.into_string().map_err(|e| e.to_string())?;
     std::fs::write(out.join("commands.json"), body).map_err(|e| e.to_string())
@@ -423,5 +456,26 @@ mod tests {
     fn sha_from_build_dir() {
         let p = Path::new("/x/builds/rrg_other-20260802-da509461b734a61994f8e430e3151e9084bf9718/client");
         assert_eq!(sha_of_dir(p).as_deref(), Some(BUNDLED_SHA));
+    }
+
+    #[test]
+    fn sec_build_ref_rejects_path_tricks() {
+        let ok = latest();
+        assert!(ok.is_valid());
+        let mut bad = ok.clone();
+        bad.name = "../../x".into();
+        assert!(!bad.is_valid());
+        let mut bad2 = ok.clone();
+        bad2.sha = "da509461b".into();
+        assert!(!bad2.is_valid());
+        assert!(BuildRef::parse("rrg_other-20260802-../../etc").is_none());
+        assert!(download(&bad, Path::new("x"), &Arc::new(AtomicBool::new(false)), &|_, _| {}).is_err());
+    }
+
+    #[test]
+    fn sec_credentials_not_in_url_or_errors() {
+        let u = latest().url();
+        assert!(!u.contains(AUTH_PASS) && !u.contains('@'));
+        assert!(LISTING_URL.starts_with("https://") && LATEST_URL.starts_with("https://"));
     }
 }

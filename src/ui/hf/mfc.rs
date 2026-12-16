@@ -441,7 +441,7 @@ fn mad_card(app: &mut App, ui: &mut egui::Ui) {
             w::subheading(ui, &t, &tr!("hf-mad-title", v = ver as u32));
             w::badge(ui, &t, &tr!(if ok1 { "hf-crc-ok" } else { "hf-crc-bad" }), if ok1 { t.success } else { t.danger });
             if let Some(p) = &app.hf.dump_path {
-                let cmd = format!("hf mf mad -f \"{}\"", p.display());
+                let cmd = format!("hf mf mad -f {}", crate::session::quote_path(&p.display().to_string()));
                 view::run_btn(app, ui, &tr!("hf-mad-client"), &cmd, "hf mf", "mad");
             }
         });
@@ -477,7 +477,7 @@ fn emu_card(app: &mut App, ui: &mut egui::Ui) {
             if ui.add_enabled(ok, egui::Button::new(format!("{}  {}", ic::UPLOAD, tr!("hf-eload")))).clicked()
                 && let Some(p) = view::temp_file(&format!("pm3-studio-emu-{}.bin", d.uid()), &d.to_bin())
             {
-                let cmd = format!("hf mf eload {f} -f \"{}\"", p.display());
+                let cmd = format!("hf mf eload {f} -f {}", crate::session::quote_path(&p.display().to_string()));
                 view::start(app, &cmd, "hf mf", "eload");
             }
             if w::primary(ui, &t, &format!("{}  {}", ic::BROADCAST, tr!("start-sim")), ok).on_hover_text(format!("hf mf sim {f}")).clicked() {
@@ -756,20 +756,20 @@ fn write_card(app: &mut App, ui: &mut egui::Ui) {
             if w::danger(ui, &t, &tr!("restore-normal"), ok).clicked()
                 && let Some((dump, keys)) = write_temp(app, &d)
             {
-                let cmd = format!("hf mf restore {size} -f \"{}\" -k \"{}\"", dump.display(), keys.display());
+                let cmd = format!("hf mf restore {size} -f {} -k {}", crate::session::quote_path(&dump.display().to_string()), crate::session::quote_path(&keys.display().to_string()));
                 app.ask_confirm(tr!("restore-normal"), tr!("restore-normal-body"), vec![(cmd, Job::Write("hf mf restore".into()))], None);
             }
             if w::danger(ui, &t, &tr!("restore-gen1"), ok && gen1).on_hover_text(tr!("restore-gen1-tip")).clicked()
                 && let Some((dump, _)) = write_temp(app, &d)
             {
-                let cmd = format!("hf mf cload {size} -f \"{}\"", dump.display());
+                let cmd = format!("hf mf cload {size} -f {}", crate::session::quote_path(&dump.display().to_string()));
                 app.ask_confirm(tr!("restore-gen1"), tr!("restore-gen1-body"), vec![(cmd, Job::Write("hf mf cload".into()))], None);
             }
             let gen2 = magic.contains(&Magic::Gen2Cuid);
             if w::danger(ui, &t, &tr!("restore-gen2"), ok && gen2).on_hover_text(tr!("restore-gen2-tip")).clicked()
                 && let Some((dump, keys)) = write_temp(app, &d)
             {
-                let cmd = format!("hf mf restore {size} -f \"{}\" -k \"{}\" --force", dump.display(), keys.display());
+                let cmd = format!("hf mf restore {size} -f {} -k {} --force", crate::session::quote_path(&dump.display().to_string()), crate::session::quote_path(&keys.display().to_string()));
                 app.ask_confirm(tr!("restore-gen2"), tr!("restore-gen2-body"), vec![(cmd, Job::Write("hf mf restore".into()))], Some("UID".into()));
             }
         });

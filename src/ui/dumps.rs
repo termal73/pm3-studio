@@ -216,7 +216,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                     if e.kind == Kind::MifareClassic && ui.button(tr!("emulate")).on_hover_text("hf mf eload + hf mf sim").clicked() {
                         let size = crate::mifare::Dump::load(&e.path).map(|d| d.size.flag()).unwrap_or("--1k");
-                        let load = format!("hf mf eload {size} -f \"{}\"", e.path.display());
+                        let load = format!("hf mf eload {size} -f {}", crate::session::quote_path(&e.path.display().to_string()));
                         app.run(&load, super::Job::Quiet);
                         app.sim.selected = Some("hf mf sim".into());
                         app.set_section(Section::Simulate);

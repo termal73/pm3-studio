@@ -16,6 +16,9 @@
 
 use super::parse_hex_tokens;
 
+/// Máximo de bloques aceptados (iCLASS llega a 256).
+const MAX_BLOCKS: usize = 4096;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PicopassFile {
     pub version: u32,
@@ -51,6 +54,10 @@ pub fn parse(text: &str) -> Result<PicopassFile, String> {
             }
             k if k.starts_with("Block ") => {
                 let n: usize = k[6..].trim().parse().map_err(|_| format!("bad block {k}"))?;
+                // Límite: un `Block 999999999999` haría reservar memoria sin fin.
+                if n >= MAX_BLOCKS {
+                    return Err(format!("{k}: block out of range"));
+                }
                 let toks = parse_hex_tokens(v)?;
                 if toks.len() != 8 {
                     return Err(format!("{k}: {} bytes", toks.len()));

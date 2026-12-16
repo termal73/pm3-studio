@@ -201,7 +201,7 @@ fn emu_card(app: &mut App, ui: &mut egui::Ui) {
             if ui.add_enabled(ok, egui::Button::new(format!("{}  {}", ic::UPLOAD, tr!("hf-eload")))).clicked()
                 && let Some(p) = view::temp_file(&format!("pm3-studio-emu-{}.bin", d.uid()), &d.to_bin())
             {
-                view::start(app, &format!("hf mfu eload -f \"{}\"", p.display()), "hf mfu", "eload");
+                view::start(app, &format!("hf mfu eload -f {}", crate::session::quote_path(&p.display().to_string())), "hf mfu", "eload");
             }
             let cmd = format!("hf mfu sim -t {ty}");
             if w::primary(ui, &t, &format!("{}  {}", ic::BROADCAST, tr!("start-sim")), ok).on_hover_text(&cmd).clicked() {

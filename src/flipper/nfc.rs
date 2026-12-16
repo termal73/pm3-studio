@@ -174,6 +174,9 @@ impl NfcFile {
     }
 }
 
+/// Máximo de páginas/bloques aceptados en un fichero.
+const MAX_ITEMS: usize = 65536;
+
 pub fn parse(text: &str) -> Result<NfcFile, String> {
     let mut lines = text.lines();
     let first = lines.by_ref().map(str::trim_end).find(|l| !l.trim().is_empty()).ok_or("empty")?;
@@ -215,6 +218,10 @@ pub fn parse(text: &str) -> Result<NfcFile, String> {
             }
             k if k.starts_with("Page ") => {
                 let n: usize = k[5..].trim().parse().map_err(|_| format!("bad page {k}"))?;
+                // Límite: un índice enorme haría reservar memoria sin fin.
+                if n >= MAX_ITEMS {
+                    return Err(format!("{k}: out of range"));
+                }
                 let toks = parse_hex_tokens(v)?;
                 let page = if toks.iter().all(Option::is_some) && toks.len() == 4 {
                     let b: Vec<u8> = toks.into_iter().flatten().collect();
@@ -232,6 +239,9 @@ pub fn parse(text: &str) -> Result<NfcFile, String> {
             }
             k if k.starts_with("Block ") => {
                 let n: usize = k[6..].trim().parse().map_err(|_| format!("bad block {k}"))?;
+                if n >= MAX_ITEMS {
+                    return Err(format!("{k}: out of range"));
+                }
                 let toks = parse_hex_tokens(v)?;
                 if f.blocks.is_empty() {
                     f.fields.push(("@blocks".into(), String::new()));

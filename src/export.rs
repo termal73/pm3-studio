@@ -196,16 +196,22 @@ pub fn from_mct(text: &str) -> Result<Dump, String> {
         }
     }
     let max_sec = sectors.iter().map(|s| s.0).max().ok_or("sin sectores")?;
+    if max_sec >= 40 {
+        return Err("sector fuera de rango".into());
+    }
     let size = if max_sec >= 32 { MfcSize::K4 } else if max_sec >= 16 { MfcSize::K2 } else if max_sec >= 5 { MfcSize::K1 } else { MfcSize::Mini };
     let mut d = Dump::new(size);
     d.unknown = vec![[true; 16]; size.blocks()];
     for (sec, lines) in sectors {
         let first = mifare::first_block(sec);
         for (i, l) in lines.iter().enumerate() {
-            if l.len() != 32 {
+            if l.len() != 32 || !l.is_ascii() {
                 return Err(format!("sector {sec}: línea de longitud {}", l.len()));
             }
             let b = first + i;
+            if b >= d.blocks.len() {
+                return Err(format!("sector {sec}: demasiadas líneas"));
+            }
             for j in 0..16 {
                 let p = &l[j * 2..j * 2 + 2];
                 if p == "--" {

@@ -132,7 +132,7 @@ impl Dump {
             if l.is_empty() {
                 continue;
             }
-            if l.len() != 32 {
+            if l.len() != 32 || !l.is_ascii() {
                 return Err(format!("Línea {}: se esperaban 32 caracteres hex.", n + 1));
             }
             let mut b = [0u8; 16];
@@ -159,7 +159,11 @@ impl Dump {
             .get("blocks")
             .and_then(|b| b.as_object())
             .ok_or("El JSON no contiene el objeto \"blocks\" de un volcado MIFARE.")?;
-        let n = blocks_obj.keys().filter_map(|k| k.parse::<usize>().ok()).max().map(|m| m + 1).unwrap_or(0);
+        let n = blocks_obj.keys().filter_map(|k| k.parse::<usize>().ok()).max().map(|m| m.saturating_add(1)).unwrap_or(0);
+        // Un índice enorme haría reservar memoria sin fin (el máximo real es 256 bloques).
+        if n > 256 {
+            return Err("Índice de bloque fuera de rango.".into());
+        }
         let mut blocks = vec![[0u8; 16]; n];
         let mut unknown = vec![[false; 16]; n];
         for (k, val) in blocks_obj {
@@ -375,6 +379,9 @@ pub use crate::hf::hex;
 
 pub fn parse_hex(s: &str) -> Result<Vec<u8>, String> {
     let clean: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    if !clean.is_ascii() {
+        return Err("Hay caracteres que no son hex.".into());
+    }
     if !clean.len().is_multiple_of(2) {
         return Err("Número impar de caracteres hex.".into());
     }

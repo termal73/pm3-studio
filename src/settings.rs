@@ -57,13 +57,41 @@ fn path() -> PathBuf {
     crate::platform::data_dir().join("config.json")
 }
 
+/// Prefijos de opciones del cliente que llevan un secreto (admite `--key=..`, `--keya`, `--oldkey`...).
+const SECRET_PREFIXES: [&str; 8] = ["--key", "--pwd", "--pass", "--new", "--old", "--ak", "--ek", "--ak2"];
+
+fn token_is_secret(t: &str) -> bool {
+    let t = t.to_lowercase();
+    if SECRET_PREFIXES.iter().any(|p| t.starts_with(p)) {
+        return true;
+    }
+    // `-k`, `-p` sueltos o con el valor pegado (`-kFFFFFFFFFFFF`, `-p51243648`).
+    if let Some(rest) = t.strip_prefix("-k").or_else(|| t.strip_prefix("-p"))
+        && (rest.is_empty() || rest.chars().all(|c| c.is_ascii_hexdigit()))
+    {
+        return true;
+    }
+    // Claves (12 hex) o bloques de datos con cola de sector (32 hex) escritos en la línea.
+    (t.len() == 12 || t.len() == 32) && t.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// `false` si la línea lleva claves/contraseñas o datos de pago (no se guarda en disco).
+pub fn history_persistable(line: &str) -> bool {
+    let toks: Vec<&str> = line.split_whitespace().collect();
+    let writes_data = toks.iter().any(|t| t.to_lowercase().starts_with("wr")) && toks.iter().any(|t| matches!(t.to_lowercase().as_str(), "-d" | "--data") || t.to_lowercase().starts_with("--data="));
+    !writes_data && !toks.iter().any(|t| token_is_secret(t)) && crate::hf::mask::redact(line) == line
+}
+
 impl Settings {
     pub fn load() -> Self {
         std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
     }
 
     pub fn save(&self) {
-        if let Ok(s) = serde_json::to_string_pretty(self) {
+        // El historial en disco no lleva claves, contraseñas ni datos de pago.
+        let mut disk = self.clone();
+        disk.history.retain(|l| history_persistable(l));
+        if let Ok(s) = serde_json::to_string_pretty(&disk) {
             let tmp = path().with_extension("tmp");
             if std::fs::write(&tmp, s).is_ok() {
                 let _ = std::fs::rename(&tmp, path());
@@ -121,5 +149,20 @@ mod tests {
         let s: Settings = serde_json::from_str("{\"dry_run\":true}").unwrap();
         assert!(s.dry_run);
         assert!(s.cyber_glow);
+    }
+
+    #[test]
+    fn sec_history_not_persisted_with_secrets() {
+        assert!(history_persistable("hw version"));
+        assert!(!history_persistable("hf mf rdbl --blk 0 -a -k FFFFFFFFFFFF"));
+        assert!(!history_persistable("lf t55xx detect -p 51243648"));
+        assert!(!history_persistable("hf emv test 4111111111111111"));
+        assert!(!history_persistable("hf mf chk --oldkey FFFFFFFFFFFF"));
+        assert!(!history_persistable("hf mf wrbl --blk 3 --newkey A0A1A2A3A4A5"));
+        assert!(!history_persistable("hf mf rdbl --blk 0 --key=FFFFFFFFFFFF"));
+        assert!(!history_persistable("hf mf rdbl --blk 0 -kFFFFFFFFFFFF"));
+        assert!(!history_persistable("lf t55xx write -b 1 -d 00000000 -p51243648"));
+        assert!(!history_persistable("hf mf wrbl --blk 7 -d 00000000000000000000000000000000"));
+        assert!(!history_persistable("hf mf wrbl --blk 7 --data=00112233"));
     }
 }

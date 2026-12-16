@@ -30,6 +30,8 @@ mod settings;
 mod sysinfo;
 mod theme;
 mod ui;
+#[cfg(test)]
+mod sec_parse;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

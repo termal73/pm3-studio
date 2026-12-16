@@ -148,7 +148,7 @@ pub fn load_file(app: &mut App, path: &std::path::Path) {
     app.set_section(Section::Trace);
     if app
         .run(
-            &format!("trace load -f \"{p}\""),
+            &format!("trace load -f {}", crate::session::quote_path(&p)),
             Job::Tr(TrJob::TraceLoad(p.clone())),
         )
         .is_none()

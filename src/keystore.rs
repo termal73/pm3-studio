@@ -180,6 +180,21 @@ pub struct Store {
 
 const EMPTY: &[KeyEntry] = &[];
 
+/// Escribe un fichero con claves: 0600 en Unix (otros usuarios no lo leen).
+/// En Windows hereda la ACL del perfil del usuario (carpeta por usuario): riesgo aceptado.
+pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let mut f = o.open(path)?;
+    // Si ya existía con otro modo (versiones anteriores), lo restringe igualmente.
+    #[cfg(unix)]
+    f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    f.write_all(data)
+}
+
 impl Store {
     /// Carga el almacén de `data_dir()/keys`.
     pub fn load() -> Store {
@@ -249,10 +264,12 @@ impl Store {
     fn save_family(&self, f: &Family) -> Result<(), String> {
         let Some(dir) = &self.dir else { return Ok(()) };
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        let _ = std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700));
         let list = self.list(f.clone());
         let p = dir.join(format!("{}.json", f.slug()));
         let tmp = p.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_string_pretty(list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        write_private(&tmp, serde_json::to_string_pretty(list).map_err(|e| e.to_string())?.as_bytes()).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, &p).map_err(|e| e.to_string())
     }
 
@@ -303,7 +320,7 @@ impl Store {
         let dir = self.dir.clone().unwrap_or_else(|| crate::platform::data_dir().join("keys"));
         let _ = std::fs::create_dir_all(&dir);
         let p = dir.join(format!("{}.dic", f.slug()));
-        std::fs::write(&p, self.export_dic(f)).ok()?;
+        write_private(&p, self.export_dic(f).as_bytes()).ok()?;
         Some(p)
     }
 }
@@ -368,5 +385,30 @@ mod tests {
             assert_eq!(Family::from_slug(&f.slug()), f);
         }
         assert_eq!(Family::Other("Site A/B".into()).slug(), "other-site-a-b");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sec_keystore_files_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tmp("perm");
+        let mut s = Store::load_from(&dir);
+        s.add(Family::MfClassic, KeyEntry::new("a0a1a2a3a4a5", "Crypto1", "x")).unwrap();
+        let f = std::fs::read_dir(&dir).unwrap().flatten().find(|e| e.path().extension().is_some_and(|x| x == "json")).unwrap().path();
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o077, 0);
+        let d = s.dic_file(Family::MfClassic).unwrap();
+        assert_eq!(std::fs::metadata(&d).unwrap().permissions().mode() & 0o077, 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn sec_write_private_overwrites() {
+        let dir = tmp("wp");
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("k.json");
+        write_private(&p, b"long content").unwrap();
+        write_private(&p, b"x").unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"x");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
