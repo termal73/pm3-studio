@@ -692,13 +692,19 @@ impl eframe::App for App {
     }
 }
 
+/// Icono de la ventana y de la barra de tareas (en Windows el .exe lleva además `assets/icon.ico`).
+fn app_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon.png")).unwrap_or_default()
+}
+
 pub fn run() -> eframe::Result<()> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("PM3 Studio")
             .with_decorations(false)
             .with_inner_size([1280.0, 820.0])
-            .with_min_inner_size([980.0, 640.0]),
+            .with_min_inner_size([980.0, 640.0])
+            .with_icon(std::sync::Arc::new(app_icon())),
         ..Default::default()
     };
     eframe::run_native("PM3 Studio", opts, Box::new(|cc| Ok(Box::new(App::new(cc)))))
