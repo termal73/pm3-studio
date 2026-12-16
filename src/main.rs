@@ -12,6 +12,12 @@ mod library;
 mod linux_setup;
 mod mifare;
 mod mock;
+// [C]
+mod cardctx;
+mod ndef;
+mod trace;
+mod transit;
+// [/C]
 mod parse;
 mod platform;
 mod session;

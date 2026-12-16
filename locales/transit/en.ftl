@@ -1,1 +1,404 @@
-# Area transit (own work package). Keys prefixed "transit-".
+# Package C area: transit (tr-), NDEF (ndef-), trace (trace-) and overrides (ovr-).
+
+## Transit: panel
+tr-family = Transit
+tr-title = Transit cards
+tr-readonly = Read-only. Writing, topping up or validating needs the operator's keys (SAM), which the Proxmark doesn't have.
+tr-read-desfire = Read DESFire
+tr-read-felica = Read FeliCa
+tr-read-calypso = Read Calypso
+tr-not-in-build = Not available in this build
+tr-reading = Reading the card…
+tr-empty = Clipper, ORCA, Opal, myki, HSL and Waltti are DESFire; Suica and family, FeliCa; Navigo, MOBIB and Lisboa Viva, Calypso. Oyster is recognised only. An old MIFARE Classic Oyster opens in the MIFARE Classic editor: its format is undocumented.
+tr-aids-found = Card AIDs: { $list }
+tr-err-no-aids = The card returned no DESFire applications.
+tr-err-unknown-card = No application matches a known transit card.
+tr-err-read = The card's public files couldn't be read.
+tr-err-decode = The files read don't have this card's documented layout.
+tr-err-not-jp = Not a Japanese transit IC card (system 0003 missing).
+tr-err-calypso = The client didn't save the Calypso dump.
+tr-balance = Balance
+tr-balance-unreadable = Not readable
+tr-approximate = Approximate interpretation (EN 1545 / Intercode). Raw bits are below.
+tr-passes = Passes and tickets
+tr-trips = Trips
+tr-trips-tz = Trips ({ $tz } time)
+tr-details = Details
+tr-raw = Raw
+tr-raw-files = Raw files
+tr-save-report = Save report
+tr-save-report-tip = Saves a JSON and an HTML report, holder masked, to the library. No Flipper format: none exists for these cards.
+tr-saved = Report saved: { $name }
+tr-source = Source
+tr-source-line = Decoded following { $src }
+tr-serial = Number
+tr-from-date = from { $d }
+tr-until-date = until { $d }
+tr-vehicle = Vehicle { $n }
+tr-col-date = Date
+tr-col-time = Time
+tr-col-what = Trip
+tr-col-where = From and to
+tr-col-amount = Amount
+tr-col-balance = Balance
+tr-yes = Yes
+tr-no = No
+tr-unknown = Unknown
+tr-valid = Valid
+tr-invalid = Invalid
+
+## Time zones
+tr-tz-pacific = Los Angeles
+tr-tz-sydney = Sydney
+tr-tz-melbourne = Melbourne
+tr-tz-helsinki = Helsinki
+tr-tz-tokyo = Tokyo
+tr-tz-paris = Paris
+tr-tz-brussels = Brussels
+tr-tz-lisbon = Lisbon
+tr-tz-london = London
+
+## Modes
+tr-mode-bus = Bus
+tr-mode-train = Train
+tr-mode-metro = Metro
+tr-mode-tram = Tram
+tr-mode-ferry = Ferry
+tr-mode-monorail = Monorail
+tr-mode-tvm = Ticket machine
+tr-mode-vending = Vending machine
+tr-mode-pos = Shop
+tr-mode-other = Other
+tr-mode-unknown = No mode
+
+## Common
+tr-tap-on = Tap on
+tr-tap-off = Tap off
+tr-transfer-on = Transfer tap on
+tr-transfer-off = Transfer tap off
+tr-cancelled = Cancellation
+tr-topup = Top-up
+tr-event = Validation
+tr-rejected = Rejected
+tr-purse-use = Purse payment
+tr-boarding = On-board validation
+tr-counter = Counter
+tr-expiry = Expires
+tr-last-update = Last update
+tr-checksum = Checksum
+tr-check-digit = Check digit
+tr-encrypted-limit = Balance and trips are encrypted: not readable without the operator's keys.
+tr-aids = Applications
+tr-network = Network
+tr-issuer = Issuer
+tr-valid-until = Valid until
+tr-issued-on = Issued on
+tr-card-type = Card type
+tr-card-anonymous = Anonymous
+tr-card-declarative = Declarative
+tr-card-personal = Personal
+tr-card-provider = Operator card
+tr-country = Country
+tr-manufacturer = Chip manufacturer
+tr-manufactured = Manufactured on
+tr-system-code = System code
+tr-services = Services
+
+## Holder (always masked until Show is pressed)
+tr-holder-surname = Surname
+tr-holder-forename = First name
+tr-holder-name = Holder
+tr-holder-birth = Date of birth
+tr-holder-birthplace = Place of birth
+tr-holder-birthname = Birth surname
+tr-holder-id = Identifier
+tr-holder-postcode = Postcode
+tr-holder-gender = Sex
+tr-gender-m = Male
+tr-gender-f = Female
+
+## Contracts
+tr-contract-n = Contract { $n }
+tr-provider = Operator
+tr-tariff = Tariff
+tr-contract-serial = Contract number
+tr-sold-on = Sold on
+tr-status = Status
+tr-status-unused = Unused
+tr-status-started = In use
+tr-status-expired = Expired
+tr-status-unknown = Unknown
+tr-trips-left = Trips left
+tr-duration = Duration
+tr-minutes = { $n } min
+tr-hours = { $n } h
+tr-days24 = { $n } × 24 h
+tr-days = { $n } days
+tr-profile = Profile
+tr-profile-n = Profile { $n }
+tr-adult = Adult
+tr-child = Child
+tr-passengers = Passengers
+tr-zone = Zone
+tr-zones = Zones
+
+## Clipper
+tr-clipper-type = Type
+tr-clipper-card = Card
+tr-clipper-mobile = Clipper on mobile
+
+## ORCA
+tr-orca-nextgen = Next-gen ORCA cards (2022 onwards) use a different structure: their data is undocumented.
+
+## Opal
+tr-opal-weekly = Trips this week
+tr-opal-txn = Transaction number
+tr-opal-autotopup = Auto top-up
+tr-opal-blocked = Blocked
+tr-opal-limit = Opal only stores the last transaction.
+tr-opal-new = Unused
+tr-opal-tapon-new = Tap on, new journey
+tr-opal-tapon-same = Tap on, transfer on the same mode
+tr-opal-tapon-other = Tap on, transfer to another mode
+tr-opal-tapoff-distance = Tap off, distance fare
+tr-opal-tapoff-flat = Tap off, flat fare
+tr-opal-tapoff-auto = Automated tap off
+tr-opal-tapoff-nostart = End of trip without tap on
+tr-opal-reversal = Reversal
+tr-opal-rejected = Rejected
+tr-opal-unknown = Unknown
+tr-opal-mode-rail = Train or metro
+tr-opal-mode-ferry-lr = Ferry or light rail
+tr-opal-mode-bus = Bus
+tr-opal-mode-manly = Manly ferry
+tr-opal-mode-unknown = Unknown mode
+
+## HSL / Waltti
+tr-generation = Generation
+tr-app-version = Application version
+tr-hsl-arvo = Value ticket
+tr-hsl-kausi = Season pass
+tr-hsl-value-ticket = Value ticket, { $n } min transfer
+
+## Oyster
+tr-oyster-limit = Data is protected by TfL's keys: only the UID, version and application list are visible.
+tr-oyster-account = Oyster balance and journeys are only available from the TfL account, not from the card.
+
+## Calypso
+tr-calypso-not-dump = The file isn't an hf calypso dump.
+tr-calypso-empty = The dump contains no files.
+tr-calypso-limit = Contracts and events behind a secure session aren't read: they need the operator's SAM.
+tr-calypso-unknown-net = Network not in the Intercode table: showing raw files.
+tr-calypso-no-env = No readable environment file (2001).
+
+## Japan (FeliCa)
+tr-jp-generic = Japanese transit IC card (Suica compatible)
+tr-jp-stations = Stations and stops show their region, line and station codes: no station database is bundled.
+tr-jp-term-fare-adjust = Fare adjustment machine
+tr-jp-term-portable = Portable terminal
+tr-jp-term-vehicle = Bus terminal
+tr-jp-term-ticket = Ticket machine
+tr-jp-term-quick-charge = Quick top-up machine
+tr-jp-term-tvm-monorail = Tokyo Monorail ticket machine
+tr-jp-term-tvm = Ticket machine
+tr-jp-term-turnstile = Turnstile
+tr-jp-term-validator = Validator
+tr-jp-term-booth = Ticket booth
+tr-jp-term-green = Green ticket window
+tr-jp-term-gate = Gate terminal
+tr-jp-term-mobile = Mobile phone
+tr-jp-term-connection = Connection adjustment
+tr-jp-term-transfer = Transfer adjustment
+tr-jp-term-simple-deposit = Simple top-up
+tr-jp-term-view-altte = VIEW ALTTE
+tr-jp-term-pos = Shop
+tr-jp-term-vending = Vending machine
+tr-jp-proc-fare = Fare
+tr-jp-proc-charge = Top-up
+tr-jp-proc-magnetic = Magnetic ticket purchase
+tr-jp-proc-adjust = Fare adjustment
+tr-jp-proc-admission = Admission payment
+tr-jp-proc-booth-exit = Exit at booth
+tr-jp-proc-issue = Issue
+tr-jp-proc-booth-deduction = Booth deduction
+tr-jp-proc-bus = Bus fare
+tr-jp-proc-reissue = Reissue
+tr-jp-proc-shinkansen = Shinkansen payment
+tr-jp-proc-entry-autocharge = Entry with auto top-up
+tr-jp-proc-exit-autocharge = Exit with auto top-up
+tr-jp-proc-special-ticket = Special ticket
+tr-jp-proc-purchase = Purchase
+tr-jp-proc-bonus = Bonus top-up
+tr-jp-proc-deposit = Register deposit
+tr-jp-proc-cancel = Purchase cancelled
+tr-jp-proc-merch-admission = Purchase and admission
+tr-jp-proc-third-pay = Third-party payment
+tr-jp-proc-third-admission = Third-party admission
+
+## NDEF: viewer
+ndef-family = NDEF
+ndef-empty = Empty NDEF message.
+ndef-rec-empty = Empty record
+ndef-rec-uri = Link
+ndef-rec-text = Text
+ndef-rec-sp = Smart Poster
+ndef-rec-wifi = Wi-Fi
+ndef-rec-vcard = Contact
+ndef-rec-aar = Android app
+ndef-rec-mime = MIME type
+ndef-rec-external = External type
+ndef-rec-unknown = Unknown record
+ndef-raw = Bytes ({ $n }, TNF { $tnf }, type { $rtype })
+ndef-id = ID
+ndef-open-link = Open in the browser
+ndef-content = Content
+ndef-uri = Address
+ndef-lang = Language
+ndef-text = Text
+ndef-title = Title ({ $lang })
+ndef-act-do = Open
+ndef-act-save = Save
+ndef-act-edit = Edit
+ndef-action = Action
+ndef-subrecords = Inner records
+ndef-ssid = SSID
+ndef-auth = Authentication
+ndef-encryption = Encryption
+ndef-password = Password
+ndef-no-password = No password
+ndef-hide = Hide
+ndef-show = Show
+ndef-mac = MAC
+ndef-name = Name
+ndef-org = Organisation
+ndef-phone = Phone
+ndef-email = Email
+ndef-web = Web
+ndef-address = Postal address
+ndef-package = Package
+ndef-store = Google Play
+ndef-unknown-hint = Not decoded: see the bytes.
+ndef-subject = Subject
+ndef-body = Message
+ndef-lat = Latitude
+ndef-lon = Longitude
+ndef-app-uri = Optional link
+
+## NDEF: composer
+ndef-kind-url = Link
+ndef-kind-text = Text
+ndef-kind-wifi = Wi-Fi
+ndef-kind-vcard = Contact
+ndef-kind-phone = Phone
+ndef-kind-email = Email
+ndef-kind-sms = SMS
+ndef-kind-geo = Location
+ndef-kind-app = Open app
+ndef-preview = TLV bytes
+ndef-use = Write to the tag…
+ndef-size-only = { $n } bytes
+ndef-capacity = { $used } / { $cap } bytes
+ndef-too-big = Doesn't fit: { $over } bytes over.
+
+## NDEF: errors
+ndef-err-truncated = Truncated message.
+ndef-err-no-mb = The first record lacks the message-begin flag.
+ndef-err-tnf = Invalid TNF.
+ndef-err-chunk = Incomplete chunked record.
+ndef-err-no-me = Missing message-end flag.
+ndef-err-tlv = Malformed TLV area.
+ndef-err-no-message = No NDEF TLV.
+ndef-err-url = Enter an address.
+ndef-err-empty = The message is empty.
+ndef-err-lang = Invalid language code.
+ndef-err-ssid = Enter the SSID.
+ndef-err-psk = A WPA password has 8 to 63 characters.
+ndef-err-name = Enter a name.
+ndef-err-phone = Invalid phone number.
+ndef-err-email = Invalid email.
+ndef-err-geo = Latitude between -90 and 90; longitude between -180 and 180.
+ndef-err-package = Invalid package name.
+ndef-err-capacity = The message doesn't fit on the tag.
+ndef-err-key = Invalid key.
+
+## NDEF: writer
+ndef-writer-title = Write NDEF
+ndef-t1 = Type 1 (Topaz)
+ndef-t2 = Type 2 (NTAG, Ultralight)
+ndef-t4 = Type 4 (ISO 14443-4)
+ndef-t424 = NTAG 424 DNA
+ndef-t5 = Type 5 (ISO 15693)
+ndef-tmfc = MIFARE Classic
+ndef-tmfp = MIFARE Plus
+ndef-key-opt = Key (optional)
+ndef-keyno = Key no.
+ndef-aes-key = AES key
+ndef-t5-blocks = Tag blocks
+ndef-t1-cc = Current CC
+ndef-t2-hint = Writes from page 4. Page 3 (CC) is left alone: it's OTP and NTAGs ship formatted.
+ndef-mfc-hint = Needs the MAD and NDEF sectors. Format a blank card first.
+ndef-mfp-hint = MIFARE Plus in SL3 with a MAD. Format a blank card first.
+ndef-t4-hint = The tag must already have the NDEF application (D2760000850101).
+ndef-t424-hint = Writes file 2 (NDEF). Key 0 is all zeros by default.
+ndef-t5-hint = Writes from block 1. Block 0 (CC) must already be written.
+ndef-t1-hint = Topaz 96: block 1 is rewritten with this CC ahead of the data.
+ndef-format = Format for NDEF…
+ndef-format-tip = Creates the MAD and NDEF sectors with the NFC Forum public keys.
+ndef-format-title = Format for NDEF?
+ndef-format-body = Sector keys and data change. Anything on the card is lost.
+ndef-format-ok = Tag formatted for NDEF.
+ndef-format-failed = The tag couldn't be formatted.
+ndef-confirm-title = Write the NDEF message?
+ndef-confirm-body = { $target }: { $n } commands, { $bytes }-byte message. It is read back afterwards to check.
+ndef-not-in-build = Not available in this build: { $cmd }
+ndef-write-step-failed = Write { $n } of { $total } failed.
+ndef-st-writing = Writing…
+ndef-st-verifying = Reading back…
+ndef-st-verified = Written and verified: the tag holds the message.
+ndef-st-mismatch = What was read doesn't match what was written.
+
+## Trace
+trace-nav = Trace
+trace-title = Trace
+trace-fetch = Read from the Proxmark
+trace-open = Open .trace…
+trace-save = Save
+trace-save-name = name
+trace-save-tip = Saved as .trace in the dumps folder.
+trace-saved = Trace saved: { $name }
+trace-save-failed = No trace to save.
+trace-load-failed = The trace couldn't be loaded.
+trace-reading = Reading the trace…
+trace-empty = No trace.
+trace-empty-hint = Sniff or read a card and press "Read from the Proxmark", or open a .trace.
+trace-from-file = Replaying { $name }
+trace-filter-hint = Filter by hex or annotation
+trace-rdr = Reader
+trace-tag = Tag
+trace-dec = Decr.
+trace-only-errors = Errors only
+trace-count = { $shown } of { $total }
+trace-errors = { $n } with errors
+trace-col-start = Start
+trace-col-dur = Dur.
+trace-col-src = Src
+trace-col-data = Data
+trace-col-note = Annotation
+trace-bytes = Bytes
+trace-parity = Parity
+trace-parity-bad = Parity error
+trace-raw-col = Original column
+trace-copy = Copy hex
+tr-view-trace = View the trace
+tr-kind = Transit report
+trace-kind = Trace
+ndef-read = Read the tag
+ndef-read-failed = The tag couldn't be read.
+ndef-on-tag = On the tag
+ndef-lock-area = Dynamic lock bits: { $bits } bits at byte { $addr }, { $bpb } bytes per bit
+ndef-mem-area = Reserved area (TLV { $tag }): { $n } bytes from byte { $addr }
+
+## Explorer: prefill and overrides
+ovr-prefill = Load values from the last card read
+ovr-prefill-none = No field of this command matches the last card.
+ovr-prefill-n = { $n } fields filled from the last card.

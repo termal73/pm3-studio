@@ -422,6 +422,18 @@ impl E2e {
         steps.push((Section::Firmware, ThemePref::Dark, LangPref::Es, "flash"));
         steps.push((Section::Simulate, ThemePref::Cyber, LangPref::Es, "sim"));
         steps.push((Section::Commands, ThemePref::Dark, LangPref::Es, "palette"));
+        // [C] Traza, transporte y NDEF con datos sintéticos, en los tres temas y los dos idiomas.
+        for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
+            for lang in [LangPref::Es, LangPref::En] {
+                for st in ["trace-demo", "tr-clipper", "tr-calypso", "tr-suica", "ndef-demo"] {
+                    steps.push((if st == "trace-demo" { Section::Trace } else { Section::Hf }, theme, lang, st));
+                }
+            }
+        }
+        for st in ["tr-hsl", "tr-orca", "tr-opal", "tr-myki", "tr-oyster"] {
+            steps.push((Section::Hf, ThemePref::Dark, LangPref::Es, st));
+        }
+        // [/C]
         if let Some(o) = only {
             steps.retain(|s| format!("{:?}", s.0).to_lowercase().contains(&o) || s.3.contains(&o));
         }
@@ -469,6 +481,17 @@ impl E2e {
                 "lf-search" => app.lf.load_demo(),
                 "flash" => super::firmware::demo_wizard(app),
                 "sim" => super::simulate::demo(app),
+                // [C]
+                "trace-demo" => app.trace.load_demo(),
+                "ndef-demo" => {
+                    app.hf.family = Some("ndef".into());
+                    app.ndefw.load_demo();
+                }
+                s if s.starts_with("tr-") => {
+                    app.hf.family = Some("transit".into());
+                    app.transit.load_demo(&s[3..]);
+                }
+                // [/C]
                 "palette" => {
                     app.palette.open = true;
                     app.palette.query = "mf auto".into();

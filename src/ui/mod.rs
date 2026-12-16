@@ -12,6 +12,11 @@ mod settings;
 mod setup;
 mod simulate;
 mod widgets;
+// [C]
+pub mod ndef;
+pub mod trace;
+pub mod transit;
+// [/C]
 
 use crate::ansi::{Line, Terminal};
 use crate::builds::{BuildRef, UpdateState};
@@ -41,10 +46,13 @@ pub enum Section {
     Firmware,
     Settings,
     Setup,
+    // [C]
+    Trace,
+    // [/C]
 }
 
 impl Section {
-    pub const MAIN: [Section; 9] = [
+    pub const MAIN: [Section; 10] = [
         Section::Device,
         Section::Lf,
         Section::Hf,
@@ -52,6 +60,9 @@ impl Section {
         Section::Simulate,
         Section::Commands,
         Section::Console,
+        // [C]
+        Section::Trace,
+        // [/C]
         Section::Firmware,
         Section::Settings,
     ];
@@ -67,6 +78,9 @@ impl Section {
             Section::Firmware => "nav-firmware",
             Section::Settings => "nav-settings",
             Section::Setup => "nav-setup",
+            // [C]
+            Section::Trace => "trace-nav",
+            // [/C]
         }
     }
     pub fn icon(self) -> &'static str {
@@ -82,6 +96,9 @@ impl Section {
             Section::Firmware => i::LIGHTNING,
             Section::Settings => i::GEAR_SIX,
             Section::Setup => i::WRENCH,
+            // [C]
+            Section::Trace => i::WAVEFORM,
+            // [/C]
         }
     }
 }
@@ -105,6 +122,9 @@ pub enum Job {
     /// Escritura confirmada: el resultado se interpreta y se notifica.
     Write(String),
     Quiet,
+    // [C]
+    Tr(crate::transit::TrJob),
+    // [/C]
 }
 
 pub struct Confirm {
@@ -190,6 +210,12 @@ pub struct App {
     bg_rx: Receiver<BgMsg>,
     pub e2e: Option<chrome::E2e>,
     pub repaint: Arc<dyn Fn() + Send + Sync>,
+    // [C]
+    pub trace: trace::TraceState,
+    pub transit: transit::TransitState,
+    pub ndefw: ndef::NdefWriter,
+    pub card: crate::cardctx::CardContext,
+    // [/C]
 }
 
 impl App {
@@ -245,6 +271,12 @@ impl App {
             bg_rx,
             e2e,
             repaint,
+            // [C]
+            trace: Default::default(),
+            transit: Default::default(),
+            ndefw: Default::default(),
+            card: Default::default(),
+            // [/C]
             settings,
         };
         app.load_build_catalog();
@@ -494,6 +526,9 @@ impl App {
                 }
             }
             Job::Console | Job::Quiet => {}
+            // [C]
+            Job::Tr(j) => transit::on_done(self, j, &lines),
+            // [/C]
         }
     }
 
@@ -594,6 +629,11 @@ impl eframe::App for App {
         }
         let tick = if self.busy() || self.fw.flashing() { 250 } else { 1000 };
         ctx.request_repaint_after(Duration::from_millis(tick));
+        // [C]
+        trace::tick(self);
+        self.card.update_from_hf(self.hf.search.as_ref(), self.hf.dump.as_ref());
+        self.card.update_from_lf(self.lf.search.as_ref());
+        // [/C]
         if let Some(mut e) = self.e2e.take() {
             e.step(self, ctx);
             self.e2e = Some(e);
@@ -619,6 +659,9 @@ impl eframe::App for App {
                     Section::Firmware => firmware::show(self, ui),
                     Section::Settings => settings::show(self, ui),
                     Section::Setup => setup::show(self, ui),
+                    // [C]
+                    Section::Trace => trace::show(self, ui),
+                    // [/C]
                 }
             });
         chrome::confirm_dialog(self, &ctx);

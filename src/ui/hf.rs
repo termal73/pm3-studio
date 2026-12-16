@@ -221,12 +221,25 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     app.hf.family = Some(fam.prefix.clone());
                 }
             }
+            // [C]
+            for (id, key) in [("transit", "tr-family"), ("ndef", "ndef-family")] {
+                let sel = app.hf.family.as_deref() == Some(id);
+                let name = tr!(key);
+                if (f.is_empty() || name.to_lowercase().contains(&f)) && ui.selectable_label(sel, RichText::new(name).color(if sel { t.accent } else { t.text })).clicked() {
+                    app.hf.family = Some(id.into());
+                }
+            }
+            // [/C]
         });
     });
     egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 18, ..Default::default() })).show(ui, |ui| {
         egui::ScrollArea::vertical().id_salt("hfpanel").auto_shrink(false).show(ui, |ui| match app.hf.family.clone() {
             None => w::empty(ui, &t, ic::CONTACTLESS_PAYMENT, &tr!("hf-pick"), &tr!("hf-pick-hint")),
             Some(f) if f == "hf mf" => mifare_panel(app, ui),
+            // [C]
+            Some(f) if f == "transit" => crate::ui::transit::show(app, ui),
+            Some(f) if f == "ndef" => crate::ui::ndef::writer(app, ui),
+            // [/C]
             Some(f) => {
                 if let Some(fam) = fams.iter().find(|x| x.prefix == f).cloned() {
                     family_panel(app, ui, &fam);

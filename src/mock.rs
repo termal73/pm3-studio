@@ -92,6 +92,9 @@ pub fn respond(cmd: &str) -> (String, u64) {
             300,
         ),
         "data num" => (ok("dec... 255") + &ok("hex... 0xFF") + &ok("bin... 0b11111111"), 50),
+        // [C]
+        _ if crate::transit::mock::respond(c).is_some() => crate::transit::mock::respond(c).unwrap_or_default(),
+        // [/C]
         _ => {
             if crate::commands::raw_line_is_destructive(c) {
                 (info(&format!("{Y}(simulado){N} la orden de escritura no se ha enviado a ninguna tarjeta")), 600)
