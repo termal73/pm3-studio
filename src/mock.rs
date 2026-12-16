@@ -91,6 +91,9 @@ pub fn respond(cmd: &str) -> (String, u64) {
                 + &info("  0 | 3A F7 35 01 F9 08 04 00 62 63 64 65 66 67 68 69 | :.5.....bcdefghi"),
             300,
         ),
+        // [A]
+        n if crate::hf::mock::handles(n) => crate::hf::mock::respond(c),
+        // [/A]
         "data num" => (ok("dec... 255") + &ok("hex... 0xFF") + &ok("bin... 0b11111111"), 50),
         _ => {
             if crate::commands::raw_line_is_destructive(c) {

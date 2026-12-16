@@ -31,7 +31,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             }
             if ui.button(format!("{}  {}", ic::COPY, tr!("copy-all"))).clicked() {
                 let all: Vec<String> = app.console_lines.iter().map(|l| l.plain()).collect();
-                ui.ctx().copy_text(all.join("\n"));
+                ui.ctx().copy_text(crate::hf::mask::console(app.hf.emv.reveal, &all.join("\n")).into_owned()); // [A] enmascarado EMV
             }
             if app.busy() && ui.button(format!("{}  {}", ic::STOP, tr!("stop"))).clicked()
                 && let Some(s) = &app.session
@@ -60,7 +60,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         col = t.accent;
                     }
                     let fmt = egui::TextFormat { font_id: font.clone(), color: col, background: s.style.bg.map(|b| t.tone(b).gamma_multiply(0.25)).unwrap_or_default(), ..Default::default() };
-                    job.append(&s.text, 0.0, fmt);
+                    job.append(&crate::hf::mask::console(app.hf.emv.reveal, &s.text), 0.0, fmt); // [A] enmascarado EMV
                 }
                 if job.sections.is_empty() {
                     job.append(" ", 0.0, egui::TextFormat { font_id: font.clone(), ..Default::default() });

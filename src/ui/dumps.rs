@@ -101,6 +101,7 @@ pub fn import_paths(app: &mut App, paths: Vec<std::path::PathBuf>) {
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    batch_export_poll(app); // [A]
     let t = app.t.clone();
     // Arrastrar y soltar ficheros o carpetas sobre la ventana.
     let dropped: Vec<std::path::PathBuf> = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
@@ -110,11 +111,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     w::header(ui, &t, &tr!("nav-dumps"), &tr!("dumps-sub"));
     ui.horizontal(|ui| {
         ui.add(egui::TextEdit::singleline(&mut app.dumps.query).hint_text(format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("dumps-search"))).desired_width(280.0));
-        if ui.button(format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("import"))).clicked()
-            && let Some(ps) = rfd::FileDialog::new().pick_files()
+        // [A] diálogo no bloqueante (crate::filedlg)
+        if ui.add_enabled(!crate::filedlg::is_open_keyed("dumps-import"), egui::Button::new(format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("import")))).clicked() {
+            crate::filedlg::open_keyed(ui.ctx(), "dumps-import", crate::filedlg::Pick::OpenMany, rfd::FileDialog::new());
+        }
+        if let Some(ps) = crate::filedlg::take_keyed("dumps-import")
+            && !ps.is_empty()
         {
             import_paths(app, ps);
         }
+        // [/A]
         if ui.button(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-folder"))).clicked() {
             crate::platform::open_external(&crate::platform::dumps_dir().to_string_lossy());
         }
@@ -127,7 +133,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
         let n = app.dumps.selected.len();
         if ui.add_enabled(n > 0, egui::Button::new(format!("{}  {}", ic::EXPORT, tr!("export-n", n = n)))).clicked() {
-            batch_export(app);
+            batch_export(app, ui.ctx()); // [A]
         }
     });
     ui.label(RichText::new(tr!("export-no-flipper-note")).small().color(t.muted));
@@ -240,8 +246,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-fn batch_export(app: &mut App) {
-    let Some(dir) = rfd::FileDialog::new().pick_folder() else { return };
+fn batch_export(_app: &mut App, ctx: &egui::Context) {
+    // [A] diálogo no bloqueante: se abre aquí y se recoge en `batch_export_poll`.
+    crate::filedlg::open_keyed(ctx, "dumps-batch", crate::filedlg::Pick::Folder, rfd::FileDialog::new());
+}
+
+/// [A] Recoge la carpeta elegida para la exportación por lotes.
+fn batch_export_poll(app: &mut App) {
+    let Some(dirs) = crate::filedlg::take_keyed("dumps-batch") else { return };
+    let Some(dir) = dirs.into_iter().next() else { return };
+    // [/A]
     let f = app.dumps.format;
     let mut ok = 0;
     for &i in &app.dumps.selected {

@@ -62,13 +62,26 @@ Compilar: `cargo build --release` (Rust 1.88 o posterior, edición 2024).
 
 **Revisión visual sin tocar el escritorio.** `PM3GUI_E2E=1` recorre todas las secciones en los tres temas y los dos idiomas, y guarda capturas con `ViewportCommand::Screenshot` de la propia ventana (`PM3GUI_E2E_DIR`, `PM3GUI_E2E_ONLY=<sección>`). Usa el modo demostración salvo con `PM3GUI_E2E_REAL=1`, que habla con el dispositivo real solo con órdenes de lectura.
 
+<!-- [A] -->
+## Familias HF
+
+Cada familia HF tiene su panel con la ficha de la tarjeta decodificada, el mapa de memoria con roles (UID, configuración, claves, bloqueos, OTP, firma), las acciones agrupadas por intención (leer, escribir, claves, irreversibles, simular, sniff) con la confirmación que toque, e importación/exportación en los formatos del cliente y de Flipper cuando existen.
+
+- **MIFARE Classic** (Mini/1K/2K/4K), **NTAG/Ultralight**, **NTAG 424 DNA** (verificación SUN local según AN12196 y asistente para configurar SDM), **DESFire** EV1/EV2/EV3/Light (producto por GetVersion, explorador de aplicaciones y ficheros con derechos en claro, nombres de AID del cliente), **MIFARE Plus** (nivel de seguridad y variante), **iCLASS** (Legacy/SR/SE, SIO), **ISO 15693** (fabricante, SLIX/SLIX2, AFI), **FeliCa** (sistemas, servicios, Lite-S), **LEGIC prime** (segmentos), **ISO 14443-B** y SRIX/ST25TB, **Topaz**, **CIPURSE**, **Fudan**, **Thinfilm** (compositor de NFC Barcode para simular), **LTO-CM**, **Gallagher** y **SEOS** (solo información).
+- **Tarjetas mágicas**: generación detectada y órdenes de cada una con avisos fuertes.
+- **EMV**: PAN, pista 2 y titular enmascarados en la ficha, la consola y los informes; "Mostrar" dura solo la sesión. Sin exportación por lotes ni simulación.
+- **Consola APDU 14a** con decodificador de SW ISO 7816 y BER-TLV.
+- Lo que la Easy o el cliente no pueden hacer se dice en el panel (DESFire/Plus SL3/CIPURSE sin claves, SEOS sin SAM, sin ranura de smartcard).
+
+**Créditos.** Formatos y decodificadores basados en el cliente de RfidResearchGroup/proxmark3 (Iceman, GPL-3.0), los formatos de Flipper Zero (flipperdevices, GPL-3.0), las notas de aplicación de NXP (AN12196 SUN, AN10787 MAD) y el catálogo de AID DESFire del cliente.
+<!-- /[A] -->
+
 ## Pruebas
 
 `cargo test`: analizadores de `hw version`, `hw tune`, `lf search`, `hf search` con salidas reales capturadas, MIFARE (bits de acceso, mapas de sectores 1K/4K, valores), exportación/importación de ida y vuelta, registros reales de flasheo, actualizaciones, ajustes, temas (contraste), i18n (paridad de claves, plurales, claves usadas definidas, sin cadenas sin traducir) y cobertura del catálogo de órdenes.
 
 ## Límites
 
-- Sin paneles a medida para cada familia HF (DESFire, iClass, NTAG/NDEF, ISO 15693, FeliCa, LEGIC, MIFARE Plus, EMV, SEOS, Hitag…): tienen el panel genérico generado del catálogo con lectura, simulación, avisos de límites y acceso a todas sus órdenes, pero no decodificadores propios.
 - Flipper: se importa/exporta MIFARE Classic (`.nfc`); `.rfid`, `.picopass` y Ultralight/NTAG no se importan todavía.
 - Sin decodificadores de tarjetas de transporte.
 - Python no funciona en el build de Windows de proxmarkbuilds.

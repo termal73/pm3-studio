@@ -6,6 +6,11 @@ mod commands;
 mod device;
 mod export;
 mod flasher;
+// [A]
+mod crash;
+mod filedlg;
+mod hf;
+// [/A]
 mod i18n;
 mod icons;
 mod library;
@@ -26,6 +31,10 @@ fn main() {
         i18n::set_lang(i18n::resolve(i18n::LangPref::System));
         std::process::exit(linux_setup::run_cli(&args[1..]));
     }
+    // [A]
+    crash::install();
+    crash::notify_previous();
+    // [/A]
     if let Err(e) = ui::run() {
         eprintln!("pm3gui: {e}");
         std::process::exit(1);

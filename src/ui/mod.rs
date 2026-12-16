@@ -94,7 +94,6 @@ pub enum Job {
     HwTune,
     LfSearch,
     LfRead(String),
-    HfRead(String),
     T55Detect,
     T55Dump,
     HfSearch,
@@ -105,6 +104,10 @@ pub enum Job {
     /// Escritura confirmada: el resultado se interpreta y se notifica.
     Write(String),
     Quiet,
+    // [A]
+    /// Trabajo de un panel HF: familia y paso (`crate::hf::HfJob`).
+    HfX(crate::hf::HfJob),
+    // [/A]
 }
 
 pub struct Confirm {
@@ -428,6 +431,12 @@ impl App {
                     match self.jobs.get(&job) {
                         Some(Job::Autopwn) => self.hf.on_autopwn_chunk(&text),
                         Some(Job::Sim) => self.sim.on_chunk(&text),
+                        // [A]
+                        Some(Job::HfX(j)) => {
+                            let j = j.clone();
+                            hf::on_chunk(self, &j, &text);
+                        }
+                        // [/A]
                         _ => {}
                     }
                 }
@@ -471,7 +480,7 @@ impl App {
                 self.device.tune = crate::parse::hw::parse_hw_tune(&lines);
             }
             Job::LfSearch | Job::LfRead(_) | Job::T55Detect | Job::T55Dump => self.lf.on_done(&kind, &lines),
-            Job::HfSearch | Job::HfRead(_) | Job::Autopwn | Job::MagicProbe => {
+            Job::HfSearch | Job::Autopwn | Job::MagicProbe => {
                 let msg = self.hf.on_done(&kind, &lines);
                 if kind == Job::Autopwn {
                     self.dumps.refresh();
@@ -494,6 +503,9 @@ impl App {
                 }
             }
             Job::Console | Job::Quiet => {}
+            // [A]
+            Job::HfX(j) => hf::on_job(self, j, lines),
+            // [/A]
         }
     }
 

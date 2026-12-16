@@ -313,6 +313,12 @@ Hardware del paquete A: solo info/reader/dump (y `search`) de la familia present
 
 ### Paquete B — LF, Flipper, lotes, almacén de claves y puertos
 
+**Panel de acciones por tarjeta (disponible, lo creó A)**: para ofrecer en LF las mismas acciones contextuales que en HF, B puede reutilizar `crate::ui::hf::context::panel(app, ui, prefix, export)`.
+- `prefix` es el subárbol del catálogo (p. ej. `"lf t55xx"`). Lista sus órdenes agrupadas por intención (Leer, Escribir, Claves, Irreversible, Simular, Sniff, Recuperar claves, Cálculo local) con `crate::hf::actions::classify`.
+- Cada orden abre un formulario tipado (`view::form_body`) con UID/clave precargados de la tarjeta identificada y la confirmación de su tipo: escritura, "He guardado la clave" o teclear IRREVERSIBLE.
+- `export: Option<fn(&mut App, &mut egui::Ui)>` dibuja la pestaña "Exportar" de la familia (`None` la oculta).
+- Las escrituras se lanzan como `Job::HfX(HfJob { fam, step: "write:<orden>" })` y se verifican releyendo; para LF habría que añadir el enrutado de esos trabajos en `lf.on_done` (enganche `[B]`).
+
 **Directorio de trabajo**: `src/lf/` con un trait de protocolo y una definición por protocolo (`mod.rs` con `trait LfProtocol { prefix, fields, parse_reader(lines), encode(fields) -> raw, flipper_key_type(), printed_formats() … }`), más `wiegand.rs`, `em.rs` (formatos impresos), `t55xx.rs` (bloque 0), `fdxb.rs` (+ tabla de países ES/EN), `hitag.rs`, uno por protocolo, y `mock.rs`. `src/ui/lf/` con el panel común "destacado" y extras por protocolo.
 
 **B1 — Almacén de claves de usuario** (contrato §4.4) · R-11/R-13/R-20/R-24/R-27/R-28/R-55/R-56/R-72 (todas las referencias a "key store")
