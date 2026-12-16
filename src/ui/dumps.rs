@@ -108,7 +108,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if !dropped.is_empty() {
         import_paths(app, dropped);
     }
-    w::header(ui, &t, &tr!("nav-dumps"), &tr!("dumps-sub"));
+    w::header(ui, &t, &tr!("nav-dumps"));
     ui.horizontal(|ui| {
         ui.add(egui::TextEdit::singleline(&mut app.dumps.query).hint_text(format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("dumps-search"))).desired_width(280.0));
         // [A] diálogo no bloqueante (crate::filedlg)
@@ -136,8 +136,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             batch_export(app, ui.ctx()); // [A]
         }
     });
-    ui.label(RichText::new(tr!("export-no-flipper-note")).small().color(t.muted));
-    ui.add_space(10.0);
+    if app.dumps.format == Format::Flipper {
+        ui.label(RichText::new(tr!("export-no-flipper-note")).small().color(t.muted));
+    }
+    ui.add_space(12.0);
     if !app.dumps.import_report.is_empty() {
         crate::theme::card(ui, &t, |ui| {
             ui.set_width(ui.available_width());
@@ -174,15 +176,26 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
                 ui.vertical(|ui| {
+                    let kind = tr!(e.kind.key());
+                    let card = if e.kind == Kind::Keys {
+                        let n: u32 = e.card.split_whitespace().next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                        tr!("dump-keys-n", n = n)
+                    } else {
+                        e.card.clone()
+                    };
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(&e.card).color(t.text));
-                        w::badge(ui, &t, &tr!(e.kind.key()), t.muted);
+                        ui.label(RichText::new(&card).color(t.text));
+                        // El tipo solo si el nombre de la tarjeta no lo dice ya.
+                        if e.kind != Kind::Keys && !card.to_lowercase().contains(&kind.to_lowercase()) {
+                            ui.label(RichText::new(&kind).small().color(t.muted));
+                        }
                     });
-                    ui.label(RichText::new(e.path.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default()).small().monospace().color(t.muted));
+                    let file = e.path.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+                    ui.add(egui::Label::new(RichText::new(file).small().monospace().color(t.muted)).wrap_mode(egui::TextWrapMode::Extend));
                 });
                 ui.label(RichText::new(e.uid.clone().unwrap_or_else(|| "—".into())).monospace().color(t.hex_uid));
                 let mut label = e.label.clone();
-                if ui.add(egui::TextEdit::singleline(&mut label).hint_text(tr!("add-label")).desired_width(160.0)).changed() {
+                if ui.add_sized([150.0, 26.0], egui::TextEdit::singleline(&mut label).hint_text(tr!("add-label"))).changed() {
                     app.dumps.lib.entries[i].label = label;
                     app.dumps.lib.save();
                 }

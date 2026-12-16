@@ -11,9 +11,8 @@ use eframe::egui::{self, RichText};
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        w::header(ui, &t, &tr!("nav-device"), &tr!("device-sub"));
+        w::header_with(ui, &t, &tr!("nav-device"), |ui| port_status(app, ui));
         port_row(app, ui);
-        ui.add_space(14.0);
 
         if app.client().is_none() {
             w::banner(ui, &t, t.danger, ic::WARNING, &tr!("err-no-client"), &tr!("err-no-client-body"), |ui| {
@@ -173,7 +172,7 @@ fn tune_card(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(4.0);
         volt_meter(ui, &t, "LF 125 kHz", tu.lf_125_v);
         volt_meter(ui, &t, "LF 134 kHz", tu.lf_134_v);
-        volt_meter(ui, &t, "HF 13,56 MHz", tu.hf_v);
+        volt_meter(ui, &t, &tr!("nav-hf"), tu.hf_v);
         if let Some(f) = tu.lf_opt_khz {
             let tn = Tuning::from_optimal_khz(f);
             let col = match tn {
@@ -224,25 +223,7 @@ fn port_row(app: &mut App, ui: &mut egui::Ui) {
         app.device.revs.insert(crate::device::stable_id(cur), rev);
     }
     let labels: Vec<String> = app.ports.iter().map(|p| crate::device::friendly_label(p, app.device.revs.get(&crate::device::stable_id(p)).map(String::as_str))).collect();
-    ui.horizontal(|ui| {
-        let status = match (&app.port, app.connected()) {
-            (Some(p), true) => tr!("port-connected", port = p.clone()),
-            (Some(p), false) => tr!("port-connecting", port = p.clone()),
-            (None, _) => tr!("no-port"),
-        };
-        ui.label(RichText::new(status).color(if app.connected() { t.text } else { t.muted }));
-        if app.settings.port_override_on {
-            ui.label(RichText::new(tr!("port-override-active")).small().color(t.warning));
-        }
-        if let Some(by) = app.ports.iter().find(|p| Some(&p.name) == app.port.as_ref()).and_then(|p| p.by_id.clone()) {
-            ui.label(RichText::new(by).small().monospace().color(t.muted));
-        }
-        if ui.button(format!("{}  {}", ic::ARROW_CLOCKWISE, tr!("reconnect"))).clicked() {
-            app.restart_session();
-        }
-    });
     if app.ports.len() > 1 {
-        ui.add_space(6.0);
         let cur = app.ports.iter().position(|p| Some(&p.name) == app.port.as_ref()).map(|i| labels[i].clone()).unwrap_or_else(|| tr!("no-port"));
         let mut chosen = None;
         ui.horizontal(|ui| {
@@ -262,6 +243,29 @@ fn port_row(app: &mut App, ui: &mut egui::Ui) {
             app.settings.save();
             app.restart_session();
         }
+        ui.add_space(14.0);
+    }
+}
+
+/// Puerto actual y reconexión, a la derecha del título (de derecha a izquierda).
+fn port_status(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    if ui.button(format!("{}  {}", ic::ARROW_CLOCKWISE, tr!("reconnect"))).clicked() {
+        app.restart_session();
+    }
+    if let Some(by) = app.ports.iter().find(|p| Some(&p.name) == app.port.as_ref()).and_then(|p| p.by_id.clone()) {
+        ui.label(RichText::new(by).small().monospace().color(t.muted));
+    }
+    match (&app.port, app.connected()) {
+        (Some(p), connected) => {
+            ui.label(RichText::new(p).monospace().color(if connected { t.text } else { t.muted }));
+        }
+        (None, _) => {
+            ui.label(RichText::new(tr!("no-port")).color(t.muted));
+        }
+    }
+    if app.settings.port_override_on {
+        ui.label(RichText::new(tr!("port-override-active")).small().color(t.warning));
     }
 }
 

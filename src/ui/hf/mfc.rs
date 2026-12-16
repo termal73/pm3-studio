@@ -238,7 +238,12 @@ fn size_row(app: &mut App, ui: &mut egui::Ui) {
 fn info_card(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     ui.horizontal(|ui| {
-        view::run_primary(app, ui, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("hf-mf-info")), "hf mf info", "hf mf", "info");
+        // Con datos ya leídos, analizar deja de ser la acción principal (lo es autopwn).
+        if app.hf.mfc.info.is_some() {
+            view::run_btn(app, ui, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("hf-mf-info")), "hf mf info", "hf mf", "info");
+        } else {
+            view::run_primary(app, ui, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("hf-mf-info")), "hf mf info", "hf mf", "info");
+        }
         view::spinner_if(app, ui, "hf mf");
     });
     ui.add_space(6.0);
@@ -260,9 +265,7 @@ fn info_card(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let cmd = plan.cmd.clone();
-            if cmd.starts_with("hf mf autopwn") {
-                ui.label(RichText::new(tr!("hf-plan-autopwn")).small().color(t.muted));
-            } else {
+            if !cmd.starts_with("hf mf autopwn") {
                 view::run_btn(app, ui, &format!("{}  {}", ic::PLAY, cmd), &cmd, "hf mf", "plan");
             }
         });
@@ -682,7 +685,7 @@ fn access_card(ui: &mut egui::Ui, t: &crate::theme::Tokens, d: &Dump, s: usize) 
                     }
                     ui.end_row();
                     for (g, grp) in a.groups.iter().enumerate().take(3) {
-                        let label = if blocks == 4 { format!("{}", mifare::first_block(s) + g) } else { format!("{}–{}", mifare::first_block(s) + g * 5, mifare::first_block(s) + g * 5 + 4) };
+                        let label = if blocks == 4 { format!("{}", mifare::first_block(s) + g) } else { format!("{}-{}", mifare::first_block(s) + g * 5, mifare::first_block(s) + g * 5 + 4) };
                         ui.label(RichText::new(label).monospace());
                         ui.label(RichText::new(format!("{}{}{}", grp.0 as u8, grp.1 as u8, grp.2 as u8)).monospace().color(t.hex_access));
                         for p in mifare::data_permissions(*grp) {

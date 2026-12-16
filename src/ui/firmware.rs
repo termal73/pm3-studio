@@ -142,7 +142,7 @@ fn open_wizard(app: &mut App, dry: bool) {
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        w::header(ui, &t, &tr!("nav-firmware"), &tr!("fw-sub"));
+        w::header(ui, &t, &tr!("nav-firmware"));
         let st = app.update_state();
         let (col, icon, title, body) = match &st {
             UpdateState::UpToDate => (t.success, ic::CHECK_CIRCLE, tr!("upd-uptodate"), tr!("upd-uptodate-body")),
@@ -169,7 +169,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 cached.as_ref().map(|c| tr!("upd-offline-cached", date = c.date_str())).unwrap_or_else(|| tr!("upd-offline-body")),
             ),
         };
-        w::banner(ui, &t, col, icon, &title, &body, |ui| {
+        // Solo una actualización disponible o un desajuste merecen un aviso destacado;
+        // el resto del tiempo el estado es una línea bajo el título.
+        let quiet = matches!(st, UpdateState::UpToDate | UpdateState::Offline { .. });
+        let actions = |app: &mut App, ui: &mut egui::Ui| {
             if ui.add_enabled(!app.update.checking, egui::Button::new(format!("{}  {}", ic::ARROW_CLOCKWISE, tr!("check-now")))).clicked() {
                 app.check_updates(true);
             }
@@ -193,12 +196,22 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             if app.update.checking {
                 ui.add(egui::Spinner::new().color(t.accent));
             }
-        });
-        ui.add_space(14.0);
+        };
+        if quiet {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(icon).color(col));
+                ui.label(RichText::new(&title).color(col));
+                ui.label(RichText::new(&body).color(t.muted));
+                ui.add_space(8.0);
+                actions(app, ui);
+            });
+        } else {
+            w::banner(ui, &t, col, icon, &title, &body, |ui| actions(app, ui));
+        }
+        ui.add_space(24.0);
         ui.columns(2, |cols| {
             let ui = &mut cols[0];
-            crate::theme::card(ui, &t, |ui| {
-                ui.set_width(ui.available_width());
+            {
                 w::subheading(ui, &t, &tr!("installed"));
                 egui::Grid::new("inst").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
                     w::kv(ui, &t, &tr!("client"), &short_version(app.update.client_version.as_deref()), true);
@@ -213,10 +226,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         ui.end_row();
                     }
                 });
-            });
+            }
             let ui = &mut cols[1];
-            crate::theme::card(ui, &t, |ui| {
-                ui.set_width(ui.available_width());
+            {
                 w::subheading(ui, &t, &tr!("latest"));
                 match &app.update.latest {
                     Some(b) => {
@@ -246,12 +258,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         d.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
                     }
                 }
-            });
+            }
         });
+        ui.add_space(20.0);
+        ui.separator();
         ui.add_space(14.0);
         // Builds instalados
-        crate::theme::card(ui, &t, |ui| {
-            ui.set_width(ui.available_width());
+        {
             w::subheading(ui, &t, &tr!("builds"));
             ui.label(RichText::new(crate::platform::builds_dir().to_string_lossy()).small().monospace().color(t.muted));
             let builds = crate::platform::installed_builds();
@@ -270,10 +283,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 });
             }
-        });
+        }
+        ui.add_space(20.0);
+        ui.separator();
         ui.add_space(14.0);
-        crate::theme::card(ui, &t, |ui| {
-            ui.set_width(ui.available_width());
+        {
             w::subheading(ui, &t, &tr!("flash-title"));
             ui.label(RichText::new(tr!("flash-explain")).color(t.muted));
             ui.add_space(8.0);
@@ -285,7 +299,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     open_wizard(app, true);
                 }
             });
-        });
+        }
     });
 }
 

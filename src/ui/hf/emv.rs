@@ -112,7 +112,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                 let (_, _, rules) = emv::cvm_list(&c.value);
                 ui.label(RichText::new(tr!("hf-emv-cvm")).color(t.muted));
                 for (m, cond, next) in rules {
-                    ui.label(RichText::new(format!("· {m} — {cond}{}", if next { format!(" ({})", tr!("hf-cvm-next")) } else { String::new() })).small());
+                    ui.label(RichText::new(format!("· {m}: {cond}{}", if next { format!(" ({})", tr!("hf-cvm-next")) } else { String::new() })).small());
                 }
             }
             if let Some(u) = r.get(0x9F07) {

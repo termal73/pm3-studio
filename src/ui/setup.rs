@@ -97,7 +97,7 @@ impl SetupState {
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        w::header(ui, &t, &tr!("nav-setup"), &tr!("setup-sub"));
+        w::header(ui, &t, &tr!("nav-setup"));
         if cfg!(windows) {
             w::banner(ui, &t, t.secondary, ic::INFO, &tr!("setup-windows"), &tr!("setup-windows-body"), |_| {});
             ui.add_space(10.0);
@@ -133,35 +133,42 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 StepStatus::Skipped(_) => (ic::CHECK_CIRCLE, t.success, tr!("st-skipped")),
                 StepStatus::Error(_) => (ic::X_CIRCLE, t.danger, tr!("st-error")),
             };
-            crate::theme::card(ui, &t, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{}", i + 1)).monospace().size(18.0).color(t.muted));
-                    ui.label(RichText::new(icon).size(18.0).color(col));
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(s.title()).strong());
+            // Pasos como lista numerada, sin tarjetas: el icono de estado ya separa cada fila.
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(icon).size(18.0).color(col));
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("{}. {}", i + 1, s.title())).strong());
+                        if !matches!(st, StepStatus::Pending) {
                             w::badge(ui, &t, &label, col);
-                        });
-                        ui.label(RichText::new(s.explanation()).color(t.muted));
-                        if let StepStatus::Error(e) = &st {
-                            ui.label(RichText::new(e).color(t.danger));
-                        }
-                        if matches!(st, StepStatus::Running)
-                            && let Some(p) = app.setup.progress.get(s)
-                        {
-                            ui.add(egui::ProgressBar::new(*p).fill(t.accent).show_percentage());
                         }
                     });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if !running && ui.button(tr!("retry")).clicked() {
-                            let rp = app.repaint.clone();
-                            app.setup.run(vec![*s], sha.clone(), rp);
-                        }
-                    });
+                    ui.label(RichText::new(s.explanation()).color(t.muted));
+                    if let StepStatus::Error(e) = &st {
+                        ui.label(RichText::new(e).color(t.danger));
+                    }
+                    if matches!(st, StepStatus::Running)
+                        && let Some(p) = app.setup.progress.get(s)
+                    {
+                        ui.add(egui::ProgressBar::new(*p).fill(t.accent).show_percentage());
+                    }
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let key = match st {
+                        StepStatus::Pending => Some("run"),
+                        StepStatus::Error(_) => Some("retry"),
+                        _ => None,
+                    };
+                    if let Some(k) = key
+                        && !running
+                        && ui.button(tr!(k)).clicked()
+                    {
+                        let rp = app.repaint.clone();
+                        app.setup.run(vec![*s], sha.clone(), rp);
+                    }
                 });
             });
-            ui.add_space(6.0);
+            ui.add_space(14.0);
         }
         if let Some(p) = app.setup.ready_client.clone() {
             ui.add_space(6.0);

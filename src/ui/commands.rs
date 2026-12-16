@@ -322,7 +322,10 @@ impl ExplorerState {
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
-    w::header(ui, &t, &tr!("nav-commands"), &tr!("commands-sub", n = app.catalog.commands.len()));
+    let n = app.catalog.commands.len();
+    w::header_with(ui, &t, &tr!("nav-commands"), |ui| {
+        ui.label(RichText::new(tr!("commands-count", n = n)).monospace().color(t.muted));
+    });
     egui::Panel::left("cmdtree").resizable(true).default_size(300.0).frame(egui::Frame::new()).show(ui, |ui| {
         ui.add(egui::TextEdit::singleline(&mut app.cmds.query).hint_text(format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("search-commands"))).desired_width(f32::INFINITY));
         ui.add_space(6.0);

@@ -13,7 +13,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     let ctx = ui.ctx().clone();
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        w::header(ui, &t, &tr!("nav-settings"), "");
+        w::header(ui, &t, &tr!("nav-settings"));
         ui.set_max_width(760.0);
         crate::theme::card(ui, &t, |ui| {
             ui.set_width(ui.available_width());

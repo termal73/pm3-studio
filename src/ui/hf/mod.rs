@@ -309,15 +309,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     let defs = crate::hf::available(&app.catalog);
     let fams = families(&app.catalog);
-    w::header(ui, &t, &tr!("nav-hf"), &tr!("hf-sub"));
-    ui.horizontal(|ui| {
-        if w::primary(ui, &t, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("hf-autodetect")), app.connected() && !app.busy()).on_hover_text("hf search").clicked() {
+    let main = app.hf.family.is_none() && app.hf.search.is_none();
+    w::header_with(ui, &t, &tr!("nav-hf"), |ui| {
+        if w::action(ui, &t, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("hf-autodetect")), app.connected() && !app.busy(), main).on_hover_text("hf search").clicked() {
             app.hf.searching = true;
             app.run("hf search", Job::HfSearch);
         }
         ui.label(RichText::new(tr!("hf-place")).color(t.muted));
     });
-    ui.add_space(10.0);
     if app.hf.searching {
         w::spinner_label(ui, &t, &tr!("hf-searching"));
     } else if let Some(s) = app.hf.search.clone() {
@@ -382,17 +381,19 @@ fn fam_row(app: &mut App, ui: &mut egui::Ui, d: &FamilyDef, f: Option<&Family>) 
     let name = family_label(d.prefix);
     let resp = ui
         .horizontal(|ui| {
-            let r = ui.selectable_label(sel, RichText::new(name).color(if sel { t.accent } else { t.text }));
-            if let Some(f) = f {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 3.0;
-                    let caps = [(f.sniff.is_some(), ic::EAR, "cap-sniff"), (f.sim.is_some(), ic::BROADCAST, "cap-sim"), (!f.write.is_empty(), ic::PENCIL_SIMPLE, "cap-write"), (!f.read.is_empty(), ic::EYE, "cap-read")];
-                    for (_, icon, k) in caps.into_iter().filter(|c| c.0) {
-                        ui.label(RichText::new(icon).small().color(t.muted)).on_hover_text(tr!(k));
-                    }
-                });
+            let r = ui.selectable_label(sel, RichText::new(name).color(t.text));
+            // Las capacidades van en el tooltip: cuatro iconos por fila eran ruido.
+            match f {
+                Some(f) => {
+                    let caps: Vec<String> = [(!f.read.is_empty(), "cap-read"), (!f.write.is_empty(), "cap-write"), (f.sim.is_some(), "cap-sim"), (f.sniff.is_some(), "cap-sniff")]
+                        .into_iter()
+                        .filter(|c| c.0)
+                        .map(|c| tr!(c.1))
+                        .collect();
+                    r.on_hover_text(caps.join(", "))
+                }
+                None => r,
             }
-            r
         })
         .inner;
     if resp.clicked() {

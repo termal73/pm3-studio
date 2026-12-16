@@ -440,7 +440,7 @@ fn clone_tab(app: &mut App, ui: &mut egui::Ui, p: &'static dyn LfProtocol) {
     // 1. Comprobar qué hay en la antena.
     let ready = app.connected() && !app.busy();
     ui.horizontal(|ui| {
-        if ui.add_enabled(ready, egui::Button::new(format!("1.  {}", tr!("lf-clone-detect")))).clicked() {
+        if ui.add_enabled(ready, egui::Button::new(tr!("lf-clone-detect"))).clicked() {
             app.lf.clone_check.remove(prefix);
             app.lf.reading = Some(prefix.to_string());
             app.run(target.detect_cmd(), Job::LfX(LfJob::CloneDetect { prefix: prefix.to_string() }));
@@ -480,7 +480,7 @@ fn clone_tab(app: &mut App, ui: &mut egui::Ui, p: &'static dyn LfProtocol) {
             }
         }
     let can = ready && check.is_some() && (fits || force);
-    if w::danger(ui, &t, &format!("2.  {}", tr!("lf-clone-write")), can).clicked() {
+    if w::danger(ui, &t, &tr!("lf-clone-write"), can).clicked() {
         app.lf.verify.remove(prefix);
         let read = format!("{prefix} reader");
         app.ask_confirm(

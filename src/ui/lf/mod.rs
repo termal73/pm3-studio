@@ -287,25 +287,23 @@ fn entries(cat: &Catalog) -> (Vec<Entry>, Vec<Entry>, Vec<Entry>) {
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
-    w::header(ui, &t, &tr!("nav-lf"), &tr!("lf-sub"));
-    ui.horizontal(|ui| {
-        if w::primary(ui, &t, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("autodetect")), app.connected() && !app.busy()).clicked() {
+    let main = app.lf.proto.is_none() && app.lf.search.is_none();
+    w::header_with(ui, &t, &tr!("nav-lf"), |ui| {
+        if ui.selectable_label(app.lf.proto.as_deref() == Some(flipper::KEY), tr!("flp-open")).clicked() {
+            app.lf.proto = Some(flipper::KEY.into());
+        }
+        ui.separator();
+        if app.busy() && ui.button(format!("{}  {}", ic::STOP, tr!("lf-stop"))).clicked()
+            && let Some(s) = &app.session
+        {
+            s.cancel();
+        }
+        if w::action(ui, &t, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("autodetect")), app.connected() && !app.busy(), main).on_hover_text("lf search").clicked() {
             app.lf.searching = true;
             app.run("lf search", Job::LfSearch);
         }
         ui.label(RichText::new(tr!("lf-place")).color(t.muted));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.selectable_label(app.lf.proto.as_deref() == Some(flipper::KEY), tr!("flp-open")).clicked() {
-                app.lf.proto = Some(flipper::KEY.into());
-            }
-            if app.busy() && ui.button(format!("{}  {}", ic::STOP, tr!("lf-stop"))).clicked()
-                && let Some(s) = &app.session
-            {
-                s.cancel();
-            }
-        });
     });
-    ui.add_space(10.0);
     if app.lf.searching {
         w::spinner_label(ui, &t, &tr!("lf-searching"));
         ui.add_space(12.0);

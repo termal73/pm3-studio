@@ -169,7 +169,7 @@ pub fn demo(app: &mut App) {
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
-    w::header(ui, &t, &tr!("nav-sim"), &tr!("sim-sub"));
+    w::header(ui, &t, &tr!("nav-sim"));
     if let Some(run) = &app.sim.active {
         let hf = run.name.starts_with("hf ");
         let secs = run.started.elapsed().as_secs();
@@ -182,7 +182,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     ui.label(RichText::new(tr!("simulating")).size(22.0).family(t.heading_family()).color(t.text));
                     ui.label(RichText::new(&line).monospace().color(t.muted));
                     ui.horizontal(|ui| {
-                        w::badge(ui, &t, if hf { "HF 13,56 MHz" } else { "LF 125 kHz" }, t.secondary);
+                        w::badge(ui, &t, &tr!(if hf { "nav-hf" } else { "nav-lf" }), t.secondary);
                         ui.label(RichText::new(format!("{:02}:{:02}", secs / 60, secs % 60)).monospace().size(16.0));
                     });
                 });
