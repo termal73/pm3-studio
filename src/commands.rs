@@ -30,6 +30,8 @@ struct RawCommand {
 pub enum ValueKind {
     Hex,
     Number,
+    /// Número con decimales (`<dbl>`, `<float>`, `<dB>`).
+    Decimal,
     File,
     Binary,
     Text,
@@ -63,7 +65,7 @@ impl HexLen {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OptSpec {
     pub short: Option<String>,
     pub long: Option<String>,
@@ -76,6 +78,12 @@ pub struct OptSpec {
     pub repeatable: bool,
     pub positional: bool,
     pub hex_len: Option<HexLen>,
+    /// Límites de un valor numérico (ayuda o override).
+    pub range: Option<(i64, i64)>,
+    /// Override: la entrada de texto libre es la correcta (con el motivo).
+    pub free_text: Option<String>,
+    /// Override: el valor puede venir de la biblioteca (`dumps` o `keys`).
+    pub library: Option<String>,
 }
 
 impl OptSpec {
@@ -99,7 +107,7 @@ impl OptSpec {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Command {
     pub name: String,
     pub description: String,
@@ -151,7 +159,9 @@ impl Catalog {
             .map(|r| build_command(r.command, r.description, r.notes, r.offline, &r.options, r.usage))
             .map(|c| (c.name.clone(), c))
             .collect();
-        Ok(Catalog { commands, source: source.into() })
+        let mut cat = Catalog { commands, source: source.into() };
+        apply_overrides(&mut cat, overrides());
+        Ok(cat)
     }
 
     /// Alternativa: interpretar `proxmark3 --fulltext` cuando no hay commands.json.
@@ -510,9 +520,30 @@ pub fn parse_option(line: &str) -> Option<OptSpec> {
             description = description[end + 1..].trim_start().to_string();
         }
     }
+    // Marcadores numéricos con rango (`0..255`, `19-255`) y listas (`0,1,2`).
+    let mut range = None;
+    if let Some(p) = placeholder.as_deref() {
+        let p = p.trim();
+        if let Some((a, b)) = p.split_once("..").or_else(|| p.split_once('-'))
+            && let (Ok(a), Ok(b)) = (a.trim().parse::<i64>(), b.trim().parse::<i64>())
+            && a <= b
+        {
+            range = Some((a, b));
+        } else if choices.is_empty() && p.contains(',') && p.split(',').all(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit())) {
+            choices = p.split(',').map(str::to_string).collect();
+        }
+    }
     let kind = placeholder.as_deref().map(|p| {
         let p = p.to_lowercase();
-        if !choices.is_empty() && !p.starts_with("hex") {
+        if range.is_some() {
+            ValueKind::Number
+        } else if matches!(p.as_str(), "dbl" | "float" | "db") {
+            ValueKind::Decimal
+        } else if matches!(p.as_str(), "n" | "nr" | "idx" | "number" | "sec") {
+            ValueKind::Number
+        } else if p.ends_with("hex") && p[..p.len() - 3].parse::<usize>().is_ok() {
+            ValueKind::Hex
+        } else if !choices.is_empty() && !p.starts_with("hex") {
             ValueKind::Text
         } else if p.starts_with("hex") {
             ValueKind::Hex
@@ -526,10 +557,11 @@ pub fn parse_option(line: &str) -> Option<OptSpec> {
             ValueKind::Text
         }
     });
-    let hex_len = if kind == Some(ValueKind::Hex) {
-        hex_len_from(&description, &choices)
-    } else {
-        None
+    let hex_len = match placeholder.as_deref().and_then(|p| p.strip_suffix("hex")).and_then(|n| n.parse::<usize>().ok()) {
+        // `<4hex>`: dígitos hexadecimales, no bytes.
+        Some(digits) if kind == Some(ValueKind::Hex) => Some(HexLen::OneOf(vec![digits / 2])),
+        _ if kind == Some(ValueKind::Hex) => hex_len_from(&description, &choices),
+        _ => None,
     };
     // Las longitudes listadas como opciones (`<4|7|10> hex bytes`) no son un desplegable.
     let choices = if kind == Some(ValueKind::Hex) { Vec::new() } else { choices };
@@ -544,6 +576,9 @@ pub fn parse_option(line: &str) -> Option<OptSpec> {
         repeatable: false,
         positional,
         hex_len,
+        range,
+        free_text: None,
+        library: None,
     })
 }
 
@@ -633,8 +668,24 @@ pub fn validate_value(o: &OptSpec, v: &str) -> Result<(), String> {
                 }
             }
             Some(ValueKind::Number) => {
-                if p.parse::<i64>().is_err() && !(p.starts_with("0x") && i64::from_str_radix(&p[2..], 16).is_ok()) {
+                let n = p.parse::<i64>().ok().or_else(|| p.strip_prefix("0x").and_then(|h| i64::from_str_radix(h, 16).ok()));
+                let Some(n) = n else {
                     return Err(crate::tr!("val-int"));
+                };
+                if let Some((a, b)) = o.range
+                    && !(a..=b).contains(&n)
+                {
+                    return Err(crate::tr!("ovr-range", min = a, max = b));
+                }
+            }
+            Some(ValueKind::Decimal) => {
+                let Ok(n) = p.parse::<f64>() else {
+                    return Err(crate::tr!("ovr-decimal"));
+                };
+                if let Some((a, b)) = o.range
+                    && !(a as f64..=b as f64).contains(&n)
+                {
+                    return Err(crate::tr!("ovr-range", min = a, max = b));
                 }
             }
             Some(ValueKind::Binary)
@@ -713,6 +764,100 @@ pub fn line_is_destructive(c: &Command, st: &FormState) -> bool {
 pub fn raw_line_is_destructive(line: &str) -> bool {
     let words: Vec<&str> = line.split_whitespace().take_while(|w| !w.starts_with('-')).collect();
     is_destructive_name(&words.join(" ")) || line.split_whitespace().any(|w| w == "--force")
+}
+
+/// Overrides revisables de las opciones (`assets/overrides/commands.json`).
+pub const OVERRIDES_JSON: &str = include_str!("../assets/overrides/commands.json");
+
+/// Una entrada del fichero de overrides: qué control usa una opción y por qué.
+#[derive(Clone, Debug, Deserialize)]
+pub struct OptOverride {
+    pub command: String,
+    /// `-k`, `--key` o, para un posicional, `<marcador>`.
+    pub option: String,
+    /// `number`, `decimal`, `hex`, `choice`, `file` o `text` (texto libre correcto).
+    pub widget: String,
+    #[serde(default)]
+    pub min: Option<i64>,
+    #[serde(default)]
+    pub max: Option<i64>,
+    #[serde(default)]
+    pub bytes: Vec<usize>,
+    #[serde(default)]
+    pub choices: Vec<String>,
+    /// `dumps` o `keys`: ofrece los ficheros de la biblioteca.
+    #[serde(default)]
+    pub library: Option<String>,
+    pub why: String,
+}
+
+#[derive(Deserialize)]
+struct OverrideFile {
+    options: Vec<OptOverride>,
+}
+
+pub fn overrides() -> &'static [OptOverride] {
+    static LIST: std::sync::OnceLock<Vec<OptOverride>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| serde_json::from_str::<OverrideFile>(OVERRIDES_JSON).map(|f| f.options).unwrap_or_default())
+}
+
+impl OptSpec {
+    /// ¿Es esta la opción que nombra un override (`-k`, `--key` o `<marcador>`)?
+    pub fn matches(&self, name: &str) -> bool {
+        self.short.as_deref() == Some(name)
+            || self.long.as_deref() == Some(name)
+            || (self.positional && self.placeholder.as_deref().is_some_and(|p| name.strip_prefix('<').and_then(|n| n.strip_suffix('>')) == Some(p)))
+    }
+}
+
+/// Aplica los overrides a las órdenes que existan en esta build. Devuelve cuántos se aplicaron.
+pub fn apply_overrides(cat: &mut Catalog, list: &[OptOverride]) -> usize {
+    let mut n = 0;
+    for ov in list {
+        let Some(o) = cat.commands.get_mut(&ov.command).and_then(|c| c.options.iter_mut().find(|o| o.matches(&ov.option))) else { continue };
+        let range = match (ov.min, ov.max) {
+            (None, None) => None,
+            (a, b) => Some((a.unwrap_or(i64::MIN), b.unwrap_or(i64::MAX))),
+        };
+        match ov.widget.as_str() {
+            "number" => {
+                o.kind = Some(ValueKind::Number);
+                o.range = range.or(o.range);
+            }
+            "decimal" => {
+                o.kind = Some(ValueKind::Decimal);
+                o.range = range.or(o.range);
+            }
+            "hex" => {
+                o.kind = Some(ValueKind::Hex);
+                if !ov.bytes.is_empty() {
+                    o.hex_len = Some(HexLen::OneOf(ov.bytes.clone()));
+                }
+            }
+            "choice" => {
+                o.kind = Some(ValueKind::Text);
+                o.choices = ov.choices.clone();
+            }
+            "binary" => o.kind = Some(ValueKind::Binary),
+            "file" => {
+                o.kind = Some(ValueKind::File);
+                o.library = ov.library.clone();
+            }
+            "text" => o.free_text = Some(ov.why.clone()),
+            _ => continue,
+        }
+        n += 1;
+    }
+    n
+}
+
+/// ¿La línea usa una orden del catálogo y solo modificadores que esa orden
+/// declara? Sirve para comprobar en pruebas las órdenes que construye la app.
+pub fn line_is_valid(cat: &Catalog, line: &str) -> bool {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let n = words.iter().take_while(|w| !w.starts_with('-')).count();
+    let Some(c) = (1..=n).rev().find_map(|k| cat.get(&words[..k].join(" "))) else { return false };
+    words.iter().filter(|w| w.starts_with('-') && w.len() > 1).all(|w| c.options.iter().any(|o| o.short.as_deref() == Some(w) || o.long.as_deref() == Some(w)))
 }
 
 #[cfg(test)]

@@ -12,6 +12,10 @@ pub enum Kind {
     // [A]
     HfDump,
     Other,
+    // [C]
+    Trace,
+    Transit,
+    // [/C]
 }
 
 impl Kind {
@@ -22,6 +26,10 @@ impl Kind {
             Kind::Keys => "kind-keys",
             Kind::HfDump => "hf-kind-dump", // [A]
             Kind::Other => "kind-other",
+            // [C]
+            Kind::Trace => "trace-kind",
+            Kind::Transit => "tr-kind",
+            // [/C]
         }
     }
 }
@@ -60,6 +68,14 @@ pub fn inspect(path: &Path) -> Option<Entry> {
     if name.starts_with("lf-t55xx") || name.contains("t55") {
         return Some(mk(Kind::T55xx, None, "T55xx".into()));
     }
+    // [C]
+    if name.ends_with(".trace") {
+        return Some(mk(Kind::Trace, None, crate::tr!("trace-kind")));
+    }
+    if let Some(card) = crate::transit::library_card(&data) {
+        return Some(mk(Kind::Transit, None, card));
+    }
+    // [/C]
     // [A]
     if let Some((card, uid)) = crate::hf::inspect_dump(&data, &name) {
         return Some(mk(Kind::HfDump, uid, card));
@@ -92,7 +108,7 @@ impl Library {
             for f in rd.flatten() {
                 let p = f.path();
                 let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-                if !["bin", "eml", "json", "nfc", "mct", "dic"].contains(&ext.as_str()) || self.entries.iter().any(|e| e.path == p) {
+                if !["bin", "eml", "json", "nfc", "mct", "dic", "trace" /* [C] */].contains(&ext.as_str()) || self.entries.iter().any(|e| e.path == p) {
                     continue;
                 }
                 // Los ficheros de claves que genera autopwn acompañan al volcado.

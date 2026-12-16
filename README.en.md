@@ -102,3 +102,34 @@ Each HF family has its own panel with the decoded card summary, a memory map wit
 - `.picopass` format per `picopass_device.c` in bettse/picopass (GPL-3.0), commit 793e4e6d15a4a9675aa683ca638872c4c01ef8a7.
 - LF protocol encoding, Wiegand formats, T55xx, Hitag and USB descriptors per the RfidResearchGroup/proxmark3 client and firmware (GPL-3.0), commit da509461b734a61994f8e430e3151e9084bf9718.
 <!-- /[B] -->
+<!-- [C] -->
+## Transit, NDEF, trace and forms (package C)
+
+- **Transit** (HF, "Transit" family), read-only:
+  - Clipper, ORCA, Opal, Myki, HSL/Waltti (DESFire);
+  - Calypso/Intercode (Navigo and other French networks, MOBIB, Lisboa Viva);
+  - the Suica family (Suica, PASMO, ICOCA and the other Japanese IC cards, FeliCa);
+  - Oyster (recognition only).
+  - Encrypted data is marked as unreadable without the operator's keys.
+  - The holder is masked by default.
+  - No CSV export. The report (masked JSON/HTML) is only saved when you ask for it.
+- **NDEF**:
+  - message reader and composer (URI, text, Smart Poster, Wi-Fi, vCard, AAR, MIME);
+  - writing to Topaz (Type 1), NTAG/Ultralight (Type 2), Type 4 (DESFire, NTAG 424), ISO 15693 (Type 5), MIFARE Classic and MIFARE Plus, with a read-back check.
+- **Trace**:
+  - `trace list` table with protocol, direction and text filters;
+  - save and load `.trace` files.
+- **Commands and scripts**:
+  - reviewable overrides in `assets/overrides/commands.json` and `scripts.json`;
+  - typed forms for Lua scripts;
+  - prefill from the last card read.
+- Candidate cards for future versions: `docs/transit-candidatos.md`.
+
+### Credits
+
+- Flipper Zero firmware, commit `430e9978c6e744e58a19f50d28df90b85cf31612` (GPL-3.0). Plugins in `applications/main/nfc/plugins/supported_cards/`: `clipper.c`, `opal.c`, `myki.c` and `ndef.c`.
+- Metrodroid, commit `b910c1806fd86aa545223baf1d21fc5afe68eee2` (GPL-3.0-or-later). Modules in `transit/`: `clipper`, `orca`, `opal`, `hsl` (with `data/waltti/regions.csv`), `suica`, `calypso`, `intercode`, `mobib`, `lisboaviva` and `en1545`.
+- NFC Forum specifications: NDEF 1.0, URI RTD, Text RTD, Smart Poster RTD and the Type 1, 2, 4 and 5 tag specifications.
+- Proxmark3 RRG/Iceman client da509461b: command catalogue, `hf calypso dump` format, `aid_desfire.json` and scripts.
+- The Suica station database is not bundled: its provenance and licence are unclear. Raw line and station codes are shown.
+<!-- /[C] -->

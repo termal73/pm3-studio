@@ -1,0 +1,987 @@
+{
+ "_doc": "Overrides revisables de los scripts del cliente (paquete C, R-15), build da509461b. form: parsed (vale el formulario de la cabecera), args (formulario de esta lista) o none (sin argumentos). interactive: pide datos por la entrada estándar. destructive: corrige la detección por palabras clave.",
+ "build": "da509461b",
+ "scripts": [
+  {
+   "name": "hf_14a_read_ltocm",
+   "form": "args",
+   "destructive": false,
+   "args": [
+    {
+     "flag": "-s",
+     "value": "dec",
+     "desc": "start block in decimal"
+    },
+    {
+     "flag": "-e",
+     "value": "dec",
+     "desc": "end block in decimal"
+    }
+   ],
+   "why": "La cabecera no marca que -s y -e llevan valor; el ejemplo usa -e 10."
+  },
+  {
+   "name": "hf_14a_aztek",
+   "form": "args",
+   "destructive": false,
+   "args": [
+    {
+     "flag": "-b",
+     "value": "dec",
+     "desc": "endblock in decimal (1-255, default 20)"
+    }
+   ],
+   "why": "-b lleva el bloque final en decimal; solo lee la tarjeta."
+  },
+  {
+   "name": "hf_14b_calypso",
+   "form": "args",
+   "args": [
+    {
+     "flag": "-b",
+     "value": "hex",
+     "desc": "raw bytes to send"
+    }
+   ],
+   "why": "-b lleva los bytes en bruto (ejemplo: -b 11223344)."
+  },
+  {
+   "name": "hf_14b_mobib",
+   "form": "args",
+   "args": [
+    {
+     "flag": "-b",
+     "value": "hex",
+     "desc": "raw bytes to send"
+    }
+   ],
+   "why": "-b lleva los bytes en bruto (ejemplo: -b 11223344)."
+  },
+  {
+   "name": "hf_14a_i2crevive",
+   "form": "none",
+   "destructive": true,
+   "why": "Sin argumentos; reescribe la configuración de una NTAG I2C bloqueada."
+  },
+  {
+   "name": "hf_legic_buffer2card",
+   "form": "none",
+   "destructive": true,
+   "why": "Sin argumentos; escribe 0x01 en los bytes 0x07 a 0xFF de la LEGIC."
+  },
+  {
+   "name": "hf_mf_dump_luxeo",
+   "form": "none",
+   "why": "Sin argumentos; solo lee y descifra."
+  },
+  {
+   "name": "hf_mfp_raw",
+   "form": "none",
+   "destructive": true,
+   "why": "Sin argumentos; las claves van en el propio script y puede pasar la tarjeta de SL0 a SL1/SL3."
+  },
+  {
+   "name": "init_rdv4",
+   "form": "none",
+   "destructive": true,
+   "why": "Sin argumentos; sube diccionarios a la flash y cambia la configuración LF del dispositivo (solo RDV4)."
+  },
+  {
+   "name": "lf_t55xx_reset",
+   "form": "none",
+   "destructive": true,
+   "why": "Sin argumentos; intenta quitar la contraseña de una T55xx escribiendo en ella."
+  },
+  {
+   "name": "ntag_getsig",
+   "form": "none",
+   "why": "Sin argumentos; solo lee la firma."
+  },
+  {
+   "name": "lf_t55xx_chk_date",
+   "form": "none",
+   "interactive": true,
+   "destructive": false,
+   "why": "Pide el año inicial, el final y el método por la entrada estándar; solo prueba contraseñas."
+  },
+  {
+   "name": "lf_t55xx_fix",
+   "form": "none",
+   "interactive": true,
+   "destructive": true,
+   "why": "Pide confirmaciones por la entrada estándar; borra y reanima la T5577."
+  },
+  {
+   "name": "lf_t55xx_multiwriter",
+   "form": "none",
+   "interactive": true,
+   "destructive": true,
+   "why": "Pide los ID EM4102 por la entrada estándar y escribe la T5577."
+  },
+  {
+   "name": "lf_em4x05_kybercrystals",
+   "form": "none",
+   "interactive": true,
+   "destructive": true,
+   "why": "Sin cabecera: pide el perfil por la entrada estándar y escribe el EM4305."
+  },
+  {
+   "name": "hf_legic",
+   "form": "none",
+   "interactive": true,
+   "destructive": true,
+   "why": "Menú interactivo propio (rt, wt, lf...): lee y escribe LEGIC Prime."
+  },
+  {
+   "name": "hf_mf_gen3_writer",
+   "form": "none",
+   "interactive": true,
+   "destructive": true,
+   "why": "Asistente interactivo que elige el .eml y escribe la tarjeta."
+  },
+  {
+   "name": "hf_14a_protectimus_nfc",
+   "form": "parsed",
+   "interactive": true,
+   "why": "El formulario de la cabecera vale; el script pide confirmaciones por la entrada estándar. -t cambia la hora del token.",
+   "destructive": true
+  },
+  {
+   "name": "hf_mf_uscuid_prog",
+   "form": "parsed",
+   "interactive": true,
+   "why": "El formulario de la cabecera vale; el script pide confirmaciones por la entrada estándar. Programa UID y configuración de la tarjeta mágica.",
+   "destructive": true
+  },
+  {
+   "name": "lf_awid_bulkclone",
+   "form": "parsed",
+   "interactive": true,
+   "why": "El formulario de la cabecera vale; el script pide confirmaciones por la entrada estándar."
+  },
+  {
+   "name": "lf_electra",
+   "form": "parsed",
+   "interactive": true,
+   "why": "El formulario de la cabecera vale; el script pide confirmaciones por la entrada estándar.",
+   "destructive": true
+  },
+  {
+   "name": "lf_hid_bulkclone",
+   "form": "parsed",
+   "interactive": true,
+   "why": "El formulario de la cabecera vale; el script pide confirmaciones por la entrada estándar."
+  },
+  {
+   "name": "lf_hid_bulkclone_v2",
+   "form": "parsed",
+   "interactive": true,
+   "why": "El formulario de la cabecera vale; el script pide confirmaciones por la entrada estándar."
+  },
+  {
+   "name": "lf_ioprox_bulkclone",
+   "form": "parsed",
+   "interactive": true,
+   "why": "El formulario de la cabecera vale; el script pide confirmaciones por la entrada estándar."
+  },
+  {
+   "name": "multi_bruteforce",
+   "form": "parsed",
+   "interactive": true,
+   "why": "El formulario de la cabecera vale; el script pide confirmaciones por la entrada estándar."
+  },
+  {
+   "name": "data_mf_bin2eml",
+   "form": "parsed",
+   "destructive": false,
+   "why": "Convierte ficheros; no toca ninguna tarjeta."
+  },
+  {
+   "name": "data_mf_eml2html",
+   "form": "parsed",
+   "destructive": false,
+   "why": "Convierte ficheros; no toca ninguna tarjeta."
+  },
+  {
+   "name": "hf_ndef_dump",
+   "form": "parsed",
+   "destructive": false,
+   "why": "Lee la etiqueta y guarda un .eml."
+  },
+  {
+   "name": "hf_mf_tnp3_sim",
+   "form": "parsed",
+   "destructive": false,
+   "why": "Emula; no escribe ninguna tarjeta."
+  },
+  {
+   "name": "lf_ident_json",
+   "form": "parsed",
+   "destructive": false,
+   "why": "Analiza un fichero JSON; no toca ninguna tarjeta."
+  },
+  {
+   "name": "hf_15_magic",
+   "form": "parsed",
+   "destructive": true,
+   "why": "Cambia el UID de una etiqueta mágica ISO 15693."
+  },
+  {
+   "name": "hf_i2c_plus_2k_utils",
+   "form": "parsed",
+   "destructive": true,
+   "why": "El modo -m w escribe bloques."
+  },
+  {
+   "name": "hf_mf_ultimatecard",
+   "form": "parsed",
+   "destructive": true,
+   "why": "Escribe UID, configuración y datos en la Ultimate Card."
+  },
+  {
+   "name": "hf_mfu_ultra",
+   "form": "parsed",
+   "destructive": true,
+   "why": "-w escribe un volcado en la etiqueta."
+  },
+  {
+   "name": "hf_ntag_dt",
+   "form": "parsed",
+   "destructive": true,
+   "why": "Cambia la contraseña y la protección de la NTAG."
+  },
+  {
+   "name": "lf_em_tearoff",
+   "form": "parsed",
+   "destructive": true,
+   "why": "Escribe con cortes de campo en el EM4x05."
+  },
+  {
+   "name": "lf_em_tearoff_protect",
+   "form": "parsed",
+   "destructive": true,
+   "why": "Escribe la protección del EM4x05 con cortes de campo."
+  },
+  {
+   "name": "ntag_clean",
+   "form": "parsed",
+   "destructive": true,
+   "why": "Rellena bloques de la NTAG con un valor."
+  }
+ ],
+ "manifest": [
+  {
+   "form": [
+    "-d<hex>",
+    "-s",
+    "-w<width>"
+   ],
+   "kind": "lua",
+   "name": "data_hex_crc"
+  },
+  {
+   "form": [
+    "-h",
+    "-a<access bytes>"
+   ],
+   "kind": "lua",
+   "name": "data_mf_accessdecode"
+  },
+  {
+   "form": [
+    "-h",
+    "-i<file>",
+    "-o<filename>"
+   ],
+   "kind": "lua",
+   "name": "data_mf_bin2eml"
+  },
+  {
+   "form": [
+    "-h",
+    "-i<file>",
+    "-o<filename>"
+   ],
+   "kind": "lua",
+   "name": "data_mf_bin2html"
+  },
+  {
+   "form": [
+    "-h",
+    "-i<filename>",
+    "-o<filename>"
+   ],
+   "kind": "lua",
+   "name": "data_mf_eml2bin"
+  },
+  {
+   "form": [
+    "-h",
+    "-i<file>",
+    "-o<filename>"
+   ],
+   "kind": "lua",
+   "name": "data_mf_eml2html"
+  },
+  {
+   "form": [
+    "-h",
+    "-i<file>",
+    "-o<filename>"
+   ],
+   "kind": "lua",
+   "name": "data_mfu_bin2eml"
+  },
+  {
+   "form": [],
+   "kind": "cmd",
+   "name": "example"
+  },
+  {
+   "form": [
+    "-h",
+    "-b"
+   ],
+   "kind": "lua",
+   "name": "hf_14a_aztek"
+  },
+  {
+   "form": [
+    "-h"
+   ],
+   "kind": "lua",
+   "name": "hf_14a_i2crevive"
+  },
+  {
+   "form": [
+    "-h",
+    "-i",
+    "-r",
+    "-t<2029-01-01T13:37:00+01:00>"
+   ],
+   "kind": "lua",
+   "name": "hf_14a_protectimus_nfc"
+  },
+  {
+   "form": [
+    "-o",
+    "-r",
+    "-c",
+    "-k",
+    "-x<payload>",
+    "-d",
+    "-t",
+    "-3"
+   ],
+   "kind": "lua",
+   "name": "hf_14a_raw"
+  },
+  {
+   "form": [
+    "-h",
+    "-s",
+    "-e"
+   ],
+   "kind": "lua",
+   "name": "hf_14a_read_ltocm"
+  },
+  {
+   "form": [
+    "-h",
+    "-b"
+   ],
+   "kind": "lua",
+   "name": "hf_14b_calypso"
+  },
+  {
+   "form": [
+    "-h",
+    "-b"
+   ],
+   "kind": "lua",
+   "name": "hf_14b_mobib"
+  },
+  {
+   "form": [
+    "-h",
+    "-u<UID>",
+    "-a"
+   ],
+   "kind": "lua",
+   "name": "hf_15_magic"
+  },
+  {
+   "form": [
+    "-h",
+    "-m<r>",
+    "-b<block>",
+    "-f<file>",
+    "-s<sector>",
+    "-d<data>"
+   ],
+   "kind": "lua",
+   "name": "hf_i2c_plus_2k_utils"
+  },
+  {
+   "form": [],
+   "kind": "lua",
+   "name": "hf_legic"
+  },
+  {
+   "form": [
+    "-h"
+   ],
+   "kind": "lua",
+   "name": "hf_legic_buffer2card"
+  },
+  {
+   "form": [
+    "-i<input file>",
+    "-h",
+    "-o<output file>",
+    "-c<new-tag crc>",
+    "-d",
+    "-s",
+    "-w"
+   ],
+   "kind": "lua",
+   "name": "hf_legic_clone"
+  },
+  {
+   "form": [
+    "-h",
+    "-d",
+    "-k<key>"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_autopwn"
+  },
+  {
+   "form": [
+    "-h"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_dump_luxeo"
+  },
+  {
+   "form": [
+    "-h",
+    "-4",
+    "-a<hex>",
+    "-b<hex>",
+    "-x<hex>",
+    "-u<hex>"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_em_util"
+  },
+  {
+   "form": [
+    "-h",
+    "-k<key>",
+    "-n<key>",
+    "-a<access>",
+    "-x"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_format"
+  },
+  {
+   "form": [],
+   "kind": "lua",
+   "name": "hf_mf_gen3_writer"
+  },
+  {
+   "form": [
+    "-h",
+    "-p"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_keycheck"
+  },
+  {
+   "form": [
+    "-h",
+    "-u"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_magicrevive"
+  },
+  {
+   "form": [
+    "-h",
+    "-r",
+    "-t",
+    "-d",
+    "-e",
+    "-v",
+    "-i<dumpdata.json>"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_mini_dumpdecrypt"
+  },
+  {
+   "form": [
+    "-h",
+    "-f<dec>",
+    "-c<dec>"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_sim_hid"
+  },
+  {
+   "form": [
+    "-h",
+    "-l",
+    "-t<data>",
+    "-s<data>"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_tnp3_clone"
+  },
+  {
+   "form": [
+    "-h",
+    "-k<key>",
+    "-n",
+    "-p",
+    "-o<filename>"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_tnp3_dump"
+  },
+  {
+   "form": [
+    "-h",
+    "-m",
+    "-i<filename>"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_tnp3_sim"
+  },
+  {
+   "form": [
+    "-h",
+    "-f<dec>",
+    "-c<dec>"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_uid_downgrade"
+  },
+  {
+   "form": [
+    "-h",
+    "-s<start_id>",
+    "-e<end_id>",
+    "-t<timeout>",
+    "-x<mifare_card_type>"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_uidbruteforce"
+  },
+  {
+   "form": [
+    "-h",
+    "-u<UID>"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_uidkeycalc"
+  },
+  {
+   "form": [
+    "-h",
+    "-u<UID>"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_uidkeycalc_mizip"
+  },
+  {
+   "form": [
+    "-h",
+    "-c",
+    "-u<uid>",
+    "-t<type>",
+    "-p<passwd>",
+    "-a<pack>",
+    "-s<signature>",
+    "-o<otp>",
+    "-v<version>",
+    "-q<atqa/sak>",
+    "-g<gtu>",
+    "-z<ats>",
+    "-w<type>",
+    "-m<ul-mode>",
+    "-n<ul-protocol>"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_ultimatecard"
+  },
+  {
+   "form": [
+    "-h",
+    "-t",
+    "-u<uid>",
+    "-s<signature>",
+    "-3",
+    "-w<1>",
+    "-B<blk>",
+    "-E<sec>",
+    "-R",
+    "-S",
+    "-a",
+    "-b",
+    "-c",
+    "-d",
+    "-g",
+    "-n",
+    "-r<0/1>",
+    "-2",
+    "-7"
+   ],
+   "kind": "lua",
+   "name": "hf_mf_uscuid_prog"
+  },
+  {
+   "form": [
+    "-h"
+   ],
+   "kind": "lua",
+   "name": "hf_mfp_raw"
+  },
+  {
+   "form": [
+    "-h",
+    "-f<filename>",
+    "-k<password>"
+   ],
+   "kind": "lua",
+   "name": "hf_mfu_amiibo_restore"
+  },
+  {
+   "form": [
+    "-h",
+    "-f<filename>"
+   ],
+   "kind": "lua",
+   "name": "hf_mfu_amiibo_sim"
+  },
+  {
+   "form": [
+    "-h",
+    "-c",
+    "-u<uid>",
+    "-t<type>",
+    "-p<passwd>",
+    "-a<pack>",
+    "-s<signature>",
+    "-o<otp>",
+    "-v<version>",
+    "-w",
+    "-k<passwd>"
+   ],
+   "kind": "lua",
+   "name": "hf_mfu_magicwrite"
+  },
+  {
+   "form": [
+    "-h",
+    "-u<UID>"
+   ],
+   "kind": "lua",
+   "name": "hf_mfu_pwdgen_italy"
+  },
+  {
+   "form": [
+    "-h",
+    "-u<UID>",
+    "-b",
+    "-2"
+   ],
+   "kind": "lua",
+   "name": "hf_mfu_setuid"
+  },
+  {
+   "form": [
+    "-h",
+    "-f<dump>",
+    "-k<passwd>",
+    "-r",
+    "-w"
+   ],
+   "kind": "lua",
+   "name": "hf_mfu_ultra"
+  },
+  {
+   "form": [
+    "-h",
+    "-d",
+    "-v"
+   ],
+   "kind": "lua",
+   "name": "hf_ndef_dump"
+  },
+  {
+   "form": [
+    "-h",
+    "-t",
+    "-u<UID>",
+    "-c<COLOR>",
+    "-m<MATERIAL>",
+    "-p<REGION>",
+    "-s<REGION>",
+    "-l<LENGTH>"
+   ],
+   "kind": "lua",
+   "name": "hf_ntag_3d"
+  },
+  {
+   "form": [
+    "-h",
+    "-i<input_file>",
+    "-o<output_file>",
+    "-t<timeout>",
+    "-p",
+    "-s<start_id>",
+    "-e<end_id>",
+    "-x",
+    "-n"
+   ],
+   "kind": "lua",
+   "name": "hf_ntag_bruteforce"
+  },
+  {
+   "form": [
+    "-h",
+    "-x<pass>",
+    "-p<password>",
+    "-n<new_password>",
+    "-a<auth0_block>",
+    "-c<enable/disable>",
+    "-m<r/rw>"
+   ],
+   "kind": "lua",
+   "name": "hf_ntag_dt"
+  },
+  {
+   "form": [
+    "-h"
+   ],
+   "kind": "lua",
+   "name": "init_rdv4"
+  },
+  {
+   "form": [
+    "-h",
+    "-f<facility>",
+    "-b<base_id_num>"
+   ],
+   "kind": "lua",
+   "name": "lf_awid_bulkclone"
+  },
+  {
+   "form": [
+    "-h",
+    "-c",
+    "-s<ID>",
+    "-e",
+    "-m"
+   ],
+   "kind": "lua",
+   "name": "lf_electra"
+  },
+  {
+   "form": [
+    "-h",
+    "-c",
+    "-p<password>",
+    "-s<start>",
+    "-v"
+   ],
+   "kind": "lua",
+   "name": "lf_em4100_bulk"
+  },
+  {
+   "form": [],
+   "kind": "lua",
+   "name": "lf_em4x05_kybercrystals"
+  },
+  {
+   "form": [
+    "-h",
+    "-n<steps us>",
+    "-a<addr>",
+    "-p<pwd>",
+    "-s<delay us>",
+    "-e<delay us>",
+    "-r<read value>",
+    "-w<write value>"
+   ],
+   "kind": "lua",
+   "name": "lf_em_tearoff"
+  },
+  {
+   "form": [
+    "-h",
+    "-n<steps us>",
+    "-p<pwd>",
+    "-s<delay us>",
+    "-e<delay us>"
+   ],
+   "kind": "lua",
+   "name": "lf_em_tearoff_protect"
+  },
+  {
+   "form": [
+    "-h",
+    "-f<facility>",
+    "-b<base_id_num>",
+    "-c<count>"
+   ],
+   "kind": "lua",
+   "name": "lf_hid_bulkclone"
+  },
+  {
+   "form": [
+    "-h",
+    "-f<facility>",
+    "-b<base_id_num>"
+   ],
+   "kind": "lua",
+   "name": "lf_hid_bulkclone_v2"
+  },
+  {
+   "form": [
+    "-h",
+    "-i"
+   ],
+   "kind": "lua",
+   "name": "lf_ident_json"
+  },
+  {
+   "form": [
+    "-h",
+    "-f<facility>",
+    "-b<base_id_num>"
+   ],
+   "kind": "lua",
+   "name": "lf_ioprox_bulkclone"
+  },
+  {
+   "form": [
+    "-h",
+    "-s<start_year>",
+    "-e<end_year>",
+    "-d",
+    "-y"
+   ],
+   "kind": "lua",
+   "name": "lf_t55xx_chk"
+  },
+  {
+   "form": [],
+   "kind": "lua",
+   "name": "lf_t55xx_chk_date"
+  },
+  {
+   "form": [],
+   "kind": "lua",
+   "name": "lf_t55xx_fix"
+  },
+  {
+   "form": [],
+   "kind": "lua",
+   "name": "lf_t55xx_multiwriter"
+  },
+  {
+   "form": [
+    "-h"
+   ],
+   "kind": "lua",
+   "name": "lf_t55xx_reset"
+  },
+  {
+   "form": [
+    "-h",
+    "-o<offset>",
+    "-l<length>",
+    "-k<keylen>",
+    "-m",
+    "-t",
+    "-i"
+   ],
+   "kind": "lua",
+   "name": "mem_readpwd"
+  },
+  {
+   "form": [
+    "-h",
+    "-f<filename>",
+    "-r"
+   ],
+   "kind": "lua",
+   "name": "mem_spiffs_readpwd"
+  },
+  {
+   "form": [
+    "-h",
+    "-w<writeroundcount>",
+    "-k<key>"
+   ],
+   "kind": "lua",
+   "name": "mfc_hammerlite"
+  },
+  {
+   "form": [
+    "-h",
+    "-r<rfid_tag>",
+    "-f<facility_code>",
+    "-b<base_card_number>",
+    "-c<count>",
+    "-t<timeout>",
+    "-d<direction>"
+   ],
+   "kind": "lua",
+   "name": "multi_bruteforce"
+  },
+  {
+   "form": [
+    "-h",
+    "-s<start>",
+    "-e<end>",
+    "-d<hex>"
+   ],
+   "kind": "lua",
+   "name": "ntag_clean"
+  },
+  {
+   "form": [
+    "-h"
+   ],
+   "kind": "lua",
+   "name": "ntag_getsig"
+  },
+  {
+   "form": [
+    "-h",
+    "-w<writeroundcount>",
+    "-r<readevery>",
+    "-z<reselectevery>",
+    "-f<maximumfails>",
+    "-s<writestartblock>",
+    "-e<writeendblock>"
+   ],
+   "kind": "lua",
+   "name": "ntag_hammertime"
+  },
+  {
+   "form": [],
+   "kind": "cmd",
+   "name": "rdv4_init_extflash"
+  },
+  {
+   "form": [],
+   "kind": "cmd",
+   "name": "test_psk_clone"
+  }
+ ]
+}

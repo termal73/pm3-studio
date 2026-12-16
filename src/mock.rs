@@ -95,6 +95,9 @@ pub fn respond(cmd: &str) -> (String, u64) {
         n if crate::hf::mock::handles(n) => crate::hf::mock::respond(c),
         // [/A]
         "data num" => (ok("dec... 255") + &ok("hex... 0xFF") + &ok("bin... 0b11111111"), 50),
+        // [C]
+        _ if crate::transit::mock::respond(c).is_some() => crate::transit::mock::respond(c).unwrap_or_default(),
+        // [/C]
         _ => {
             // [B]
             if let Some(r) = crate::lf::mock::respond(&name, c) {

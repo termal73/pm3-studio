@@ -104,3 +104,34 @@ Cada familia HF tiene su panel con la ficha de la tarjeta decodificada, el mapa 
 - Formato `.picopass` según `picopass_device.c` de bettse/picopass (GPL-3.0), commit 793e4e6d15a4a9675aa683ca638872c4c01ef8a7.
 - Codificación de protocolos LF, formatos Wiegand, T55xx, Hitag y descriptores USB según el cliente y firmware de RfidResearchGroup/proxmark3 (GPL-3.0), commit da509461b734a61994f8e430e3151e9084bf9718.
 <!-- /[B] -->
+<!-- [C] -->
+## Transporte, NDEF, traza y formularios (paquete C)
+
+- **Transporte** (HF, familia "Transporte"), solo lectura:
+  - Clipper, ORCA, Opal, Myki, HSL/Waltti (DESFire);
+  - Calypso/Intercode (Navigo y otras redes francesas, MOBIB, Lisboa Viva);
+  - familia Suica (Suica, PASMO, ICOCA y el resto de IC de Japón, FeliCa);
+  - Oyster (solo reconocimiento).
+  - Lo cifrado se marca como no legible sin las claves del operador.
+  - Titular enmascarado por defecto.
+  - Sin exportar a CSV. El informe (JSON/HTML enmascarado) solo se guarda si lo pides.
+- **NDEF**:
+  - lector y compositor de mensajes (URI, texto, Smart Poster, Wi-Fi, vCard, AAR, MIME);
+  - escritura en Topaz (tipo 1), NTAG/Ultralight (tipo 2), tipo 4 (DESFire, NTAG 424), ISO 15693 (tipo 5), MIFARE Classic y MIFARE Plus, con lectura de comprobación.
+- **Traza**:
+  - tabla de `trace list` con filtros por protocolo, dirección y texto;
+  - guardar y cargar `.trace`.
+- **Órdenes y scripts**:
+  - overrides revisables en `assets/overrides/commands.json` y `scripts.json`;
+  - formularios tipados para los scripts Lua;
+  - precarga de valores desde la última tarjeta leída.
+- Tarjetas candidatas para futuras versiones: `docs/transit-candidatos.md`.
+
+### Créditos
+
+- Firmware de Flipper Zero, commit `430e9978c6e744e58a19f50d28df90b85cf31612` (GPL-3.0). Plugins de `applications/main/nfc/plugins/supported_cards/`: `clipper.c`, `opal.c`, `myki.c` y `ndef.c`.
+- Metrodroid, commit `b910c1806fd86aa545223baf1d21fc5afe68eee2` (GPL-3.0-or-later). Módulos de `transit/`: `clipper`, `orca`, `opal`, `hsl` (con `data/waltti/regions.csv`), `suica`, `calypso`, `intercode`, `mobib`, `lisboaviva` y `en1545`.
+- Especificaciones del NFC Forum: NDEF 1.0, URI RTD, Text RTD, Smart Poster RTD y las de las etiquetas Type 1, 2, 4 y 5.
+- Cliente Proxmark3 RRG/Iceman da509461b: catálogo de órdenes, formato de `hf calypso dump`, `aid_desfire.json` y scripts.
+- La base de estaciones de Suica no se incluye: su procedencia y su licencia no están claras. Se muestran los códigos de línea y estación en bruto.
+<!-- /[C] -->
