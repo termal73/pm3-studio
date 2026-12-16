@@ -71,6 +71,9 @@ pub fn grouped(app: &App, prefix: &str) -> Vec<(Intent, Vec<(String, Kind)>)> {
         if prefix == "emv" && crate::hf::emv::hidden_from_panel(&n) {
             continue;
         }
+        if prefix == "hf mfdes" && app.hf.fam.des.as_ref().is_some_and(|i| i.version.product() == crate::hf::desfire::Product::Light) && crate::hf::desfire::hidden_on_light(&n) {
+            continue;
+        }
         let i = Intent::of(k);
         match out.iter_mut().find(|g| g.0 == i) {
             Some(g) => g.1.push((n, k)),

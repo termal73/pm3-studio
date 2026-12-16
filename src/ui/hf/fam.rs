@@ -600,6 +600,10 @@ fn desfire(app: &mut App, ui: &mut egui::Ui) {
         });
         ui.add_space(8.0);
     }
+    if product == Some(d::Product::Light) {
+        w::banner(ui, &t, t.secondary, ic::INFO, &tr!("hf-des-light-title"), &tr!("hf-des-light-body"), |_| {});
+        ui.add_space(8.0);
+    }
     // EV2/EV3/Light: SDM en ficheros estándar, verificable igual que en NTAG 424.
     if matches!(product, Some(d::Product::Ev2 | d::Product::Ev3 | d::Product::Light | d::Product::Ev2Xl)) {
         sun_verify(app, ui);

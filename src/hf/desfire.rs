@@ -90,6 +90,15 @@ impl Version {
     }
 }
 
+/// DESFire Light tiene estructura fija (una aplicación, seis ficheros):
+/// las órdenes que crean o borran aplicaciones/ficheros no aplican.
+pub fn hidden_on_light(name: &str) -> bool {
+    matches!(
+        name.strip_prefix("hf mfdes ").unwrap_or(""),
+        "createapp" | "createdelegateapp" | "deleteapp" | "createfile" | "createvaluefile" | "createrecordfile" | "createmacfile" | "createmfcmapping" | "deletefile" | "formatpicc" | "bruteaid" | "brutedamslot" | "getdelegateappinfo"
+    )
+}
+
 /// Nombre de un derecho de acceso (nibble): clave N, libre o denegado.
 pub fn right(n: u8) -> String {
     match n {
@@ -535,6 +544,7 @@ mod tests {
         assert_eq!(card_type(0x08, 0x30, 0x00), Product::Light);
         assert_eq!(card_type(0x01, 0x33, 0x00), Product::Ev3);
         assert_eq!(storage(0x19), "> 4 KB");
+        assert!(hidden_on_light("hf mfdes createapp") && !hidden_on_light("hf mfdes read"));
     }
 
     #[test]

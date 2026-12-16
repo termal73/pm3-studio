@@ -270,7 +270,19 @@ pub fn form_body(app: &mut App, ui: &mut egui::Ui, cmd: &crate::commands::Comman
                 }
                 Kind::Write | Kind::Irreversible => {
                     let label = if kind == Kind::Irreversible { tr!("hf-run-irreversible") } else { tr!("hf-run-write") };
-                    if w::danger(ui, &t, &format!("{}  {label}", ic::PENCIL_SIMPLE), ok).clicked() {
+                    // LTO-CM: un CM corrupto deja el cartucho ilegible en la unidad.
+                    let mut backed = !name.starts_with("hf lto ") || app.hf.key_saved.contains(&name);
+                    if name.starts_with("hf lto ") {
+                        ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("hf-lto-write-warn"))).color(t.danger));
+                        if ui.checkbox(&mut backed, RichText::new(tr!("hf-lto-backed")).strong().color(t.danger)).changed() {
+                            if backed {
+                                app.hf.key_saved.insert(name.clone());
+                            } else {
+                                app.hf.key_saved.remove(&name);
+                            }
+                        }
+                    }
+                    if w::danger(ui, &t, &format!("{}  {label}", ic::PENCIL_SIMPLE), ok && backed).clicked() {
                         write(app, &l, &name, kind);
                     }
                 }

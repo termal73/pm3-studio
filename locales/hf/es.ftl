@@ -629,3 +629,7 @@ hf-seos-hash = MAC
 hf-seos-div = Diversificador
 hf-seos-static = Respuesta estática
 hf-seos-uid-note = El UID de Seos suele ser aleatorio en cada sesión. Leer la credencial exige las claves del sitio o un SAM de HID (solo RDV4).
+hf-des-light-title = DESFire Light: estructura fija
+hf-des-light-body = Una sola aplicación (DF D2760000850101) con seis ficheros fijos. No se pueden crear ni borrar aplicaciones o ficheros, así que esas acciones no aparecen. Autenticación solo AES (claves 0 a 4) con canal EV2.
+hf-lto-write-warn = Si el Cartridge Memory queda corrupto, la unidad de cinta puede no leer el cartucho. Lee y guarda todos los bloques antes de escribir.
+hf-lto-backed = He hecho copia
