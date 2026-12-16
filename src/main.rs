@@ -10,6 +10,7 @@ mod i18n;
 mod icons;
 // [B]
 mod batch;
+mod flipper;
 mod keystore;
 // [/B]
 mod library;

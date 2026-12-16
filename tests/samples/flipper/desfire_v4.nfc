@@ -1,0 +1,49 @@
+Filetype: Flipper NFC device
+Version: 4
+# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, NTAG/Ultralight, Mifare Classic, Mifare DESFire
+Device type: Mifare DESFire
+# UID is common for all formats
+UID: 04 2F 19 0A CD 66 80
+# ISO14443-3A specific data
+ATQA: 03 44
+SAK: 20
+# ISO14443-4A specific data
+ATS: 06 75 77 81 02 80
+# Mifare DESFire specific data
+PICC Version: 04 01 01 12 00 1A 05 04 01 01 02 01 1A 05 04 2F 19 0A CD 66 80 CE ED D4 51 80 31 19
+PICC Free Memory: 7520
+PICC Change Key ID: 00
+PICC Config Changeable: true
+PICC Free Create Delete: true
+PICC Free Directory List: true
+PICC Key Changeable: true
+PICC Max Keys: 01
+PICC Key 0 Version: 00
+Application Count: 1
+Application IDs: 56 34 12
+Application 563412 Change Key ID: 00
+Application 563412 Config Changeable: true
+Application 563412 Free Create Delete: true
+Application 563412 Free Directory List: true
+Application 563412 Key Changeable: true
+Application 563412 Max Keys: 0E
+Application 563412 Key 0 Version: 00
+Application 563412 Key 1 Version: 00
+Application 563412 Key 2 Version: 00
+Application 563412 Key 3 Version: 00
+Application 563412 Key 4 Version: 00
+Application 563412 Key 5 Version: 00
+Application 563412 Key 6 Version: 00
+Application 563412 Key 7 Version: 00
+Application 563412 Key 8 Version: 00
+Application 563412 Key 9 Version: 00
+Application 563412 Key 10 Version: 00
+Application 563412 Key 11 Version: 00
+Application 563412 Key 12 Version: 00
+Application 563412 Key 13 Version: 00
+Application 563412 File IDs: 01
+Application 563412 File 1 Type: 00
+Application 563412 File 1 Communication Settings: 00
+Application 563412 File 1 Access Rights: EE EE
+Application 563412 File 1 Size: 256
+Application 563412 File 1: 13 37 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
