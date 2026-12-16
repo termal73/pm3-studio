@@ -34,9 +34,11 @@
 
 - **Dispositivo**: detección del puerto por VID/PID USB y reconexión al enchufar, desenchufar o cambiar de puerto (COM5 → COM6 tras flashear). Tarjeta de versiones (`hw version`) y de antena (`hw tune`) con veredicto. En Linux, panel "Solucionar" con la orden exacta (grupo, regla udev, ModemManager, puerto ocupado).
 - **LF 125/134 kHz**: `lf search` interpretado y un panel por protocolo con campos decodificados, codificador validado, clonado en tres pasos (detectar, escribir, comprobar leyendo) a T5577/Q5/EM4305, emulación y lote. T5577, EM4x05/4x50/4x70, Hitag y PCF7931 con paneles propios (lecturas, contraseñas, escrituras protegidas).
-- **HF 13,56 MHz**: `hf search` y un panel por familia con ficha decodificada, mapa de memoria con roles y acciones agrupadas por intención. MIFARE Classic con `autopwn` en vivo y editor de sectores en hex; NTAG 424 DNA con verificación SUN local; explorador DESFire; tarjetas mágicas; consola APDU; NDEF (leer, componer, escribir).
+- **HF 13,56 MHz**: `hf search` y un panel por familia con ficha decodificada, mapa de memoria con roles y acciones agrupadas por intención. MIFARE Classic con `autopwn` en vivo, "Clonar a otra tarjeta" justo después (detecta la mágica de destino y propone el método) y editor de sectores en hex; NTAG 424 DNA con verificación SUN local; explorador DESFire; tarjetas mágicas; consola APDU; NDEF (leer, componer, escribir).
 - **Transporte**: lectura de Calypso/Intercode, Clipper, ORCA, Opal, myki, HSL/Waltti y la familia Suica, con lo cifrado marcado y el titular enmascarado.
 - **Volcados**: biblioteca con búsqueda y etiquetas, emulación (`eload` + `sim`), exportación a binario, EML, JSON Iceman, Flipper `.nfc`, MCT, diccionario de claves e informes TXT/HTML; importación arrastrando ficheros.
+- **Aprender**: tutorial práctico en seis lecciones en el que haces tú cada paso en la interfaz real (también en modo demostración, sin Proxmark), explicación "¿Qué es esto?" en cada sección y glosario con búsqueda.
+- **Formularios que se rellenan solos**: las órdenes que cargan un volcado (`cload`, `restore`, `eload`, `gload`…) llevan ya el último volcado leído o abierto, su fichero de claves y el tamaño, con aviso si el UID no coincide.
 - **Flipper Zero**: importación de `.rfid`, `.nfc` y `.picopass` con resultado por fichero.
 - **Órdenes y consola**: explorador de las órdenes de `commands.json` con formularios tipados, paleta **Ctrl K**, scripts Lua, consola con colores ANSI, historial y autocompletado. Visor de traza con filtros.
 - **Firmware**: compara el build instalado con el último de proxmarkbuilds.org, lo descarga y extrae (`.7z` en Rust puro) y guía el flasheo en dos pasos (bootrom → fullimage) con verificación final.
@@ -184,6 +186,8 @@ El binario queda en `target/release/pm3-studio` (`pm3-studio.exe` en Windows).
 | ![Firmware](docs/screenshots/firmware.png) | ![Ajustes](docs/screenshots/ajustes.png) |
 | **Paleta Ctrl K** | **Editor MIFARE en inglés** |
 | ![Paleta](docs/screenshots/paleta.png) | ![MIFARE editor](docs/screenshots/mifare-editor-en.png) |
+| **Tutorial práctico** | **Glosario** |
+| ![Tutorial](docs/screenshots/tutorial.png) | ![Glosario](docs/screenshots/glosario.png) |
 
 ## Solución de problemas
 

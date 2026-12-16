@@ -34,9 +34,11 @@
 
 - **Device**: port detection by USB VID/PID and reconnection on plug, unplug or port change (COM5 → COM6 after flashing). Version card (`hw version`) and antenna card (`hw tune`) with a verdict. On Linux, a "Fix it" panel with the exact command (group, udev rule, ModemManager, busy port).
 - **LF 125/134 kHz**: parsed `lf search` and one panel per protocol with decoded fields, a validated encoder, three-step cloning (detect, write, verify by reading back) to T5577/Q5/EM4305, emulation and batch mode. T5577, EM4x05/4x50/4x70, Hitag and PCF7931 get their own panels (reads, passwords, guarded writes).
-- **HF 13.56 MHz**: `hf search` and one panel per family with a decoded card sheet, a memory map with roles and actions grouped by intent. MIFARE Classic with live `autopwn` and a hex sector editor; NTAG 424 DNA with local SUN verification; DESFire explorer; magic cards; APDU console; NDEF (read, compose, write).
+- **HF 13.56 MHz**: `hf search` and one panel per family with a decoded card sheet, a memory map with roles and actions grouped by intent. MIFARE Classic with live `autopwn`, "Clone to another card" right after it (detects the target magic card and suggests the method) and a hex sector editor; NTAG 424 DNA with local SUN verification; DESFire explorer; magic cards; APDU console; NDEF (read, compose, write).
 - **Transit**: read Calypso/Intercode, Clipper, ORCA, Opal, myki, HSL/Waltti and the Suica family, with encrypted data flagged and the holder masked.
 - **Dumps**: library with search and labels, emulation (`eload` + `sim`), export to binary, EML, Iceman JSON, Flipper `.nfc`, MCT, key dictionary and TXT/HTML reports; import by dropping files.
+- **Learn**: a hands-on tutorial in six lessons where you do every step in the real interface (also in demo mode, no Proxmark needed), a "What is this?" note on each section and a searchable glossary.
+- **Forms that fill themselves**: commands that load a dump (`cload`, `restore`, `eload`, `gload`…) come with the last dump you read or opened, its key file and the size, with a warning if the UID does not match.
 - **Flipper Zero**: import `.rfid`, `.nfc` and `.picopass` with a per-file result.
 - **Commands and console**: explorer for the commands in `commands.json` with typed forms, **Ctrl K** palette, Lua scripts, console with ANSI colours, history and Tab completion. Trace viewer with filters.
 - **Firmware**: compares the installed build with the latest on proxmarkbuilds.org, downloads and extracts it (pure-Rust `.7z`) and guides the two-step flash (bootrom → fullimage) with a final check.
@@ -184,6 +186,8 @@ The binary ends up in `target/release/pm3-studio` (`pm3-studio.exe` on Windows).
 | ![Firmware](docs/screenshots/firmware.png) | ![Settings](docs/screenshots/ajustes.png) |
 | **Ctrl K palette** | **MIFARE editor, Cyberpunk theme** |
 | ![Palette](docs/screenshots/paleta.png) | ![MIFARE editor, Cyberpunk](docs/screenshots/editor-mifare.png) |
+| **Hands-on tutorial** | **Glossary** |
+| ![Tutorial](docs/screenshots/tutorial-en.png) | ![Glossary](docs/screenshots/glossary-en.png) |
 
 ## Troubleshooting
 

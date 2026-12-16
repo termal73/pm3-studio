@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Learn**: hands-on tutorial with six lessons (connect, identify, MIFARE Classic, dumps, simulate and clone, console) whose steps advance on real app events, with a non-modal guide that highlights the real control; offered once on first run, practice in demo mode, progress saved in settings. Nothing in it writes to a card.
+- "What is this?" notes on ten sections (collapsible, can be hidden in Settings) and a searchable glossary of 37 terms with links from the UI.
+- File arguments of commands that load a dump (`hf mf cload`, `restore`, `eload`, `gload` and similar) are prefilled with the last dump read or opened, its key file and size flag, with a note, a Clear button and a UID mismatch warning.
+- MIFARE Classic: "Clone to another card" placed right after key recovery, with target detection and one recommended method; disabled methods explain why.
+
+### Changed
+
+- MIFARE Classic dump editor redesigned: toolbar with file, UID, size and modified state; one-row sector strip with key and change markers; hex grid with an offset header, ASCII column and row actions on hover; one access table with a single plain-language summary.
+- Write confirmations show file names instead of full paths (full command on hover, click to copy) and state plainly that block 0 (UID) is overwritten.
+
+### Fixed
+
+- MAD: "Decode with the client" now runs on the open dump and shows its output; the demo dump has a valid MAD CRC.
+
 ## [0.1.0] - 2026-12-16
 
 First public release.
