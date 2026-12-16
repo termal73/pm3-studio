@@ -368,22 +368,14 @@ pub fn card(files: &[FileSettings]) -> Card {
             Comm::Full => crate::tr!("hf-comm-full"),
         };
         let name = match f.file {
-            1 => "CC".to_string(), // i18n-ok: nombre de fichero
+            1 => "CC".to_string(),   // i18n-ok: nombre de fichero
             2 => "NDEF".to_string(), // i18n-ok: nombre de fichero
             3 => crate::tr!("hf-ntag424-prop"),
             _ => String::new(),
         };
         c.fields.push(Field::raw(
             format!("{} {} {name}", crate::tr!("hf-file"), f.file),
-            crate::tr!(
-                "hf-ntag424-fs",
-                size = f.size,
-                comm = comm,
-                r = access_text(f.read()),
-                w = access_text(f.write()),
-                rw = access_text(f.rw()),
-                c = access_text(f.change())
-            ),
+            crate::tr!("hf-ntag424-fs", size = f.size, comm = comm, r = access_text(f.read()), w = access_text(f.write()), rw = access_text(f.rw()), c = access_text(f.change())),
         ));
         if let Some(s) = &f.sdm {
             c.badge("hf-sdm-on", Tone::Good);
@@ -404,10 +396,7 @@ pub fn card(files: &[FileSettings]) -> Card {
                 flags.push(crate::tr!("hf-sdm-f-picc"));
             }
             c.fields.push(Field::raw(crate::tr!("hf-sdm"), flags.join(", ")));
-            c.fields.push(Field::raw(
-                crate::tr!("hf-sdm-keys"),
-                crate::tr!("hf-sdm-keys-v", meta = access_text(s.meta_read()), file = access_text(s.file_read()), ctr = access_text(s.ctr_ret())),
-            ));
+            c.fields.push(Field::raw(crate::tr!("hf-sdm-keys"), crate::tr!("hf-sdm-keys-v", meta = access_text(s.meta_read()), file = access_text(s.file_read()), ctr = access_text(s.ctr_ret()))));
             for (n, v) in s.offset_names().into_iter().zip(&s.data) {
                 c.fields.push(Field::raw(crate::tr!(n), format!("{v} (0x{v:02X})")));
             }
@@ -435,10 +424,8 @@ const MAC_PH: &str = "{cmac}";
 /// `{cmac}` y calcula los desplazamientos (en bytes desde el inicio del
 /// fichero, como pide ChangeFileSettings).
 pub fn sun_layout(template: &str) -> Result<SunLayout, &'static str> {
-    let (prefix, rest) = [("https://www.", 0x02u8), ("http://www.", 0x01), ("https://", 0x04), ("http://", 0x03)]
-        .iter()
-        .find_map(|(p, c)| template.strip_prefix(p).map(|r| (*c, r)))
-        .unwrap_or((0x00, template));
+    let (prefix, rest) =
+        [("https://www.", 0x02u8), ("http://www.", 0x01), ("https://", 0x04), ("http://", 0x03)].iter().find_map(|(p, c)| template.strip_prefix(p).map(|r| (*c, r))).unwrap_or((0x00, template));
     let pi = rest.find(PICC_PH).ok_or("hf-sun-need-picc")?;
     let mi = rest.find(MAC_PH).ok_or("hf-sun-need-cmac")?;
     if mi < pi {

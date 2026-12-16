@@ -54,9 +54,7 @@ pub fn parse_info(lines: &[String]) -> Info {
     let mut i = Info::default();
     for l in lines {
         let s = strip(l).trim();
-        if let Some(r) =
-            after(s, "CSN:").or_else(|| s.split_once("iCLASS / Picopass CSN:").map(|x| x.1.trim()))
-        {
+        if let Some(r) = after(s, "CSN:").or_else(|| s.split_once("iCLASS / Picopass CSN:").map(|x| x.1.trim())) {
             i.csn = leading_hex(r);
         } else if let Some(r) = after(s, "Config:") {
             i.config = leading_hex(r);
@@ -89,11 +87,7 @@ impl Info {
     /// Tipo con lo que da `info` (sin volcado): legacy por AIA FF×8, SE por
     /// el AIA de SE, no segura por el modo de página.
     pub fn kind(&self) -> Kind {
-        if self
-            .crypt
-            .as_deref()
-            .is_some_and(|c| c.starts_with("Non secured"))
-        {
+        if self.crypt.as_deref().is_some_and(|c| c.starts_with("Non secured")) {
             return Kind::NonSecure;
         }
         match self.aia.as_slice() {
@@ -105,11 +99,7 @@ impl Info {
     }
 
     pub fn card(&self) -> Card {
-        let mut c = Card {
-            title: Some("iCLASS / Picopass".into()),
-            found: !self.csn.is_empty(),
-            ..Default::default()
-        }; // i18n-ok: producto
+        let mut c = Card { title: Some("iCLASS / Picopass".into()), found: !self.csn.is_empty(), ..Default::default() }; // i18n-ok: producto
         c.push(Field::hex("hf-f-csn", hex_spaced(&self.csn)));
         if !self.config.is_empty() {
             c.push(Field::hex("hf-f-config", hex_spaced(&self.config)));
@@ -120,13 +110,7 @@ impl Info {
         if !self.aia.is_empty() {
             c.push(Field::hex("hf-f-aia", hex_spaced(&self.aia)));
         }
-        for (k, v) in [
-            ("hf-f-cardtype", &self.card_type),
-            ("hf-f-credential", &self.credential),
-            ("hf-f-fuses", &self.mode),
-            ("hf-f-crypt", &self.crypt),
-            ("hf-f-memory", &self.memory),
-        ] {
+        for (k, v) in [("hf-f-cardtype", &self.card_type), ("hf-f-credential", &self.credential), ("hf-f-fuses", &self.mode), ("hf-f-crypt", &self.crypt), ("hf-f-memory", &self.memory)] {
             if let Some(v) = v {
                 c.push(Field::raw(crate::tr!(k), v.clone()));
             }
@@ -139,14 +123,7 @@ impl Info {
         }
         if !self.csn.is_empty() {
             let k = self.kind();
-            c.badges.push(super::Badge {
-                text: super::Label::Key(k.key()),
-                tone: if k == Kind::Se {
-                    Tone::Warn
-                } else {
-                    Tone::Normal
-                },
-            });
+            c.badges.push(super::Badge { text: super::Label::Key(k.key()), tone: if k == Kind::Se { Tone::Warn } else { Tone::Normal } });
             if k == Kind::Se {
                 c.notes.push("hf-iclass-se-note");
             }
@@ -157,11 +134,7 @@ impl Info {
 
 /// Clave hallada por `hf iclass chk` ("Found valid key XX XX …").
 pub fn chk_key(lines: &[String]) -> Option<String> {
-    lines.iter().find_map(|l| {
-        strip(l)
-            .split_once("Found valid key")
-            .map(|x| hex(&leading_hex(x.1.trim())))
-    })
+    lines.iter().find_map(|l| strip(l).split_once("Found valid key").map(|x| hex(&leading_hex(x.1.trim()))))
 }
 
 // ---------------------------------------------------------------------------
@@ -180,8 +153,7 @@ impl Dump {
 
     pub fn non_secure(&self) -> bool {
         // Fusibles: bits CRYPT1|CRYPT0 (0x18) == 0x08 → página no segura.
-        self.block(1)
-            .is_some_and(|c| c.len() == 8 && (c[7] & 0x18) >> 3 == 1)
+        self.block(1).is_some_and(|c| c.len() == 8 && (c[7] & 0x18) >> 3 == 1)
     }
 
     /// Legacy / SR / SE según `printIclassDumpContents` del cliente.
@@ -193,15 +165,10 @@ impl Dump {
             return Kind::Unknown;
         };
         if aia.iter().all(|b| *b == 0xFF) {
-            let sr = self.block(6).is_some_and(|b| b[0] & 0x01 != 0)
-                && self.block(10).is_some_and(|b| b.iter().any(|x| *x != 0xFF));
+            let sr = self.block(6).is_some_and(|b| b[0] & 0x01 != 0) && self.block(10).is_some_and(|b| b.iter().any(|x| *x != 0xFF));
             return if sr { Kind::Sr } else { Kind::Legacy };
         }
-        if aia.len() == 8 && aia[4] >= 6 && aia[4] != 0xFF {
-            Kind::Se
-        } else {
-            Kind::Unknown
-        }
+        if aia.len() == 8 && aia[4] >= 6 && aia[4] != 0xFF { Kind::Se } else { Kind::Unknown }
     }
 
     /// Bloque donde empieza el SIO (ASN.1 0x30 + longitud corta).
@@ -261,11 +228,7 @@ impl Dump {
 
     pub fn from_table(lines: &[String]) -> Option<Dump> {
         let rows = super::parse_block_table(lines);
-        let n = rows
-            .iter()
-            .filter(|r| r.1.len() == 8)
-            .map(|r| r.0 + 1)
-            .max()?;
+        let n = rows.iter().filter(|r| r.1.len() == 8).map(|r| r.0 + 1).max()?;
         let mut blocks = vec![vec![0xFF; 8]; n];
         for (i, d, _) in rows {
             if d.len() == 8 {
@@ -283,16 +246,11 @@ impl Dump {
         if b.len() < 48 || !b.len().is_multiple_of(8) {
             return Err(crate::tr!("hf-iclass-bad-size"));
         }
-        Ok(Dump {
-            blocks: b.chunks(8).map(<[u8]>::to_vec).collect(),
-        })
+        Ok(Dump { blocks: b.chunks(8).map(<[u8]>::to_vec).collect() })
     }
 
     fn to_blocks(&self) -> Blocks {
-        let mut card = vec![
-            ("CSN".into(), hex(self.block(0).unwrap_or(&[]))),
-            ("Configuration".into(), hex(self.block(1).unwrap_or(&[]))),
-        ];
+        let mut card = vec![("CSN".into(), hex(self.block(0).unwrap_or(&[]))), ("Configuration".into(), hex(self.block(1).unwrap_or(&[])))];
         if self.non_secure() {
             card.push(("AIA".into(), hex(self.block(2).unwrap_or(&[]))));
         } else {
@@ -300,12 +258,7 @@ impl Dump {
                 card.push((k.into(), hex(self.block(i).unwrap_or(&[]))));
             }
         }
-        Blocks {
-            file_type: "iclass".into(),
-            card,
-            block_size: 8,
-            blocks: self.blocks.iter().cloned().map(Some).collect(),
-        }
+        Blocks { file_type: "iclass".into(), card, block_size: 8, blocks: self.blocks.iter().cloned().map(Some).collect() }
     }
 
     pub fn to_json(&self) -> String {
@@ -317,13 +270,7 @@ impl Dump {
         if b.file_type != "iclass" {
             return Err(crate::tr!("hf-iclass-bad-json"));
         }
-        Ok(Dump {
-            blocks: b
-                .blocks
-                .into_iter()
-                .map(|x| x.unwrap_or_else(|| vec![0xFF; 8]))
-                .collect(),
-        })
+        Ok(Dump { blocks: b.blocks.into_iter().map(|x| x.unwrap_or_else(|| vec![0xFF; 8])).collect() })
     }
 
     pub fn to_eml(&self) -> String {
@@ -332,19 +279,12 @@ impl Dump {
 
     pub fn from_eml(t: &str) -> Result<Dump, String> {
         let b = Blocks::from_eml(t, 8)?;
-        Ok(Dump {
-            blocks: b
-                .blocks
-                .into_iter()
-                .map(|x| x.unwrap_or_else(|| vec![0xFF; 8]))
-                .collect(),
-        })
+        Ok(Dump { blocks: b.blocks.into_iter().map(|x| x.unwrap_or_else(|| vec![0xFF; 8])).collect() })
     }
 
     /// Flipper Zero `.picopass` (Picopass app, versión 1).
     pub fn to_picopass(&self) -> String {
-        let mut s =
-            String::from("Filetype: Flipper Picopass device\nVersion: 1\n# Picopass blocks\n");
+        let mut s = String::from("Filetype: Flipper Picopass device\nVersion: 1\n# Picopass blocks\n");
         for (i, b) in self.blocks.iter().enumerate() {
             s += &format!("Block {i}: {}\n", hex_spaced(b));
         }
@@ -411,14 +351,8 @@ mod tests {
         assert_eq!(i.hid_range, Some(true));
         assert_eq!(i.card_type.as_deref(), Some("PicoPass 2K"));
         assert_eq!(i.aa1_key.as_deref(), Some("AEA684A6DAB23278"));
-        assert_eq!(
-            i.card().badges[0].text,
-            super::super::Label::Key("hf-iclass-legacy")
-        );
-        assert_eq!(
-            chk_key(&lines("[+] Found valid key AE A6 84 A6 DA B2 32 78 \n")).as_deref(),
-            Some("AEA684A6DAB23278")
-        );
+        assert_eq!(i.card().badges[0].text, super::super::Label::Key("hf-iclass-legacy"));
+        assert_eq!(chk_key(&lines("[+] Found valid key AE A6 84 A6 DA B2 32 78 \n")).as_deref(), Some("AEA684A6DAB23278"));
     }
 
     fn sample(se: bool) -> Dump {

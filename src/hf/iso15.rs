@@ -118,10 +118,7 @@ pub fn parse_info(lines: &[String]) -> Info {
         let s = strip(l).trim();
         if let Some(r) = s.strip_prefix("UID.......") {
             i.uid = leading_hex(r.trim());
-        } else if let Some(r) = s
-            .strip_prefix("TYPE MATCH")
-            .or_else(|| s.strip_prefix("TYPE......"))
-        {
+        } else if let Some(r) = s.strip_prefix("TYPE MATCH").or_else(|| s.strip_prefix("TYPE......")) {
             i.models.push(r.trim().to_string());
         } else if let Some(v) = byte_after(s, "DSFID.....") {
             i.dsfid = Some(v);
@@ -130,10 +127,7 @@ pub fn parse_info(lines: &[String]) -> Info {
         } else if let Some(v) = byte_after(s, "IC ref....") {
             i.ic = Some(v);
         } else if s.contains("bytes/blocks x") || s.contains("bytes / blocks x") {
-            let n: Vec<usize> = s
-                .split(|c: char| !c.is_ascii_digit())
-                .filter_map(|x| x.parse().ok())
-                .collect();
+            let n: Vec<usize> = s.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect();
             // "%u ( or %u ) bytes/blocks x %u blocks": el tamaño real es el primero.
             i.block_size = n.first().copied();
             i.blocks = n.last().copied();
@@ -143,28 +137,12 @@ pub fn parse_info(lines: &[String]) -> Info {
             i.eas = true;
         } else if feats && s.contains(" supported") {
             if !s.contains(" not supported") {
-                i.features.push(
-                    s.replace(" supported", "")
-                        .replace(" by INVENTORY READ command", "")
-                        .trim()
-                        .to_string(),
-                );
+                i.features.push(s.replace(" supported", "").replace(" by INVENTORY READ command", "").trim().to_string());
             }
         } else if let Some((k, v)) = s.split_once("...") {
             let k = k.trim();
             let v = v.trim_start_matches('.').trim();
-            if matches!(
-                k,
-                "Page L read"
-                    | "Page L write"
-                    | "Page H read"
-                    | "Page H write"
-                    | "AFI"
-                    | "EAS"
-                    | "DSFID"
-                    | "Password protection configuration"
-                    | "Page prot. ptr."
-            ) {
+            if matches!(k, "Page L read" | "Page L write" | "Page H read" | "Page H write" | "AFI" | "EAS" | "DSFID" | "Password protection configuration" | "Page prot. ptr.") {
                 i.nxp.push((k.to_string(), v.to_string()));
             }
         }
@@ -182,23 +160,14 @@ impl Info {
     }
 
     pub fn card(&self) -> Card {
-        let mut c = Card {
-            title: Some("ISO 15693".into()),
-            found: !self.uid.is_empty(),
-            ..Default::default()
-        }; // i18n-ok: norma
+        let mut c = Card { title: Some("ISO 15693".into()), found: !self.uid.is_empty(), ..Default::default() }; // i18n-ok: norma
         if let Some(m) = self.models.first() {
             c.title = Some(m.split(';').nth(1).unwrap_or(m).trim().to_string());
         }
         c.push(Field::hex("hf-f-uid", hex_spaced(&self.uid)));
         if let Some(m) = self.mfr() {
-            let name = manufacturer(m)
-                .map(str::to_string)
-                .unwrap_or_else(|| crate::tr!("hf-unknown"));
-            c.push(Field::raw(
-                crate::tr!("hf-f-mfr"),
-                format!("{name} (0x{m:02X})"),
-            ));
+            let name = manufacturer(m).map(str::to_string).unwrap_or_else(|| crate::tr!("hf-unknown"));
+            c.push(Field::raw(crate::tr!("hf-f-mfr"), format!("{name} (0x{m:02X})")));
         }
         for m in self.models.iter().skip(1) {
             c.push(Field::raw(crate::tr!("hf-f-model"), m.clone()));
@@ -207,28 +176,19 @@ impl Info {
             c.push(Field::raw("DSFID", format!("0x{v:02X}"))); // i18n-ok: término técnico
         }
         if let Some(v) = self.afi {
-            c.push(Field::raw(
-                "AFI",
-                format!("0x{v:02X} · {}", crate::tr!(afi_family(v))),
-            )); // i18n-ok: término técnico
+            c.push(Field::raw("AFI", format!("0x{v:02X} · {}", crate::tr!(afi_family(v))))); // i18n-ok: término técnico
         }
         if let Some(v) = self.ic {
             c.push(Field::raw(crate::tr!("hf-f-icref"), format!("0x{v:02X}")));
         }
         if let (Some(b), Some(n)) = (self.block_size, self.blocks) {
-            c.push(Field::raw(
-                crate::tr!("hf-f-memory"),
-                crate::tr!("hf-mem-blocks", n = n, b = b, total = n * b),
-            ));
+            c.push(Field::raw(crate::tr!("hf-f-memory"), crate::tr!("hf-mem-blocks", n = n, b = b, total = n * b)));
         }
         for (k, v) in &self.nxp {
             c.push(Field::raw(k.clone(), v.clone()));
         }
         if !self.features.is_empty() {
-            c.push(Field::raw(
-                crate::tr!("hf-f-features"),
-                self.features.join(", "),
-            ));
+            c.push(Field::raw(crate::tr!("hf-f-features"), self.features.join(", ")));
         }
         if self.eas {
             c.badge("hf-eas-on", Tone::Warn);
@@ -270,13 +230,7 @@ impl Dump {
             if cols.len() < 3 {
                 continue;
             }
-            let Ok(n) = cols[0]
-                .split('/')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .parse::<usize>()
-            else {
+            let Ok(n) = cols[0].split('/').next().unwrap_or("").trim().parse::<usize>() else {
                 continue;
             };
             let d = leading_hex(cols[1]);
@@ -287,12 +241,7 @@ impl Dump {
         }
         let bs = rows.first()?.1.len();
         let n = rows.iter().map(|r| r.0 + 1).max()?;
-        let mut d = Dump {
-            block_size: bs,
-            blocks: vec![vec![0; bs]; n],
-            locks: vec![0; n],
-            ..Default::default()
-        };
+        let mut d = Dump { block_size: bs, blocks: vec![vec![0; bs]; n], locks: vec![0; n], ..Default::default() };
         for (i, b, l) in rows {
             if b.len() == bs {
                 d.blocks[i] = b;
@@ -325,17 +274,8 @@ impl Dump {
     }
 
     pub fn from_bin(data: &[u8], block_size: usize) -> Dump {
-        let blocks: Vec<Vec<u8>> = data
-            .chunks(block_size)
-            .filter(|c| c.len() == block_size)
-            .map(<[u8]>::to_vec)
-            .collect();
-        Dump {
-            block_size,
-            locks: vec![0; blocks.len()],
-            blocks,
-            ..Default::default()
-        }
+        let blocks: Vec<Vec<u8>> = data.chunks(block_size).filter(|c| c.len() == block_size).map(<[u8]>::to_vec).collect();
+        Dump { block_size, locks: vec![0; blocks.len()], blocks, ..Default::default() }
     }
 
     /// JSON "15693 v4" de `fileutils.c` (UID guardado LSB primero, como `iso15_tag_t`).
@@ -377,59 +317,31 @@ impl Dump {
         uid.reverse();
         let bs = g("bytesperpage").first().copied().unwrap_or(4) as usize;
         let n = g("pagescount").first().copied().unwrap_or(0) as usize;
-        let blocks: Vec<Vec<u8>> = (0..n)
-            .map(|i| {
-                v["blocks"][i.to_string()]
-                    .as_str()
-                    .and_then(unhex)
-                    .unwrap_or_else(|| vec![0; bs])
-            })
-            .collect();
+        let blocks: Vec<Vec<u8>> = (0..n).map(|i| v["blocks"][i.to_string()].as_str().and_then(unhex).unwrap_or_else(|| vec![0; bs])).collect();
         let mut locks = g("locks");
         locks.resize(n, 0);
-        Ok(Dump {
-            uid,
-            dsfid: g("dsfid").first().copied().unwrap_or(0),
-            afi: g("afi").first().copied().unwrap_or(0),
-            ic: g("ic").first().copied().unwrap_or(0),
-            block_size: bs,
-            blocks,
-            locks,
-        })
+        Ok(Dump { uid, dsfid: g("dsfid").first().copied().unwrap_or(0), afi: g("afi").first().copied().unwrap_or(0), ic: g("ic").first().copied().unwrap_or(0), block_size: bs, blocks, locks })
     }
 
     /// Flipper Zero `.nfc` versión 4, tipo ISO15693-3.
     pub fn to_flipper(&self) -> String {
-        let mut s =
-            String::from("Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\n");
+        let mut s = String::from("Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\n");
         s += &format!("UID: {}\n", hex_spaced(&self.uid));
-        s += &format!(
-            "DSFID: {:02X}\nAFI: {:02X}\nIC Reference: {:02X}\n",
-            self.dsfid, self.afi, self.ic
-        );
+        s += &format!("DSFID: {:02X}\nAFI: {:02X}\nIC Reference: {:02X}\n", self.dsfid, self.afi, self.ic);
         s += "Lock DSFID: false\nLock AFI: false\n";
-        s += &format!(
-            "Block Count: {}\nBlock Size: {:02X}\n",
-            self.blocks.len(),
-            self.block_size
-        );
+        s += &format!("Block Count: {}\nBlock Size: {:02X}\n", self.blocks.len(), self.block_size);
         s += &format!("Data Content: {}\n", hex_spaced(&self.blocks.concat()));
         s += &format!("Security Status: {}\n", hex_spaced(&self.locks));
         s
     }
 
     pub fn from_flipper(text: &str) -> Result<Dump, String> {
-        let get = |k: &str| {
-            text.lines()
-                .find_map(|l| l.strip_prefix(k).map(|v| v.trim().to_string()))
-        };
-        if !get("Device type:").is_some_and(|t| t.starts_with("ISO15693") || t.starts_with("SLIX"))
-        {
+        let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k).map(|v| v.trim().to_string()));
+        if !get("Device type:").is_some_and(|t| t.starts_with("ISO15693") || t.starts_with("SLIX")) {
             return Err(crate::tr!("hf-flipper-wrong"));
         }
         let b = |k: &str| get(k).and_then(|v| unhex(&v)).unwrap_or_default();
-        let bs = usize::from_str_radix(&get("Block Size:").unwrap_or_default(), 16)
-            .map_err(|_| crate::tr!("hf-flipper-bad"))?;
+        let bs = usize::from_str_radix(&get("Block Size:").unwrap_or_default(), 16).map_err(|_| crate::tr!("hf-flipper-bad"))?;
         let data = b("Data Content:");
         let mut d = Dump::from_bin(&data, bs.max(1));
         d.uid = b("UID:");
@@ -509,10 +421,7 @@ mod tests {
 [=]    2 | 00 00 00 00 | 0 | ....\n";
         let i = parse_info(&lines(INFO_SLIX2));
         let d = Dump::from_table(Some(&i), &lines(t)).unwrap();
-        assert_eq!(
-            (d.block_size, d.blocks.len(), d.locks.clone()),
-            (4, 3, vec![0, 1, 0])
-        );
+        assert_eq!((d.block_size, d.blocks.len(), d.locks.clone()), (4, 3, vec![0, 1, 0]));
         assert!(d.mem().locked[1]);
         assert_eq!(Dump::from_json(&d.to_json()).unwrap(), d);
         assert_eq!(Dump::from_flipper(&d.to_flipper()).unwrap(), d);
