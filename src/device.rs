@@ -41,6 +41,18 @@ pub struct PortInfo {
     pub product: Option<String>,
 }
 
+/// Elige el puerto tras un escaneo: se queda con el actual si sigue presente
+/// (aunque haya otros), si no el preferido por el usuario, si no el primero.
+/// Así un cambio COM5 → COM6 tras flashear se sigue sin preguntar.
+pub fn pick_port(ports: &[PortInfo], current: Option<&str>, preferred: Option<&str>) -> Option<String> {
+    if let Some(c) = current
+        && ports.iter().any(|p| p.name == c)
+    {
+        return Some(c.to_string());
+    }
+    ports.iter().find(|p| Some(p.name.as_str()) == preferred).or(ports.first()).map(|p| p.name.clone())
+}
+
 /// Puertos con un Proxmark3 conectado.
 pub fn scan() -> Vec<PortInfo> {
     let Ok(ports) = serialport::available_ports() else { return Vec::new() };
@@ -308,5 +320,30 @@ mod tests {
         std::fs::write(dir.join(UDEV_RULE_NAME), UDEV_RULE_DIALOUT).unwrap();
         assert!(udev_rule_present(&[&dir]));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn port(n: &str) -> PortInfo {
+        PortInfo { name: n.into(), kind: DeviceKind::Iceman, vid: 0x9AC4, pid: 0x4B8F, serial: None, product: None }
+    }
+
+    #[test]
+    fn vid_pid_matcher() {
+        assert_eq!(classify(0x9AC4, 0x4B8F), Some(DeviceKind::Iceman));
+        assert_eq!(classify(0x2D2D, 0x504D), Some(DeviceKind::Legacy));
+        assert_eq!(classify(0x0403, 0x6001), None);
+    }
+
+    #[test]
+    fn port_selection() {
+        // Uno solo: se conecta sin preguntar.
+        assert_eq!(pick_port(&[port("COM6")], None, None).as_deref(), Some("COM6"));
+        // Varios: el recordado.
+        assert_eq!(pick_port(&[port("COM5"), port("COM6")], None, Some("COM6")).as_deref(), Some("COM6"));
+        // El actual sigue presente: no se cambia aunque aparezca otro.
+        assert_eq!(pick_port(&[port("COM3"), port("COM6")], Some("COM6"), Some("COM3")).as_deref(), Some("COM6"));
+        // Tras flashear cambia COM5 → COM6: se sigue al nuevo.
+        assert_eq!(pick_port(&[port("COM6")], Some("COM5"), Some("COM5")).as_deref(), Some("COM6"));
+        // Nada conectado.
+        assert_eq!(pick_port(&[], Some("COM6"), None), None);
     }
 }

@@ -197,8 +197,10 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         let e2e = chrome::E2e::from_env();
         let mut settings = Settings::load();
+        // PM3GUI_E2E_REAL=1: capturas contra el dispositivo real (solo órdenes de lectura).
         if e2e.is_some() {
-            settings.backend = Backend::Mock;
+            let real = std::env::var("PM3GUI_E2E_REAL").ok().as_deref() == Some("1");
+            settings.backend = if real { Backend::Persistent } else { Backend::Mock };
         }
         i18n::set_lang(i18n::resolve(settings.lang));
         let os_dark = crate::sysinfo::os_prefers_dark();
@@ -526,11 +528,7 @@ impl App {
             self.device.linux_issues = crate::device::diagnose(&facts);
         }
         self.ports = ports;
-        let still = had.as_ref().is_some_and(|p| self.ports.iter().any(|x| &x.name == p));
-        if !still {
-            let pref = self.settings.preferred_port.clone();
-            self.port = self.ports.iter().find(|p| Some(&p.name) == pref.as_ref()).or(self.ports.first()).map(|p| p.name.clone());
-        }
+        self.port = crate::device::pick_port(&self.ports, had.as_deref(), self.settings.preferred_port.as_deref());
         if self.port != had || (self.session.is_none() && self.session_error.is_none() && (self.port.is_some() || self.settings.backend == Backend::Mock)) {
             self.restart_session();
             if self.port.is_some() && had.is_none() && self.e2e.is_none() {

@@ -195,7 +195,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let fams = families(&app.catalog);
     w::header(ui, &t, &tr!("nav-hf"), &tr!("hf-sub"));
     ui.horizontal(|ui| {
-        if w::primary(ui, &t, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("autodetect")), app.connected() && !app.busy()).clicked() {
+        if w::primary(ui, &t, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("identify-read")), app.connected() && !app.busy()).clicked() {
             app.hf.searching = true;
             app.run("hf search", Job::HfSearch);
         }

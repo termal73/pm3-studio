@@ -8,6 +8,12 @@ pub const IS_WINDOWS: bool = cfg!(windows);
 
 /// `%LOCALAPPDATA%\pm3gui` en Windows, `~/.local/share/pm3gui` en Linux.
 pub fn data_dir() -> PathBuf {
+    // Carpeta alternativa (pruebas e2e, instalaciones portables).
+    if let Some(d) = std::env::var_os("PM3GUI_DATA_DIR") {
+        let d = PathBuf::from(d);
+        let _ = std::fs::create_dir_all(&d);
+        return d;
+    }
     let base = directories::BaseDirs::new()
         .map(|b| b.data_local_dir().to_path_buf())
         .unwrap_or_else(std::env::temp_dir);

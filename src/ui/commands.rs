@@ -423,7 +423,13 @@ pub fn palette(app: &mut App, ctx: &egui::Context) {
             let i = j + sections.len();
             let sel = app.palette.sel == i;
             let desc = app.catalog.get(n).map(|c| c.description.clone()).unwrap_or_default();
-            let resp = ui.selectable_label(sel, RichText::new(format!("{n}   {}", desc.chars().take(60).collect::<String>())).monospace());
+            // Una sola línea: orden en monoespaciada y descripción recortada en gris.
+            let first = desc.split(['.', '\n']).next().unwrap_or("").trim();
+            let mut job = egui::text::LayoutJob::default();
+            job.append(n, 0.0, egui::TextFormat { font_id: egui::FontId::monospace(13.0), color: if sel { t.accent } else { t.text }, ..Default::default() });
+            job.append(first, 14.0, egui::TextFormat { font_id: egui::FontId::proportional(12.5), color: t.muted, ..Default::default() });
+            job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width() - 16.0);
+            let resp = ui.add(egui::Button::selectable(sel, job).wrap_mode(egui::TextWrapMode::Truncate).min_size(egui::vec2(ui.available_width(), 26.0)));
             if resp.clicked() || (sel && enter) {
                 choose = Some(n.clone());
             }

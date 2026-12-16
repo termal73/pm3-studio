@@ -93,7 +93,7 @@ pub fn title_bar(app: &mut App, ui: &mut egui::Ui) {
                 app.apply_theme(&ctx);
             }
             // Atajo a la paleta de órdenes.
-            let r2 = Rect::from_min_size(Pos2::new(r.left() - 168.0, rect.top() + 7.0), Vec2::new(160.0, 26.0));
+            let r2 = Rect::from_min_size(Pos2::new(r.left() - 208.0, rect.top() + 7.0), Vec2::new(200.0, 26.0));
             let resp = ui.interact(r2, egui::Id::unique("palette-btn"), Sense::click());
             let fill = if resp.hovered() { blend(t.titlebar, t.text, 0.10) } else { blend(t.titlebar, t.text, 0.05) };
             ui.painter().rect(r2, t.small_radius(), fill, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
@@ -444,7 +444,7 @@ impl E2e {
                 app.device.tune_busy = true;
                 app.run("hw tune", super::Job::HwTune);
             }
-            if app.device.tune.is_none() && self.frames < 800 {
+            if app.device.tune.is_none() && self.frames < 4000 {
                 self.frames += 1;
                 return;
             }

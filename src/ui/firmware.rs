@@ -201,12 +201,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ui.set_width(ui.available_width());
                 w::subheading(ui, &t, &tr!("installed"));
                 egui::Grid::new("inst").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
-                    w::kv(ui, &t, &tr!("client"), app.update.client_version.as_deref().unwrap_or("—"), true);
+                    w::kv(ui, &t, &tr!("client"), &short_version(app.update.client_version.as_deref()), true);
                     let v = app.device.version.clone().unwrap_or_default();
-                    w::kv(ui, &t, "Bootrom", v.bootrom.as_deref().unwrap_or("—"), true);
-                    w::kv(ui, &t, "OS", v.os.as_deref().unwrap_or("—"), true);
+                    w::kv(ui, &t, "Bootrom", &short_version(v.bootrom.as_deref()), true);
+                    w::kv(ui, &t, "OS", &short_version(v.os.as_deref()), true);
                     if let Some(c) = app.client() {
-                        w::kv(ui, &t, &tr!("client-path"), &c.exe.to_string_lossy(), true);
+                        let dir = c.dir.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+                        let parent = c.dir.parent().and_then(|p| p.file_name()).map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+                        ui.label(RichText::new(tr!("client-path")).color(t.muted));
+                        ui.label(RichText::new(format!("…/{parent}/{dir}")).monospace()).on_hover_text(c.exe.to_string_lossy());
+                        ui.end_row();
                     }
                 });
             });
@@ -219,7 +223,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         egui::Grid::new("lat").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
                             w::kv(ui, &t, &tr!("date"), &b.date_str(), true);
                             w::kv(ui, &t, "Commit", b.short_sha(), true);
-                            w::kv(ui, &t, &tr!("file"), &format!("{}.7z", b.name), true);
+                            w::kv(ui, &t, &tr!("file"), &format!("rrg_other-{}-{}.7z", b.date_str().replace('-', ""), b.short_sha()), true);
                         });
                         let installed = crate::builds::build_dir(b).exists();
                         ui.add_space(6.0);
@@ -346,10 +350,13 @@ pub fn wizard_dialog(app: &mut App, ctx: &egui::Context) {
             }
         }
         ui.add_space(8.0);
-        egui::ScrollArea::vertical().max_height(200.0).stick_to_bottom(true).show(ui, |ui| {
-            for l in &wz.log {
-                ui.label(RichText::new(l).monospace().small().color(t.muted));
-            }
+        egui::Frame::new().fill(crate::theme::blend(t.bg, t.surface, 0.5)).stroke(egui::Stroke::new(1.0, t.border)).corner_radius(t.small_radius()).inner_margin(10).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            egui::ScrollArea::vertical().max_height(180.0).stick_to_bottom(true).auto_shrink([false, true]).show(ui, |ui| {
+                for l in &wz.log {
+                    ui.label(RichText::new(l).monospace().small().color(t.muted));
+                }
+            });
         });
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -393,5 +400,24 @@ pub fn wizard_dialog(app: &mut App, ctx: &egui::Context) {
         if flashed {
             app.restart_session();
         }
+    }
+}
+
+/// "Iceman/master/v4.21611-636-gda509461b-suspect 2026-08-02 01:15:35 567c…" → "v4.21611-636-gda509461b · 2026-08-02".
+fn short_version(s: Option<&str>) -> String {
+    let Some(s) = s else { return "—".into() };
+    let ver = s.split_whitespace().next().and_then(|v| v.rsplit('/').next()).map(|v| v.trim_end_matches("-suspect").trim_end_matches("-dirty")).unwrap_or(s);
+    match s.split_whitespace().find(|w| w.len() == 10 && w.as_bytes().get(4) == Some(&b'-')) {
+        Some(d) => format!("{ver} · {d}"),
+        None => ver.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn short_version() {
+        assert_eq!(super::short_version(Some("Iceman/master/v4.21611-636-gda509461b-suspect 2026-08-02 01:13:23 567c")), "v4.21611-636-gda509461b · 2026-08-02");
+        assert_eq!(super::short_version(None), "—");
     }
 }
