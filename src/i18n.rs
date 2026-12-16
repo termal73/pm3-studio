@@ -1,4 +1,10 @@
-//! Traducciones con Fluent (`locales/es.ftl`, `locales/en.ftl`).
+//! Traducciones con Fluent.
+//!
+//! Un fichero por área y por idioma para que cada paquete de trabajo toque solo
+//! el suyo: `locales/es.ftl`/`en.ftl` (núcleo) y `locales/<área>/es.ftl`/`en.ftl`
+//! (`hf`, `lf`, `transit`). Todas se cargan en el mismo bundle; una clave no
+//! puede repetirse entre áreas (lo comprueba una prueba). Para añadir un área:
+//! crear sus dos ficheros y añadir una línea a `AREAS`.
 //!
 //! `tr!("clave")` o `tr!("clave", n = 3, puerto = "COM6")`. El idioma activo es
 //! global y se puede cambiar en caliente.
@@ -7,8 +13,13 @@ use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-pub const ES_FTL: &str = include_str!("../locales/es.ftl");
-pub const EN_FTL: &str = include_str!("../locales/en.ftl");
+/// (área, español, inglés).
+pub const AREAS: &[(&str, &str, &str)] = &[
+    ("core", include_str!("../locales/es.ftl"), include_str!("../locales/en.ftl")),
+    ("hf", include_str!("../locales/hf/es.ftl"), include_str!("../locales/hf/en.ftl")),
+    ("lf", include_str!("../locales/lf/es.ftl"), include_str!("../locales/lf/en.ftl")),
+    ("transit", include_str!("../locales/transit/es.ftl"), include_str!("../locales/transit/en.ftl")),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
 pub enum Lang {
@@ -48,11 +59,14 @@ pub fn resolve(p: LangPref) -> Lang {
     }
 }
 
-fn make_bundle(src: &str, id: &str) -> FluentBundle<FluentResource> {
-    let res = FluentResource::try_new(src.to_string()).unwrap_or_else(|(r, _)| r);
+fn make_bundle(en: bool, id: &str) -> FluentBundle<FluentResource> {
     let mut b = FluentBundle::new(vec![id.parse().unwrap_or_default()]);
     b.set_use_isolating(false);
-    let _ = b.add_resource(res);
+    for (_, es_src, en_src) in AREAS {
+        let src = if en { en_src } else { es_src };
+        let res = FluentResource::try_new(src.to_string()).unwrap_or_else(|(r, _)| r);
+        let _ = b.add_resource(res);
+    }
     b
 }
 
@@ -92,7 +106,7 @@ pub fn translate(key: &str, args: &[(&str, Arg)]) -> String {
 pub fn translate_in(l: Lang, key: &str, args: &[(&str, Arg)]) -> String {
     BUNDLES.with(|cell| {
         let mut slot = cell.borrow_mut();
-        let (es, en) = slot.get_or_insert_with(|| (make_bundle(ES_FTL, "es"), make_bundle(EN_FTL, "en")));
+        let (es, en) = slot.get_or_insert_with(|| (make_bundle(false, "es"), make_bundle(true, "en")));
         let b = if l == Lang::En { &*en } else { &*es };
         let Some(msg) = b.get_message(key).and_then(|m| m.value()) else {
             return key.to_string();
@@ -134,21 +148,43 @@ pub fn message_ids(src: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// Todas las claves en español de todas las áreas.
+    fn all_es_ids() -> Vec<String> {
+        let mut v: Vec<String> = AREAS.iter().flat_map(|(_, es, _)| message_ids(es)).collect();
+        v.sort();
+        v
+    }
+
     #[test]
     fn locales_have_same_keys() {
-        let es = message_ids(ES_FTL);
-        let en = message_ids(EN_FTL);
-        let only_es: Vec<_> = es.iter().filter(|k| !en.contains(k)).collect();
-        let only_en: Vec<_> = en.iter().filter(|k| !es.contains(k)).collect();
-        assert!(only_es.is_empty() && only_en.is_empty(), "solo es: {only_es:?}\nsolo en: {only_en:?}");
-        let mut d = es.clone();
+        for (area, es_src, en_src) in AREAS {
+            let es = message_ids(es_src);
+            let en = message_ids(en_src);
+            let only_es: Vec<_> = es.iter().filter(|k| !en.contains(k)).collect();
+            let only_en: Vec<_> = en.iter().filter(|k| !es.contains(k)).collect();
+            assert!(only_es.is_empty() && only_en.is_empty(), "{area}: solo es: {only_es:?}\nsolo en: {only_en:?}");
+        }
+        // Ninguna clave repetida, ni dentro de un área ni entre áreas.
+        let all = all_es_ids();
+        let mut d = all.clone();
         d.dedup();
-        assert_eq!(d.len(), es.len(), "claves duplicadas");
+        assert_eq!(d.len(), all.len(), "claves duplicadas");
+    }
+
+    /// Cada clave de cada área se resuelve en el bundle combinado (las áreas se cargan).
+    #[test]
+    fn every_area_key_resolves() {
+        // Una clave ausente devuelve la propia clave en los dos idiomas.
+        for id in all_es_ids() {
+            let es = translate_in(Lang::Es, &id, &[("n", Arg::Num(1.0))]);
+            let en = translate_in(Lang::En, &id, &[("n", Arg::Num(1.0))]);
+            assert!(es != id || en != id, "{id} no se carga");
+        }
     }
 
     #[test]
     fn locales_parse_cleanly() {
-        for src in [ES_FTL, EN_FTL] {
+        for src in AREAS.iter().flat_map(|(_, es, en)| [*es, *en]) {
             if let Err((_, errs)) = FluentResource::try_new(src.to_string()) {
                 panic!("{errs:?}");
             }
@@ -213,7 +249,7 @@ mod tests {
     /// Toda clave usada con `tr!("...")` en el código existe en es.ftl (y por paridad en en.ftl).
     #[test]
     fn every_used_key_is_defined() {
-        let ids: std::collections::HashSet<String> = message_ids(ES_FTL).into_iter().collect();
+        let ids: std::collections::HashSet<String> = all_es_ids().into_iter().collect();
         let mut missing = Vec::new();
         fn walk(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
