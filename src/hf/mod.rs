@@ -7,6 +7,7 @@ pub mod actions;
 pub mod apdu;
 pub mod dumpfmt;
 pub mod emv;
+pub mod desfire;
 pub mod felica;
 pub mod iclass;
 pub mod iso14b;
@@ -17,6 +18,7 @@ pub mod mfc;
 pub mod mfu;
 pub mod mock;
 pub mod ntag424;
+pub mod small;
 
 use crate::ansi::strip_level;
 

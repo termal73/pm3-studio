@@ -25,6 +25,17 @@ pub struct FamUi {
     pub legic: Option<Vec<u8>>,
     pub b14: Option<crate::hf::iso14b::Info>,
     pub sr: Option<crate::hf::iso14b::SrDump>,
+    pub des: Option<crate::hf::desfire::Info>,
+    pub des_apps: Vec<crate::hf::desfire::App>,
+    pub des_fs: Option<crate::hf::desfire::File>,
+    /// Nombres de AID del cliente (se cargan una vez).
+    pub aid_names: Option<std::collections::HashMap<String, String>>,
+    pub mfp: Option<crate::hf::desfire::Plus>,
+    pub topaz: Option<crate::hf::small::Topaz>,
+    pub fudan: Option<crate::hf::small::Fudan>,
+    pub lto: Vec<(usize, Vec<u8>)>,
+    pub gallagher: Vec<crate::hf::small::Gallagher>,
+    pub tf_url: String,
 }
 
 pub struct N424Ui {
@@ -152,6 +163,95 @@ pub fn enrich(app: &mut App, fam: &str, step: &str, lines: &[String], c: &mut Ca
                 app.hf.fam.sr = Some(d);
             }
         }
+        ("hf mfdes", "info") => {
+            let i = crate::hf::desfire::parse_info(lines);
+            if !i.uid.is_empty() {
+                *c = i.card();
+                app.hf.fam.des = Some(i);
+            }
+        }
+        ("hf mfdes", "lsapp") => {
+            let a = crate::hf::desfire::parse_lsapp(lines);
+            if !a.is_empty() {
+                app.hf.fam.des_apps = a;
+            }
+        }
+        ("hf mfdes", "getfilesettings") => app.hf.fam.des_fs = crate::hf::desfire::parse_filesettings(lines),
+        ("hf mfp", "info") => {
+            let p = crate::hf::desfire::parse_plus(lines);
+            if !p.uid.is_empty() {
+                *c = p.card();
+                app.hf.fam.mfp = Some(p);
+            }
+        }
+        ("hf seos", "info") => {
+            let s = crate::hf::small::parse_seos(lines);
+            if s.adf.is_some() || s.rnd.is_some() || s.error.is_some() {
+                *c = s.card();
+            }
+        }
+        ("hf topaz", "info" | "reader" | "dump" | "view") => {
+            let mut t = crate::hf::small::parse_topaz(lines);
+            if let Some(prev) = &app.hf.fam.topaz {
+                if t.uid.is_empty() {
+                    t.uid = prev.uid.clone();
+                    t.hr = prev.hr.clone();
+                }
+                if t.blocks.is_empty() {
+                    t.blocks = prev.blocks.clone();
+                }
+            }
+            if !t.uid.is_empty() {
+                *c = t.card();
+            }
+            if !t.blocks.is_empty() {
+                app.hf.mems.insert(fam.into(), t.mem());
+            }
+            app.hf.fam.topaz = Some(t);
+        }
+        ("hf cipurse", "info") => *c = crate::hf::small::parse_cipurse(lines).card(),
+        ("hf fudan", "dump" | "view") => {
+            let f = crate::hf::small::parse_fudan(lines);
+            if !f.uid.is_empty() {
+                *c = f.card();
+            }
+            if !f.blocks.is_empty() {
+                app.hf.mems.insert(fam.into(), f.mem());
+            }
+            app.hf.fam.fudan = Some(f);
+        }
+        ("hf lto", "info" | "reader") => {
+            let l = crate::hf::small::parse_lto(lines);
+            if !l.uid.is_empty() {
+                *c = l.card();
+            }
+        }
+        ("hf lto", "rdbl") => {
+            for (n, d) in crate::hf::small::parse_lto_blocks(lines) {
+                let v = &mut app.hf.fam.lto;
+                v.retain(|x| x.0 != n);
+                v.push((n, d));
+            }
+            app.hf.fam.lto.sort_by_key(|x| x.0);
+            let rows: Vec<(usize, Vec<u8>, bool)> = app.hf.fam.lto.iter().map(|(n, d)| (*n, d.clone(), false)).collect();
+            app.hf.mems.insert(fam.into(), crate::hf::Mem::from_rows(32, &rows));
+        }
+        ("hf gallagher", "reader" | "decode") => {
+            let g = crate::hf::small::parse_gallagher(lines);
+            if !g.is_empty() {
+                c.title = Some("Gallagher".into()); // i18n-ok: producto
+                for x in &g {
+                    if let Some(a) = &x.aid {
+                        c.push(crate::hf::Field::raw("AID", a.clone()).mono()); // i18n-ok: término técnico
+                    }
+                    c.push(crate::hf::Field::key("hf-gal-region", format!("{} ({})", x.region, x.region as u32 - 'A' as u32)));
+                    c.push(crate::hf::Field::key("hf-gal-facility", x.facility.to_string()));
+                    c.push(crate::hf::Field::key("hf-gal-card", x.card.to_string()));
+                    c.push(crate::hf::Field::key("hf-gal-issue", x.issue.to_string()));
+                }
+                app.hf.fam.gallagher = g;
+            }
+        }
         ("hf iclass", "dump" | "view") => {
             if let Some(d) = iclass::Dump::from_table(lines) {
                 set_iclass(app, d, c);
@@ -197,6 +297,11 @@ pub fn extra(app: &mut App, ui: &mut egui::Ui, prefix: &str) {
         "hf ntag424" => ntag424(app, ui),
         "hf 15" | "hf iclass" | "hf legic" | "hf 14b" => dump_bar(app, ui, prefix),
         "hf felica" => felica(app, ui),
+        "hf mfdes" => desfire(app, ui),
+        "hf mfp" => mfp(app, ui),
+        "hf thinfilm" => thinfilm(app, ui),
+        "hf gallagher" => gallagher(app, ui),
+        "hf topaz" | "hf fudan" | "hf lto" => dump_bar(app, ui, prefix),
         _ => {}
     }
     match prefix {
@@ -392,6 +497,206 @@ fn felica_report(services: &[crate::hf::felica::Service]) -> String {
     s
 }
 
+/// DESFire: explorador de aplicaciones y ficheros con nombres de AID y derechos.
+fn desfire(app: &mut App, ui: &mut egui::Ui) {
+    use crate::hf::desfire as d;
+    let t = app.t.clone();
+    if app.hf.fam.aid_names.is_none() {
+        let exe = crate::platform::client_candidates(app.settings.client_path.as_deref()).into_iter().find(|p| p.is_file());
+        app.hf.fam.aid_names = Some(exe.and_then(|e| d::aid_json_near(&e)).map(|p| d::load_aid_names(&p)).unwrap_or_default());
+    }
+    ui.horizontal_wrapped(|ui| {
+        view::run_btn(app, ui, &tr!("hf-des-explore"), "hf mfdes lsapp --no-auth --files", "hf mfdes", "lsapp");
+        view::run_btn(app, ui, &tr!("hf-des-detect"), "hf mfdes detect", "hf mfdes", "detect");
+        view::spinner_if(app, ui, "hf mfdes");
+    });
+    ui.label(RichText::new(tr!("hf-des-explore-hint")).small().color(t.muted));
+    ui.add_space(6.0);
+    let names = app.hf.fam.aid_names.clone().unwrap_or_default();
+    let product = app.hf.fam.des.as_ref().map(|i| i.version.product());
+    if let Some(info) = app.hf.fam.des.clone()
+        && !info.aids.is_empty()
+    {
+        crate::theme::card(ui, &t, |ui| {
+            ui.set_width(ui.available_width());
+            w::subheading(ui, &t, &tr!("hf-des-aids"));
+            egui::Grid::new("desaids").num_columns(2).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
+                for (aid, comment) in &info.aids {
+                    ui.label(RichText::new(aid).monospace());
+                    ui.label(names.get(aid).cloned().unwrap_or_else(|| comment.clone()));
+                    ui.end_row();
+                }
+            });
+        });
+        ui.add_space(8.0);
+    }
+    let apps = app.hf.fam.des_apps.clone();
+    if !apps.is_empty() {
+        crate::theme::card(ui, &t, |ui| {
+            ui.set_width(ui.available_width());
+            w::subheading(ui, &t, &tr!("hf-des-apps"));
+            for a in &apps {
+                let name = names.get(&a.aid).cloned().unwrap_or_default();
+                egui::CollapsingHeader::new(RichText::new(format!("{}  {name}", a.aid)).monospace()).id_salt(("desapp", &a.aid)).default_open(apps.len() <= 3).show(ui, |ui| {
+                    if let Some(k) = a.key_cnt {
+                        w::kv(ui, &t, &tr!("hf-f-keycnt"), &k.to_string(), false);
+                    }
+                    if let Some(v) = &a.iso {
+                        w::kv(ui, &t, "ISO ID", v, true); // i18n-ok: término técnico
+                    }
+                    if let Some(v) = a.df_name.as_ref().filter(|v| !v.trim_matches(|c| c == '(' || c == ')' || c == ' ').is_empty()) {
+                        w::kv(ui, &t, "DF name", v, true); // i18n-ok: término técnico
+                    }
+                    for (k, v) in &a.rights {
+                        w::kv(ui, &t, k, v, false);
+                    }
+                    if a.files.is_empty() {
+                        ui.label(RichText::new(tr!("hf-des-nofiles")).small().color(t.muted));
+                        return;
+                    }
+                    egui::Grid::new(("desfiles", &a.aid)).num_columns(4).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
+                        for h in ["hf-des-col-file", "hf-des-col-type", "hf-des-col-comm", "hf-des-col-rights"] {
+                            ui.label(RichText::new(tr!(h)).small().color(t.muted));
+                        }
+                        ui.end_row();
+                        for f in &a.files {
+                            ui.label(RichText::new(format!("{:02X}", f.id)).monospace());
+                            let size = f.extra.first().map(|(_, v)| format!(" · {v}")).unwrap_or_default();
+                            ui.label(format!("{}{size}", f.ftype));
+                            ui.label(&f.comm);
+                            match f.access {
+                                Some(v) => {
+                                    let free_read = matches!(d::rights(v)[0], 0xE) || matches!(d::rights(v)[2], 0xE);
+                                    let icon = if free_read { ic::LOCK_SIMPLE_OPEN } else { ic::LOCK_SIMPLE };
+                                    let r = ui.label(RichText::new(format!("{icon}  {}", d::rights_text(v))).color(if free_read { t.text } else { t.warning }));
+                                    if !free_read {
+                                        r.on_hover_text(tr!("hf-des-needkey"));
+                                    }
+                                }
+                                None => {
+                                    ui.label("");
+                                }
+                            }
+                            ui.end_row();
+                        }
+                    });
+                });
+            }
+        });
+        ui.add_space(8.0);
+    }
+    if let Some(f) = app.hf.fam.des_fs.clone() {
+        crate::theme::card(ui, &t, |ui| {
+            ui.set_width(ui.available_width());
+            w::subheading(ui, &t, &tr!("hf-des-fs"));
+            w::kv(ui, &t, &tr!("hf-des-col-type"), &f.ftype, false);
+            w::kv(ui, &t, &tr!("hf-des-col-comm"), &f.comm, false);
+            if let Some(v) = f.access {
+                w::kv(ui, &t, &tr!("hf-des-col-rights"), &d::rights_text(v), false);
+            }
+            for (k, v) in &f.extra {
+                w::kv(ui, &t, k, v, true);
+            }
+        });
+        ui.add_space(8.0);
+    }
+    // EV2/EV3/Light: SDM en ficheros estándar, verificable igual que en NTAG 424.
+    if matches!(product, Some(d::Product::Ev2 | d::Product::Ev3 | d::Product::Light | d::Product::Ev2Xl)) {
+        sun_verify(app, ui);
+    }
+    let t = app.t.clone();
+    ui.label(RichText::new(format!("{}  {}", ic::INFO, tr!("hf-des-sim-note"))).small().color(t.muted));
+    ui.add_space(8.0);
+}
+
+/// MIFARE Plus: comparativa de variantes y el camino según el nivel de seguridad.
+fn mfp(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    let Some(p) = app.hf.fam.mfp.clone() else { return };
+    crate::theme::card(ui, &t, |ui| {
+        ui.set_width(ui.available_width());
+        w::subheading(ui, &t, &tr!("hf-mfp-variants"));
+        egui::Grid::new("mfpvar").num_columns(5).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
+            for h in ["hf-mfp-col-var", "hf-mfp-col-sl", "hf-mfp-col-sl2", "hf-mfp-col-prox", "hf-mfp-col-value"] {
+                ui.label(RichText::new(tr!(h)).small().color(t.muted));
+            }
+            ui.end_row();
+            let here = p.variant();
+            for (v, sl, sl2, prox, value) in
+                [("S", "0/1/3", false, false, false), ("X", "0/1/2/3", true, true, true), ("SE", "1/3", false, false, false), ("EV1", "0/1/3", false, true, true), ("EV2", "0/1/3", false, true, true)]
+            {
+                let txt = RichText::new(format!("MIFARE Plus {v}"));
+                ui.label(if here == Some(v) { txt.strong().color(t.accent) } else { txt });
+                ui.label(sl);
+                for b in [sl2, prox, value] {
+                    ui.label(tr!(if b { "yes" } else { "no" }));
+                }
+                ui.end_row();
+            }
+        });
+        ui.label(RichText::new(tr!("hf-mfp-variants-note")).small().color(t.muted));
+    });
+    ui.add_space(8.0);
+    if p.sl == Some(1) {
+        let go = std::cell::Cell::new(false);
+        w::banner(ui, &t, t.secondary, ic::INFO, &tr!("hf-mfp-sl1-title"), &tr!("hf-mfp-sl1-body"), |ui| {
+            if ui.button(tr!("hf-mfp-open-mfc")).clicked() {
+                go.set(true);
+            }
+        });
+        if go.get() {
+            app.hf.family = Some("hf mf".into());
+        }
+        ui.add_space(8.0);
+    }
+}
+
+/// Thinfilm: composer de NFC Barcode (URL) para `hf thinfilm sim`.
+fn thinfilm(app: &mut App, ui: &mut egui::Ui) {
+    use crate::hf::small as s;
+    let t = app.t.clone();
+    crate::theme::card(ui, &t, |ui| {
+        ui.set_width(ui.available_width());
+        w::subheading(ui, &t, &tr!("hf-tf-compose"));
+        ui.label(RichText::new(tr!("hf-tf-readonly")).small().color(t.muted));
+        ui.add(egui::TextEdit::singleline(&mut app.hf.fam.tf_url).hint_text("https://www.example.com").desired_width(f32::INFINITY).font(egui::TextStyle::Monospace)); // i18n-ok: ejemplo de URL
+        let url = app.hf.fam.tf_url.trim().to_string();
+        if url.is_empty() {
+            return;
+        }
+        match s::encode_url(&url) {
+            Ok(d) => {
+                let full = s::with_crc(&d);
+                w::kv(ui, &t, &tr!("hf-f-raw"), &crate::hf::hex_spaced(&full), true);
+                let line = format!("hf thinfilm sim -d {}", hex(&d));
+                ui.label(RichText::new(format!("pm3 --> {line}")).monospace().small().color(t.muted));
+                let ok = app.connected() && !app.busy();
+                if ui.add_enabled(ok, egui::Button::new(format!("{}  {}", ic::BROADCAST, tr!("hf-tf-sim")))).clicked() {
+                    view::sim(app, &line, "hf thinfilm sim");
+                }
+            }
+            Err(e) => {
+                ui.label(RichText::new(e).color(t.danger));
+            }
+        }
+    });
+    ui.add_space(8.0);
+}
+
+/// Gallagher HF: enlace con la credencial LF si coinciden los cuatro campos.
+fn gallagher(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    if app.hf.fam.gallagher.is_empty() {
+        return;
+    }
+    // Credenciales LF Gallagher leídas en esta sesión (salida de consola).
+    let lf: Vec<String> = app.console_lines.iter().map(|l| l.plain()).filter(|l| l.contains("GALLAGHER - ")).collect();
+    let lf = crate::hf::small::parse_gallagher_lf(&lf);
+    let matched = app.hf.fam.gallagher.iter().any(|h| lf.iter().any(|l| crate::hf::small::same_credential(l, h)));
+    ui.label(RichText::new(format!("{}  {}", ic::INFO, tr!(if matched { "hf-gal-lf-match" } else { "hf-gal-lf-link" }))).small().color(if matched { t.success } else { t.muted }));
+    ui.add_space(8.0);
+}
+
 fn set_iclass(app: &mut App, d: crate::hf::iclass::Dump, c: &mut Card) {
     let k = d.kind();
     c.badges.retain(|b| !matches!(b.text, crate::hf::Label::Key(s) if s.starts_with("hf-iclass-")));
@@ -412,6 +717,8 @@ fn dump_bar(app: &mut App, ui: &mut egui::Ui, prefix: &str) {
         let exts: &[&str] = match prefix {
             "hf iclass" => &["bin", "json", "eml", "picopass"],
             "hf 15" => &["bin", "json", "nfc"],
+            "hf topaz" => &["json"],
+            "hf fudan" | "hf lto" => &["bin", "json"],
             _ => &["bin", "json", "eml"],
         };
         if ui.add_enabled(!app.hf.dlg.is_open(), egui::Button::new(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-dump")))).clicked() {
@@ -446,6 +753,28 @@ fn dump_bar(app: &mut App, ui: &mut egui::Ui, prefix: &str) {
                         _ => d.clone(),
                     })
                 });
+            }
+            view::flipper_note(ui, &t, crate::hf::Flipper::None);
+        } else if prefix == "hf topaz" || prefix == "hf fudan" || prefix == "hf lto" {
+            let content: Option<(String, Vec<u8>, String)> = match prefix {
+                "hf topaz" => app
+                    .hf
+                    .fam
+                    .topaz
+                    .as_ref()
+                    .filter(|x| !x.blocks.is_empty())
+                    .map(|x| (format!("hf-topaz-{}-dump.json", hex(&x.uid)), x.blocks.iter().flat_map(|b| b.0.clone()).collect(), x.to_json())),
+                "hf fudan" => app.hf.fam.fudan.as_ref().filter(|x| !x.blocks.is_empty()).map(|x| (format!("hf-fudan-{}-dump.json", hex(&x.uid)), x.blocks.concat(), x.to_json())),
+                _ => (!app.hf.fam.lto.is_empty()).then(|| {
+                    let data: Vec<u8> = app.hf.fam.lto.iter().flat_map(|x| x.1.clone()).collect();
+                    ("hf-lto-dump.json".to_string(), data.clone(), crate::hf::small::lto_to_json(&data))
+                }),
+            };
+            if let Some((name, bin, json)) = content
+                && ui.button(format!("{}  {}", ic::FLOPPY_DISK, tr!("save-as"))).clicked()
+            {
+                let filters: Vec<(&str, &str)> = if prefix == "hf topaz" { vec![("JSON", "json")] } else { vec![("JSON", "json"), ("bin", "bin")] }; // i18n-ok: formatos
+                view::save_file(app, ui.ctx(), &name, &filters, move |ext| Ok(if ext == "bin" { bin.clone() } else { json.clone().into_bytes() }));
             }
             view::flipper_note(ui, &t, crate::hf::Flipper::None);
         } else if prefix == "hf 14b" {
@@ -505,6 +834,29 @@ pub fn apply_open(app: &mut App, paths: &[std::path::PathBuf]) -> Result<(), Str
         app.hf.cards.insert("hf legic".into(), c);
         return Ok(());
     }
+    match app.hf.fam.open_for.as_str() {
+        "hf topaz" => {
+            let tz = crate::hf::small::Topaz::from_json(&text())?;
+            app.hf.mems.insert("hf topaz".into(), tz.mem());
+            app.hf.cards.insert("hf topaz".into(), tz.card());
+            app.hf.fam.topaz = Some(tz);
+            return Ok(());
+        }
+        "hf fudan" => {
+            let f = if ext == "json" { crate::hf::small::Fudan::from_json(&text())? } else { crate::hf::small::Fudan { blocks: b.chunks(4).map(<[u8]>::to_vec).collect(), ..Default::default() } };
+            app.hf.mems.insert("hf fudan".into(), f.mem());
+            app.hf.fam.fudan = Some(f);
+            return Ok(());
+        }
+        "hf lto" => {
+            let data = if ext == "json" { crate::hf::small::lto_from_json(&text())? } else { b.clone() };
+            app.hf.fam.lto = data.chunks(32).enumerate().map(|(i, c)| (i, c.to_vec())).collect();
+            let rows: Vec<(usize, Vec<u8>, bool)> = app.hf.fam.lto.iter().map(|(n, d)| (*n, d.clone(), false)).collect();
+            app.hf.mems.insert("hf lto".into(), crate::hf::Mem::from_rows(32, &rows));
+            return Ok(());
+        }
+        _ => {}
+    }
     if app.hf.fam.open_for == "hf 14b" {
         let mut d = match ext.as_str() {
             "json" => crate::hf::iso14b::SrDump::from_json(&text())?,
@@ -538,27 +890,9 @@ pub fn apply_open(app: &mut App, paths: &[std::path::PathBuf]) -> Result<(), Str
     Ok(())
 }
 
-fn key16(s: &str) -> Option<[u8; 16]> {
-    unhex(s.trim()).and_then(|b| b.try_into().ok())
-}
-
-fn ntag424(app: &mut App, ui: &mut egui::Ui) {
+/// Verificación local de mensajes SUN (NTAG 424 DNA y DESFire EV2/EV3/Light con SDM).
+fn sun_verify(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
-    // Ajustes de los tres ficheros estándar y prueba de la clave de fábrica.
-    ui.horizontal_wrapped(|ui| {
-        for n in 1..=3 {
-            view::run_btn(app, ui, &tr!("hf-n424-getfs", n = n), &format!("hf ntag424 getfs --fileno {n}"), "hf ntag424", "getfs");
-        }
-        view::run_btn(app, ui, &tr!("hf-n424-read-ndef"), "hf ntag424 read --fileno 2 -l 128 -m plain", "hf ntag424", "read");
-        view::run_btn(app, ui, &tr!("hf-n424-try-factory"), &format!("hf ntag424 auth --keyno 0 -k {ZERO_KEY}"), "hf ntag424", "auth");
-        view::spinner_if(app, ui, "hf ntag424");
-    });
-    if app.hf.fam.n424.factory == Some(true) {
-        ui.label(RichText::new(tr!("hf-n424-factory-body")).color(t.warning));
-    }
-    ui.add_space(8.0);
-
-    // Verificar SUN en local.
     crate::theme::card(ui, &t, |ui| {
         ui.set_width(ui.available_width());
         w::subheading(ui, &t, &tr!("hf-sun-title"));
@@ -600,6 +934,30 @@ fn ntag424(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     ui.add_space(8.0);
+}
+
+fn key16(s: &str) -> Option<[u8; 16]> {
+    unhex(s.trim()).and_then(|b| b.try_into().ok())
+}
+
+fn ntag424(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    // Ajustes de los tres ficheros estándar y prueba de la clave de fábrica.
+    ui.horizontal_wrapped(|ui| {
+        for n in 1..=3 {
+            view::run_btn(app, ui, &tr!("hf-n424-getfs", n = n), &format!("hf ntag424 getfs --fileno {n}"), "hf ntag424", "getfs");
+        }
+        view::run_btn(app, ui, &tr!("hf-n424-read-ndef"), "hf ntag424 read --fileno 2 -l 128 -m plain", "hf ntag424", "read");
+        view::run_btn(app, ui, &tr!("hf-n424-try-factory"), &format!("hf ntag424 auth --keyno 0 -k {ZERO_KEY}"), "hf ntag424", "auth");
+        view::spinner_if(app, ui, "hf ntag424");
+    });
+    if app.hf.fam.n424.factory == Some(true) {
+        ui.label(RichText::new(tr!("hf-n424-factory-body")).color(t.warning));
+    }
+    ui.add_space(8.0);
+
+    sun_verify(app, ui);
+    let t = app.t.clone();
 
     // Asistente "Configurar SUN".
     crate::theme::card(ui, &t, |ui| {
