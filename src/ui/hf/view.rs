@@ -447,6 +447,11 @@ pub fn poll_dialogs(app: &mut App) {
             }
         }
     }
+    if let Some(paths) = app.hf.dlg.take("fam-open")
+        && let Err(e) = super::fam::apply_open(app, &paths)
+    {
+        app.toast(e, ToastKind::Error);
+    }
     for id in ["mf-open", "mf-save", "mfu-open"] {
         if let Some(paths) = app.hf.dlg.take(id) {
             let paths: Vec<std::path::PathBuf> = paths;

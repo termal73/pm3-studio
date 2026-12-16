@@ -7,6 +7,8 @@ pub mod actions;
 pub mod apdu;
 pub mod dumpfmt;
 pub mod emv;
+pub mod iclass;
+pub mod iso15;
 pub mod mask;
 pub mod mfc;
 pub mod mfu;
