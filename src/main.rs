@@ -8,6 +8,9 @@ mod export;
 mod flasher;
 mod i18n;
 mod icons;
+// [B]
+mod keystore;
+// [/B]
 mod library;
 mod linux_setup;
 mod mifare;

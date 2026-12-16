@@ -12,6 +12,9 @@ mod settings;
 mod setup;
 mod simulate;
 mod widgets;
+// [B]
+pub mod keystore;
+// [/B]
 
 use crate::ansi::{Line, Terminal};
 use crate::builds::{BuildRef, UpdateState};
@@ -189,6 +192,10 @@ pub struct App {
     pub bg_tx: Sender<BgMsg>,
     bg_rx: Receiver<BgMsg>,
     pub e2e: Option<chrome::E2e>,
+    // [B]
+    pub keys: crate::keystore::Store,
+    pub kst: keystore::KeystoreUi,
+    // [/B]
     pub repaint: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -244,6 +251,10 @@ impl App {
             bg_tx,
             bg_rx,
             e2e,
+            // [B]
+            keys: crate::keystore::Store::load(),
+            kst: keystore::KeystoreUi::default(),
+            // [/B]
             repaint,
             settings,
         };
