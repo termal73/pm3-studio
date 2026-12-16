@@ -151,6 +151,86 @@ pub fn prefill(app: &App, cmd: &crate::commands::Command, st: &mut crate::comman
     }
 }
 
+/// Rellena los ficheros de volcado/claves de las órdenes que cargan un volcado
+/// con el volcado actual de la misma familia (y el tamaño MIFARE Classic).
+pub fn prefill_dump(app: &mut App, cmd: &crate::commands::Command, st: &mut crate::commands::FormState) {
+    app.dump_fill.remove(&cmd.name);
+    let Some(d) = app.recent.best_for(&cmd.name).cloned() else { return };
+    let f = crate::dumpctx::fill_for(cmd, &d);
+    let mut any = false;
+    for (i, v) in f.values {
+        if st.values.get(i).is_some_and(|x| x.is_empty()) {
+            st.values[i] = v;
+            st.checked[i] = true;
+            any = true;
+        }
+    }
+    if !any {
+        return;
+    }
+    if let Some(flag) = f.size_flag {
+        for (i, o) in cmd.options.iter().enumerate() {
+            if let Some(l) = o.long.as_deref().filter(|l| SIZE_FLAGS.contains(l)) {
+                st.checked[i] = l == flag;
+            }
+        }
+    }
+    app.dump_fill.insert(cmd.name.clone(), d);
+}
+
+const SIZE_FLAGS: [&str; 5] = ["--mini", "--1k", "--1k+", "--2k", "--4k"];
+
+/// "hace 2 min" a partir de un instante del reloj del sistema.
+pub fn ago(at: std::time::SystemTime) -> String {
+    let s = at.elapsed().map(|d| d.as_secs()).unwrap_or(0);
+    if s < 60 {
+        tr!("ago-now")
+    } else if s < 3600 {
+        tr!("ago-min", n = s / 60)
+    } else if s < 86400 {
+        tr!("ago-h", n = s / 3600)
+    } else {
+        tr!("days-ago", n = s / 86400)
+    }
+}
+
+/// Nota bajo el formulario cuando un fichero viene del volcado actual: nombre,
+/// cuándo se leyó y de qué UID, aviso si no es la tarjeta presente y "Quitar".
+pub fn dump_note(app: &mut App, ui: &mut egui::Ui, cmd: &crate::commands::Command, st: &mut crate::commands::FormState) {
+    let Some(d) = app.dump_fill.get(&cmd.name).cloned() else { return };
+    let stem = d.path.with_extension("");
+    let idx: Vec<usize> = st.values.iter().enumerate().filter(|(_, v)| !v.is_empty() && {
+        let p = std::path::Path::new(v.as_str());
+        p.with_extension("") == stem || crate::dumpctx::key_file(&d.path).is_some_and(|k| k == p)
+    }).map(|(i, _)| i).collect();
+    if idx.is_empty() {
+        return;
+    }
+    let t = app.t.clone();
+    let file = d.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+    let current = card_uid(app, crate::hf::subtree(&cmd.name).as_deref().unwrap_or(""));
+    let mismatch = matches!((&current, &d.uid), (Some(c), Some(u)) if !c.eq_ignore_ascii_case(u));
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(crate::icons::FILE).color(t.muted));
+        ui.label(RichText::new(&file).monospace().small().color(t.text)).on_hover_text(d.path.display().to_string());
+        let when = ago(d.at);
+        let note = match &d.uid {
+            Some(u) => tr!("dump-fill-note-uid", when = when, uid = u.as_str()),
+            None => tr!("dump-fill-note", when = when),
+        };
+        ui.label(RichText::new(note).small().color(t.muted));
+        if ui.small_button(tr!("dump-fill-clear")).on_hover_text(tr!("dump-fill-clear-tip")).clicked() {
+            for i in &idx {
+                st.values[*i].clear();
+            }
+            app.dump_fill.remove(&cmd.name);
+        }
+    });
+    if mismatch {
+        ui.label(RichText::new(format!("{}  {}", crate::icons::WARNING, tr!("dump-fill-mismatch", uid = current.unwrap_or_default()))).small().color(t.warning));
+    }
+}
+
 /// Pinta el panel. `export` dibuja la pestaña Exportar de la familia.
 pub fn panel(app: &mut App, ui: &mut egui::Ui, prefix: &str, export: Option<fn(&mut App, &mut egui::Ui)>) {
     let t = app.t.clone();

@@ -20,6 +20,7 @@ mod linux_setup;
 mod mifare;
 mod mock;
 mod cardctx;
+mod dumpctx;
 mod ndef;
 mod trace;
 mod transit;

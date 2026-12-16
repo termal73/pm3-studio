@@ -476,3 +476,13 @@ dump-keys-n = { $n ->
     [one] { $n } clave
    *[other] { $n } claves
 }
+
+# Volcado actual en los formularios
+ago-now = hace un momento
+ago-min = hace { $n } min
+ago-h = hace { $n } h
+dump-fill-note = volcado leído { $when }
+dump-fill-note-uid = volcado leído { $when } · UID { $uid }
+dump-fill-clear = Quitar
+dump-fill-clear-tip = Vacía el campo para elegir otro fichero.
+dump-fill-mismatch = Este volcado no es de la tarjeta identificada ahora (UID { $uid }). Comprueba que es el que quieres usar.

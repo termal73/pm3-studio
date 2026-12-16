@@ -91,6 +91,18 @@ pub fn e2e_prepare(app: &mut App, state: &str) -> bool {
             app.hf.dlg.inject("mf-open", Vec::new());
         }
         "hf-mfc-after-cancel" => app.hf.family = Some("hf mf".into()),
+        "hf-cload" => {
+            // Volcado recién leído (autopwn simulado lo guarda en disco) y la
+            // orden cload abierta: el fichero aparece ya rellenado.
+            app.hf.load_demo();
+            let _ = crate::mock::respond("hf mf autopwn");
+            let p = crate::platform::dumps_dir().join(format!("hf-mf-{}-dump.bin", crate::mock::MOCK_UID));
+            app.hf.dump_path = Some(p.clone());
+            app.recent.note(&p, "hf mf", Some(crate::mock::MOCK_UID.into()), Some(crate::parse::hf::MfcSize::K1));
+            app.hf.forms.clear();
+            app.hf.ctx.sel.insert("hf mf".into(), (context::Intent::Write, Some("hf mf cload".into())));
+            app.hf.e2e_focus = true;
+        }
         "hf-actions" => {
             app.hf.load_demo();
             app.hf.e2e_focus = true;

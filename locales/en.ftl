@@ -476,3 +476,13 @@ dump-keys-n = { $n ->
     [one] { $n } key
    *[other] { $n } keys
 }
+
+# Volcado actual en los formularios
+ago-now = just now
+ago-min = { $n } min ago
+ago-h = { $n } h ago
+dump-fill-note = dump read { $when }
+dump-fill-note-uid = dump read { $when } · UID { $uid }
+dump-fill-clear = Clear
+dump-fill-clear-tip = Empties the field so you can pick another file.
+dump-fill-mismatch = This dump is not from the card identified now (UID { $uid }). Check it is the one you want to use.

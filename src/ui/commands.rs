@@ -444,18 +444,24 @@ fn command_panel(app: &mut App, ui: &mut egui::Ui, cmd: &Command) {
     }
     ui.add_space(10.0);
     // Precarga desde la última tarjeta leída (CardContext).
-    if !app.card.is_empty() {
+    if !app.card.is_empty() || app.recent.best_for(&cmd.name).is_some() {
         let r = ui.button(format!("{}  {}", ic::IDENTIFICATION_CARD, tr!("ovr-prefill"))).on_hover_text(app.card.summary());
         if r.clicked() {
-            let st = app.cmds.form.get_or_insert_with(|| FormState::for_command(cmd));
-            let n = app.card.prefill(cmd, st);
+            let mut st = app.cmds.form.take().unwrap_or_else(|| FormState::for_command(cmd));
+            let mut n = app.card.prefill(cmd, &mut st);
+            // Y el volcado actual en las opciones de fichero que cargan un volcado.
+            crate::ui::context::prefill_dump(app, cmd, &mut st);
+            n += usize::from(app.dump_fill.contains_key(&cmd.name));
+            app.cmds.form = Some(st);
             let (msg, kind) = if n == 0 { (tr!("ovr-prefill-none"), ToastKind::Info) } else { (tr!("ovr-prefill-n", n = n), ToastKind::Ok) };
             app.toast(msg, kind);
         }
         ui.add_space(6.0);
     }
-    let st = app.cmds.form.get_or_insert_with(|| FormState::for_command(cmd));
-    let line = w::command_form(ui, &t, cmd, st, "explorer");
+    let mut st = app.cmds.form.take().unwrap_or_else(|| FormState::for_command(cmd));
+    let line = w::command_form(ui, &t, cmd, &mut st, "explorer");
+    crate::ui::context::dump_note(app, ui, cmd, &mut st);
+    app.cmds.form = Some(st);
     // Opciones de fichero enlazadas a la biblioteca por un override.
     for (i, o) in cmd.options.iter().enumerate() {
         let Some(lib) = o.library.as_deref() else { continue };

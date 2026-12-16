@@ -253,14 +253,17 @@ pub fn form_body(app: &mut App, ui: &mut egui::Ui, cmd: &crate::commands::Comman
         let mut st = crate::commands::FormState::for_command(cmd);
         prefill(app, cmd, &mut st);
         crate::ui::context::prefill(app, cmd, &mut st);
+        crate::ui::context::prefill_dump(app, cmd, &mut st);
         app.hf.forms.insert(name.clone(), st);
     }
-    let st = app.hf.forms.get_mut(&name).expect("form");
-    let line = w::command_form(ui, &t, cmd, st, &format!("hf-{name}"));
+    let mut st = app.hf.forms.remove(&name).expect("form");
+    let line = w::command_form(ui, &t, cmd, &mut st, &format!("hf-{name}"));
+    crate::ui::context::dump_note(app, ui, cmd, &mut st);
+    app.hf.forms.insert(name.clone(), st);
     ui.add_space(6.0);
     match line {
         Ok(l) => {
-            w::mono_block(ui, &t, &format!("pm3 --> {l}"));
+            w::mono_block(ui, &t, &crate::platform::shown(&format!("pm3 --> {l}")));
             ui.add_space(6.0);
             let ok = app.connected() && !app.busy();
             match kind {

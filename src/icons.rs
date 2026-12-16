@@ -57,3 +57,4 @@ pub const WAVE_SINE: &str = "\u{EA9A}";
 pub const WAVEFORM: &str = "\u{E802}";
 pub const WRENCH: &str = "\u{E5D4}";
 pub const X_CIRCLE: &str = "\u{E4F8}";
+pub const FILE: &str = "\u{E230}";

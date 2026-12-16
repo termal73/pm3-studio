@@ -213,6 +213,10 @@ pub struct App {
     pub transit: transit::TransitState,
     pub ndefw: ndef::NdefWriter,
     pub card: crate::cardctx::CardContext,
+    /// Últimos volcados leídos o abiertos (pre-relleno de ficheros).
+    pub recent: crate::dumpctx::DumpHistory,
+    /// Volcado rellenado en cada formulario (por orden), para la nota bajo el campo.
+    pub dump_fill: HashMap<String, crate::dumpctx::DumpRef>,
 }
 
 impl App {
@@ -278,6 +282,8 @@ impl App {
             transit: Default::default(),
             ndefw: Default::default(),
             card: Default::default(),
+            recent: Default::default(),
+            dump_fill: HashMap::new(),
             settings,
         };
         app.load_build_catalog();
@@ -493,6 +499,11 @@ impl App {
 
     fn on_done(&mut self, kind: Job, output: String, status: JobStatus, elapsed: Duration) {
         let lines = crate::ansi::to_plain_lines(&output);
+        // Volcados que el cliente acaba de guardar: pasan a ser el volcado actual.
+        for p in crate::dumpctx::saved_paths(&lines) {
+            let p = if p.is_absolute() { p } else { crate::platform::dumps_dir().join(p.file_name().unwrap_or_default()) };
+            self.recent.note_saved(&p);
+        }
         if status == JobStatus::Cancelled {
             if kind == Job::Sim {
                 self.sim.finish(true);
@@ -612,6 +623,26 @@ impl App {
         }
     }
 
+    /// El volcado abierto en el editor (MIFARE Classic o Ultralight) pasa a ser
+    /// el actual en cuanto cambia su ruta (abrir, biblioteca, autopwn, guardar).
+    fn sync_recent_dump(&mut self) {
+        if self.hf.dump_path != self.recent.seen_mf {
+            self.recent.seen_mf = self.hf.dump_path.clone();
+            if let (Some(p), Some(d)) = (self.hf.dump_path.clone(), self.hf.dump.as_ref())
+                && p.exists()
+            {
+                self.recent.note(&p, "hf mf", Some(d.uid()), Some(d.size));
+            }
+        }
+        if self.hf.mfu.dump_path != self.recent.seen_mfu {
+            self.recent.seen_mfu = self.hf.mfu.dump_path.clone();
+            if let Some(p) = self.hf.mfu.dump_path.clone().filter(|p| p.exists()) {
+                let uid = self.hf.mfu.info.as_ref().and_then(|i| i.uid.clone());
+                self.recent.note(&p, "hf mfu", uid, None);
+            }
+        }
+    }
+
     pub fn set_section(&mut self, s: Section) {
         self.section = s;
         if s == Section::Dumps {
@@ -649,6 +680,7 @@ impl eframe::App for App {
         trace::tick(self);
         self.card.update_from_hf(self.hf.search.as_ref(), self.hf.dump.as_ref());
         self.card.update_from_lf(self.lf.search.as_ref());
+        self.sync_recent_dump();
         if let Some(mut e) = self.e2e.take() {
             e.step(self, ctx);
             self.e2e = Some(e);
