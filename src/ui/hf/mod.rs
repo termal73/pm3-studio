@@ -337,7 +337,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
                 fam_row(app, ui, d, fams.iter().find(|f| f.prefix == d.prefix));
             }
-            // [C]
             for (id, key) in [("transit", "tr-family"), ("ndef", "ndef-family")] {
                 let sel = app.hf.family.as_deref() == Some(id);
                 let name = tr!(key);
@@ -345,16 +344,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     app.hf.family = Some(id.into());
                 }
             }
-            // [/C]
         });
     });
     egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 18, ..Default::default() })).show(ui, |ui| {
         egui::ScrollArea::vertical().id_salt("hfpanel").auto_shrink(false).show(ui, |ui| match app.hf.family.clone() {
             None => w::empty(ui, &t, ic::CONTACTLESS_PAYMENT, &tr!("hf-pick"), &tr!("hf-pick-hint")),
-            // [C]
             Some(f) if f == "transit" => crate::ui::transit::show(app, ui),
             Some(f) if f == "ndef" => crate::ui::ndef::writer(app, ui),
-            // [/C]
             Some(p) => {
                 let def = crate::hf::def(&p).copied();
                 let fam = fams.iter().find(|f| f.prefix == p).cloned().unwrap_or(Family { prefix: p.clone(), read: vec![], write: vec![], sim: None, sniff: None });

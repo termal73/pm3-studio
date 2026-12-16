@@ -1,6 +1,6 @@
 //! Gallagher LF (ASK/Manchester RF/32, 96 bits). `gallagher_encode_creds` de
 //! `mifare/gallaghercore.c` y `cmdlfgallagher.c`. Los mismos campos
-//! (región, instalación, tarjeta, nivel de emisión) que usa el paquete A para
+//! (región, instalación, tarjeta, nivel de emisión) que se usan para
 //! las credenciales Gallagher en MIFARE/DESFire.
 
 use super::bits::*;
@@ -8,7 +8,7 @@ use super::*;
 
 pub struct Gallagher;
 
-/// Credencial Gallagher (contrato con el paquete A).
+/// Credencial Gallagher.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Fields {
     /// Código de región (0-15, se muestra como letra A-P).

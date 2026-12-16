@@ -66,7 +66,7 @@ impl FwState {
         }
     }
 
-    pub fn poll(&mut self, _ctx: &egui::Context) {
+    pub fn poll(&mut self) {
         if let Some(wz) = self.wizard.as_mut()
             && let Some(rx) = &wz.rx
         {

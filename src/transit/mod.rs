@@ -354,7 +354,7 @@ pub const SRC_RRG: &str = "Proxmark3 RRG da509461b (GPL-3.0)";
 // Trabajos de la sesión (variante única `Job::Tr`)
 // ---------------------------------------------------------------------------
 
-/// Órdenes que lanza el paquete C. Las de traza y las de transporte comparten
+/// Órdenes de traza y de transporte: comparten
 /// variante para no tocar más el `match` de `App::on_done`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TrJob {

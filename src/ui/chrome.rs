@@ -42,9 +42,7 @@ pub fn title_bar(app: &mut App, ui: &mut egui::Ui) {
             ));
             p.text(Pos2::new(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, "pm3gui", FontId::new(13.5, t.heading_family()), t.text);
             let status = if app.connected() {
-                // [B]
                 tr!("port-connected", port = app.port.clone().unwrap_or_default())
-                // [/B]
             } else if app.session.is_some() {
                 tr!("status-connecting")
             } else {
@@ -410,7 +408,7 @@ impl E2e {
             steps.push((Section::Lf, theme, LangPref::Es, "lf-search"));
         }
         steps.push((Section::Hf, ThemePref::Dark, LangPref::En, "hf-dump"));
-        // [A] estados del área HF (paquete A)
+        // estados del área HF
         for st in ["hf-actions", "hf-mfu", "hf-mfdes", "hf-thinfilm"] {
             for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
                 steps.push((Section::Hf, theme, LangPref::Es, st));
@@ -422,12 +420,11 @@ impl E2e {
         for st in ["hf-mfc-autopwn", "hf-mfc-open-cancel", "hf-mfc-after-cancel"] {
             steps.push((Section::Hf, ThemePref::Dark, LangPref::Es, st));
         }
-        // [/A]
         steps.push((Section::Lf, ThemePref::Dark, LangPref::Es, "confirm"));
         steps.push((Section::Firmware, ThemePref::Dark, LangPref::Es, "flash"));
         steps.push((Section::Simulate, ThemePref::Cyber, LangPref::Es, "sim"));
         steps.push((Section::Commands, ThemePref::Dark, LangPref::Es, "palette"));
-        // [B] Paneles LF del paquete B, en los tres temas y en inglés.
+        // Paneles LF, en los tres temas y en inglés.
         for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
             for st in ["lfb-hid-read", "lfb-hid-clone", "lfb-fdxb", "lfb-em-all", "lfb-ctx", "lfb-t55-blocks", "lfb-t55-config", "lfb-hitag", "lfb-zx", "lfb-flipper"] {
                 steps.push((Section::Lf, theme, LangPref::Es, st));
@@ -437,8 +434,7 @@ impl E2e {
         for st in ["lfb-hid-clone", "lfb-t55-config", "lfb-flipper"] {
             steps.push((Section::Lf, ThemePref::Dark, LangPref::En, st));
         }
-        // [/B]
-        // [C] Traza, transporte y NDEF con datos sintéticos, en los tres temas y los dos idiomas.
+        // Traza, transporte y NDEF con datos sintéticos, en los tres temas y los dos idiomas.
         for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
             for lang in [LangPref::Es, LangPref::En] {
                 for st in ["trace-demo", "tr-clipper", "tr-calypso", "tr-suica", "ndef-demo"] {
@@ -453,7 +449,6 @@ impl E2e {
         steps.push((Section::Commands, ThemePref::Light, LangPref::En, "ovr-cmd"));
         steps.push((Section::Commands, ThemePref::Cyber, LangPref::Es, "ovr-script"));
         steps.push((Section::Commands, ThemePref::Dark, LangPref::En, "ovr-cmdscript"));
-        // [/C]
         if let Some(o) = only {
             steps.retain(|s| format!("{:?}", s.0).to_lowercase().contains(&o) || s.3.contains(&o));
         }
@@ -500,16 +495,13 @@ impl E2e {
             app.fw.wizard = None;
             match state {
                 "hf-dump" => app.hf.load_demo(),
-                s if super::hf::e2e_prepare(app, s) => {} // [A]
+                s if super::hf::e2e_prepare(app, s) => {}
                 "lf-search" => app.lf.load_demo(),
-                // [B]
                 s if s.starts_with("lfb-") => {
                     super::lf::e2e_state(app, s);
                 }
-                // [/B]
                 "flash" => super::firmware::demo_wizard(app),
                 "sim" => super::simulate::demo(app),
-                // [C]
                 "trace-demo" => app.trace.load_demo(),
                 "ovr-script" => {
                     let mut s = crate::ui::commands::parse_lua_header("hf_mf_demo", E2E_LUA);
@@ -538,7 +530,6 @@ impl E2e {
                     app.hf.family = Some("transit".into());
                     app.transit.load_demo(&s[3..]);
                 }
-                // [/C]
                 "palette" => {
                     app.palette.open = true;
                     app.palette.query = "mf auto".into();
@@ -585,6 +576,6 @@ fn save_png(path: &std::path::Path, img: &egui::ColorImage) -> Result<(), String
     image::save_buffer(path, &buf, w as u32, h as u32, image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())
 }
 
-// [C] Cabecera Lua y .cmd sintéticos para las capturas e2e de los formularios de scripts.
+// Cabecera Lua y .cmd sintéticos para las capturas e2e de los formularios de scripts.
 const E2E_LUA: &str = "local author = 'pm3gui'\nlocal desc = [[\nFormats a MIFARE Classic tag with new keys (demo header).\n]]\nlocal arguments = [[\n    -h             this help\n    -k <key>       current six byte key (12 hexsymbols)\n    -n <key>       new key (12 hexsymbols)\n    -s <sector>    first sector in decimal\n    -f <file>      key file\n    -x             execute\n]]\n"; // i18n-ok: cabecera Lua de ejemplo
 const E2E_CMD: &str = "rem demo: clone and read back\nlf t55xx wipe\nlf em 410x clone --id 0102030405\nlf em 410x reader\nlf search"; // i18n-ok: script .cmd de ejemplo

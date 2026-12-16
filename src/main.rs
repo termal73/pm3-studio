@@ -6,29 +6,23 @@ mod commands;
 mod device;
 mod export;
 mod flasher;
-// [A]
 mod crash;
 mod filedlg;
 mod hf;
-// [/A]
 mod i18n;
 mod icons;
-// [B]
 mod batch;
 mod flipper;
 mod keystore;
 mod lf;
-// [/B]
 mod library;
 mod linux_setup;
 mod mifare;
 mod mock;
-// [C]
 mod cardctx;
 mod ndef;
 mod trace;
 mod transit;
-// [/C]
 mod parse;
 mod platform;
 mod session;
@@ -43,10 +37,8 @@ fn main() {
         i18n::set_lang(i18n::resolve(i18n::LangPref::System));
         std::process::exit(linux_setup::run_cli(&args[1..]));
     }
-    // [A]
     crash::install();
     crash::notify_previous();
-    // [/A]
     if let Err(e) = ui::run() {
         eprintln!("pm3gui: {e}");
         std::process::exit(1);

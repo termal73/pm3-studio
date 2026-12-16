@@ -2,7 +2,7 @@
 //! TLV de las etiquetas de tipo 1/2 y decodificadores de los registros
 //! habituales (URI, Text, Smart Poster, Wi-Fi WSC, vCard, AAR, MIME).
 //!
-//! Contrato con el paquete A (§4.4 de docs/PENDING.md): `parse_message`,
+//! API pública: `parse_message`,
 //! `parse_tlv_area`, `encode_message`, `wrap_tlv`, `Record`, `Tlv` y `Draft`
 //! (compositor). La escritura en tarjeta la orquesta el panel de cada familia.
 //!

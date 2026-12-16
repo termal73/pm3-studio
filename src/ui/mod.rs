@@ -14,15 +14,11 @@ mod simulate;
 mod widgets;
 /// Panel contextual de acciones compartido por HF y LF.
 pub mod context;
-// [B]
 pub mod batch;
 pub mod keystore;
-// [/B]
-// [C]
 pub mod ndef;
 pub mod trace;
 pub mod transit;
-// [/C]
 
 use crate::ansi::{Line, Terminal};
 use crate::builds::{BuildRef, UpdateState};
@@ -52,9 +48,7 @@ pub enum Section {
     Firmware,
     Settings,
     Setup,
-    // [C]
     Trace,
-    // [/C]
 }
 
 impl Section {
@@ -66,9 +60,7 @@ impl Section {
         Section::Simulate,
         Section::Commands,
         Section::Console,
-        // [C]
         Section::Trace,
-        // [/C]
         Section::Firmware,
         Section::Settings,
     ];
@@ -84,9 +76,7 @@ impl Section {
             Section::Firmware => "nav-firmware",
             Section::Settings => "nav-settings",
             Section::Setup => "nav-setup",
-            // [C]
             Section::Trace => "trace-nav",
-            // [/C]
         }
     }
     pub fn icon(self) -> &'static str {
@@ -102,9 +92,7 @@ impl Section {
             Section::Firmware => i::LIGHTNING,
             Section::Settings => i::GEAR_SIX,
             Section::Setup => i::WRENCH,
-            // [C]
             Section::Trace => i::WAVEFORM,
-            // [/C]
         }
     }
 }
@@ -127,17 +115,11 @@ pub enum Job {
     /// Escritura confirmada: el resultado se interpreta y se notifica.
     Write(String),
     Quiet,
-    // [A]
     /// Trabajo de un panel HF: familia y paso (`crate::hf::HfJob`).
     HfX(crate::hf::HfJob),
-    // [/A]
-    // [B]
     /// Órdenes de los paneles LF (protocolos, chips, T5577).
     LfX(crate::lf::LfJob),
-    // [/B]
-    // [C]
     Tr(crate::transit::TrJob),
-    // [/C]
 }
 
 pub struct Confirm {
@@ -172,10 +154,8 @@ pub struct DeviceState {
     pub error: Option<String>,
     /// Problemas de permisos/udev detectados en Linux (vacío en Windows).
     pub linux_issues: Vec<crate::device::LinuxIssue>,
-    // [B]
     /// Revisión del chip ("Rev B") de cada equipo, por identificador estable.
     pub revs: HashMap<String, String>,
-    // [/B]
 }
 
 pub struct UpdateInfo {
@@ -226,17 +206,13 @@ pub struct App {
     pub bg_tx: Sender<BgMsg>,
     bg_rx: Receiver<BgMsg>,
     pub e2e: Option<chrome::E2e>,
-    // [B]
     pub keys: crate::keystore::Store,
     pub kst: keystore::KeystoreUi,
-    // [/B]
     pub repaint: Arc<dyn Fn() + Send + Sync>,
-    // [C]
     pub trace: trace::TraceState,
     pub transit: transit::TransitState,
     pub ndefw: ndef::NdefWriter,
     pub card: crate::cardctx::CardContext,
-    // [/C]
 }
 
 impl App {
@@ -291,17 +267,13 @@ impl App {
             bg_tx,
             bg_rx,
             e2e,
-            // [B]
             keys: crate::keystore::Store::load(),
             kst: keystore::KeystoreUi::default(),
-            // [/B]
             repaint,
-            // [C]
             trace: Default::default(),
             transit: Default::default(),
             ndefw: Default::default(),
             card: Default::default(),
-            // [/C]
             settings,
         };
         app.load_build_catalog();
@@ -485,15 +457,11 @@ impl App {
                     match self.jobs.get(&job) {
                         Some(Job::Autopwn) => self.hf.on_autopwn_chunk(&text),
                         Some(Job::Sim) => self.sim.on_chunk(&text),
-                        // [A]
                         Some(Job::HfX(j)) => {
                             let j = j.clone();
                             hf::on_chunk(self, &j, &text);
                         }
-                        // [/A]
-                        // [B]
                         Some(Job::LfX(j)) => lf::on_chunk(&mut self.lf, j, &text),
-                        // [/B]
                         _ => {}
                     }
                 }
@@ -560,15 +528,9 @@ impl App {
                 }
             }
             Job::Console | Job::Quiet => {}
-            // [A]
             Job::HfX(j) => hf::on_job(self, j, lines),
-            // [/A]
-            // [B]
             Job::LfX(j) => lf::on_done(self, j, &lines),
-            // [/B]
-            // [C]
             Job::Tr(j) => transit::on_done(self, j, &lines),
-            // [/C]
         }
     }
 
@@ -593,22 +555,20 @@ impl App {
         }
         self.last_scan = Instant::now();
         let ports = if self.settings.backend == Backend::Mock {
-            vec![PortInfo { name: "COM6".into(), kind: crate::device::DeviceKind::Iceman, vid: 0x9AC4, pid: 0x4B8F, serial: Some("ICEMAN".into()), product: None, by_id: None /* [B] */ }]
+            vec![PortInfo { name: "COM6".into(), kind: crate::device::DeviceKind::Iceman, vid: 0x9AC4, pid: 0x4B8F, serial: Some("ICEMAN".into()), product: None, by_id: None }]
         } else {
             crate::device::scan()
         };
-        // [B] Forzado manual del puerto (Ajustes, desactivado por defecto).
+        // Forzado manual del puerto (Ajustes, desactivado por defecto).
         let ports = crate::device::apply_override(ports, self.settings.port_override_on.then_some(self.settings.port_override.as_str()));
-        // [/B]
         let had = self.port.clone();
         if cfg!(target_os = "linux") && self.settings.backend != Backend::Mock {
             let facts = crate::device::gather_linux_facts(ports.first().map(|p| p.name.as_str()));
             self.device.linux_issues = crate::device::diagnose(&facts);
         }
-        // [B] Sigue al mismo equipo (serie USB) si cambia el número de puerto.
+        // Sigue al mismo equipo (serie USB) si cambia el número de puerto.
         self.port = crate::device::pick_port_tracking(&self.ports, &ports, had.as_deref(), self.settings.preferred_port.as_deref());
         self.ports = ports;
-        // [/B]
         if self.port != had || (self.session.is_none() && self.session_error.is_none() && (self.port.is_some() || self.settings.backend == Backend::Mock)) {
             self.restart_session();
             if self.port.is_some() && had.is_none() && self.e2e.is_none() {
@@ -666,7 +626,7 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_session();
         self.poll_background();
-        self.fw.poll(ctx);
+        self.fw.poll();
         self.setup.poll();
         self.scan_ports();
         self.follow_os(ctx);
@@ -678,11 +638,9 @@ impl eframe::App for App {
         }
         let tick = if self.busy() || self.fw.flashing() { 250 } else { 1000 };
         ctx.request_repaint_after(Duration::from_millis(tick));
-        // [C]
         trace::tick(self);
         self.card.update_from_hf(self.hf.search.as_ref(), self.hf.dump.as_ref());
         self.card.update_from_lf(self.lf.search.as_ref());
-        // [/C]
         if let Some(mut e) = self.e2e.take() {
             e.step(self, ctx);
             self.e2e = Some(e);
@@ -708,9 +666,7 @@ impl eframe::App for App {
                     Section::Firmware => firmware::show(self, ui),
                     Section::Settings => settings::show(self, ui),
                     Section::Setup => setup::show(self, ui),
-                    // [C]
                     Section::Trace => trace::show(self, ui),
-                    // [/C]
                 }
             });
         chrome::confirm_dialog(self, &ctx);

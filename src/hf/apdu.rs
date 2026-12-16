@@ -1,6 +1,6 @@
 //! APDU ISO 7816-4: palabras de estado (SW1 SW2), BER-TLV y SELECT por AID.
 //!
-//! Contrato con el paquete C (Calypso): `sw_text`, `parse_ber_tlv`,
+//! API pública: `sw_text`, `parse_ber_tlv`,
 //! `select_aid_apdu`. Los textos de SW salen de ISO/IEC 7816-4 (tablas 5 y 6)
 //! y de las extensiones de EMV Book 3 y GlobalPlatform que imprime el cliente.
 

@@ -1,7 +1,7 @@
 //! Explorador de órdenes y scripts del cliente, y paleta Ctrl+K.
 
 use super::widgets as w;
-use super::{App, Job, Section, ToastKind}; // [C] ToastKind
+use super::{App, Job, Section, ToastKind};
 use crate::commands::{self, Catalog, Command, FormState};
 use crate::icons as ic;
 use crate::theme::blend;
@@ -443,7 +443,7 @@ fn command_panel(app: &mut App, ui: &mut egui::Ui, cmd: &Command) {
         ui.label(RichText::new(n).small().color(t.muted));
     }
     ui.add_space(10.0);
-    // [C] Precarga desde la última tarjeta leída (CardContext).
+    // Precarga desde la última tarjeta leída (CardContext).
     if !app.card.is_empty() {
         let r = ui.button(format!("{}  {}", ic::IDENTIFICATION_CARD, tr!("ovr-prefill"))).on_hover_text(app.card.summary());
         if r.clicked() {
@@ -454,10 +454,9 @@ fn command_panel(app: &mut App, ui: &mut egui::Ui, cmd: &Command) {
         }
         ui.add_space(6.0);
     }
-    // [/C]
     let st = app.cmds.form.get_or_insert_with(|| FormState::for_command(cmd));
     let line = w::command_form(ui, &t, cmd, st, "explorer");
-    // [C] Opciones de fichero enlazadas a la biblioteca por un override.
+    // Opciones de fichero enlazadas a la biblioteca por un override.
     for (i, o) in cmd.options.iter().enumerate() {
         let Some(lib) = o.library.as_deref() else { continue };
         let want = if lib == "keys" { crate::library::Kind::Keys } else { crate::library::Kind::MifareClassic };
@@ -478,7 +477,6 @@ fn command_panel(app: &mut App, ui: &mut egui::Ui, cmd: &Command) {
             });
         });
     }
-    // [/C]
     ui.add_space(8.0);
     match &line {
         Ok(l) => w::mono_block(ui, &t, &format!("pm3 --> {l}")),
@@ -589,7 +587,7 @@ fn script_panel(app: &mut App, ui: &mut egui::Ui, s: &Script) {
     let line = if s.kind == ScriptKind::Cmd {
         Ok(format!("script run {}.cmd", s.name))
     } else if has_form(s) {
-        // [C] Precarga desde la última tarjeta leída.
+        // Precarga desde la última tarjeta leída.
         if !app.card.is_empty() && ui.button(format!("{}  {}", ic::IDENTIFICATION_CARD, tr!("ovr-prefill"))).on_hover_text(app.card.summary()).clicked() {
             let st = app.cmds.form.get_or_insert_with(|| FormState::for_command(&cmd));
             let n = app.card.prefill(&cmd, st);

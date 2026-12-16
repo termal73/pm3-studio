@@ -358,9 +358,8 @@ pub fn sim(app: &mut App, line: &str, name: &str) {
     app.set_section(Section::Simulate);
 }
 
-/// Fila de sniff: detener el sniff en curso y abrir la traza. Mientras no
-/// exista el visor de traza del paquete C, la traza se abre en la consola con
-/// `trace list -t <proto>`.
+/// Fila de sniff: detener el sniff en curso y abrir la traza en la consola
+/// con `trace list -t <proto>`.
 pub fn trace_row(app: &mut App, ui: &mut egui::Ui, proto: Option<&str>) {
     let t = app.t.clone();
     ui.horizontal(|ui| {

@@ -62,12 +62,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             let detected = app.client();
             ui.label(RichText::new(detected.as_ref().map(|c| c.exe.to_string_lossy().to_string()).unwrap_or_else(|| tr!("err-no-client"))).monospace().color(if detected.is_some() { t.text } else { t.danger }));
             ui.horizontal(|ui| {
-                // [A] diálogo no bloqueante (crate::filedlg)
+                // diálogo no bloqueante (crate::filedlg)
                 if ui.add_enabled(!crate::filedlg::is_open_keyed("settings-client"), egui::Button::new(format!("{}  {}", ic::FOLDER_OPEN, tr!("choose-client")))).clicked() {
                     crate::filedlg::open_keyed(ui.ctx(), "settings-client", crate::filedlg::Pick::Open, rfd::FileDialog::new());
                 }
                 if let Some(p) = crate::filedlg::take_keyed("settings-client").and_then(|v| v.into_iter().next()) {
-                    // [/A]
                     app.settings.client_path = Some(p);
                     app.settings.save();
                     app.load_build_catalog();
@@ -96,15 +95,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 app.settings.save();
             }
             ui.label(RichText::new(tr!("dry-run-explain")).small().color(t.muted));
-            // [B]
             super::device::override_settings(app, ui);
-            // [/B]
         });
         ui.add_space(12.0);
-        // [B]
         super::keystore::show(app, ui);
         ui.add_space(12.0);
-        // [/B]
         crate::theme::card(ui, &t, |ui| {
             ui.set_width(ui.available_width());
             w::subheading(ui, &t, &tr!("data-folder"));
