@@ -352,3 +352,19 @@ hf-crash-title = pm3gui closed because of an error
 hf-crash-body = The previous session ended with an internal error. The report (no keys or payment data) is at:
     { $file }
     Attach it when reporting the problem.
+
+## Contextual action panel
+hf-ctx-title = Actions
+hf-ctx-key = Key
+hf-ctx-key-hint = hex, this session only
+hf-ctx-keys-known = { $n } known
+hf-ctx-refill = Refill
+hf-ctx-refill-tip = Fill the forms again with the current UID and key.
+hf-int-keys = Keys
+hf-int-read = Read
+hf-int-write = Write
+hf-int-emulate = Emulate
+hf-int-sniff = Sniff
+hf-int-tools = Compute
+hf-int-export = Export
+hf-export-none = No dump open. Dump the card or open a file.

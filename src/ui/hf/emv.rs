@@ -160,5 +160,5 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
         let text = if app.hf.emv.reveal { log.join("\n") } else { crate::hf::mask::redact(&log.join("\n")) };
         egui::CollapsingHeader::new(tr!("raw-output")).id_salt("emvraw").show(ui, |ui| w::mono_block(ui, &t, &text));
     }
-    view::actions_section(app, ui, "emv", &[]);
+    super::context::panel(app, ui, "emv", None);
 }

@@ -3,7 +3,6 @@
 //! desactivan en el registro (`FamilyDef::batch`).
 
 use super::view;
-use crate::ui::widgets as w;
 use super::Family;
 use crate::ui::{App, ToastKind};
 use crate::icons as ic;

@@ -4,6 +4,7 @@
 
 mod apdu;
 mod batch;
+mod context;
 mod emv;
 mod mfc;
 mod mfu;
@@ -62,6 +63,29 @@ pub struct HfState {
     /// Diálogos de fichero no bloqueantes del área HF.
     pub dlg: crate::filedlg::FileDlg,
     pub pending_save: Option<view::SaveContent>,
+    /// Panel contextual de acciones (pestaña/orden abierta, clave manual).
+    pub ctx: context::CtxState,
+    /// Modo e2e: desplaza la vista hasta el panel de acciones.
+    pub e2e_focus: bool,
+}
+
+/// Estados de demostración del modo e2e (`PM3GUI_E2E`) para el área HF.
+/// Devuelve `false` si el estado no es de HF.
+pub fn e2e_prepare(app: &mut App, state: &str) -> bool {
+    app.hf.e2e_focus = false;
+    match state {
+        "hf-actions" => {
+            app.hf.load_demo();
+            app.hf.e2e_focus = true;
+        }
+        "hf-mfu" => {
+            app.hf.family = Some("hf mfu".into());
+            let lines = crate::ansi::to_plain_lines(crate::hf::mfu::INFO_NTAG215);
+            app.hf.mfu.info = Some(crate::hf::mfu::parse_info(&lines));
+        }
+        _ => return false,
+    }
+    true
 }
 
 pub const PINNED: [&str; 6] = ["hf mf", "hf mfu", "hf iclass", "hf mfdes", "hf 15", "magic"];
@@ -327,14 +351,13 @@ fn fam_row(app: &mut App, ui: &mut egui::Ui, d: &FamilyDef, f: Option<&Family>) 
     let name = family_label(d.prefix);
     let resp = ui
         .horizontal(|ui| {
-            let r = ui.selectable_label(sel, RichText::new(format!("{}{name}", if d.pinned { "★ " } else { "" })).color(if sel { t.accent } else { t.text }));
+            let r = ui.selectable_label(sel, RichText::new(name).color(if sel { t.accent } else { t.text }));
             if let Some(f) = f {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
                     let caps = [(f.sniff.is_some(), ic::EAR, "cap-sniff"), (f.sim.is_some(), ic::BROADCAST, "cap-sim"), (!f.write.is_empty(), ic::PENCIL_SIMPLE, "cap-write"), (!f.read.is_empty(), ic::EYE, "cap-read")];
-                    for (on, icon, k) in caps {
-                        let c = if on { t.secondary } else { crate::theme::blend(t.muted, t.bg, 0.6) };
-                        ui.label(RichText::new(icon).small().color(c)).on_hover_text(tr!(k));
+                    for (_, icon, k) in caps.into_iter().filter(|c| c.0) {
+                        ui.label(RichText::new(icon).small().color(t.muted)).on_hover_text(tr!(k));
                     }
                 });
             }
@@ -350,6 +373,24 @@ fn search_card(app: &mut App, ui: &mut egui::Ui, s: &HfSearch) {
     let t = app.t.clone();
     if s.uid.is_none() && s.valid.is_empty() {
         w::banner(ui, &t, t.muted, ic::CONTACTLESS_PAYMENT, &s.summary_es(), &tr!("hf-none-hint"), |_| {});
+        return;
+    }
+    // Con la familia abierta, su panel ya muestra la ficha completa: aquí
+    // basta una línea con el tipo y el UID.
+    if let Some(f) = app.hf.family.clone() {
+        ui.horizontal(|ui| {
+            let title = s.types.first().cloned().or_else(|| s.valid.first().cloned()).unwrap_or_else(|| tr!("card"));
+            ui.label(RichText::new(title).strong().color(t.text));
+            ui.label(RichText::new(s.uid.as_deref().unwrap_or("")).monospace().color(t.text));
+            for m in &s.magic {
+                ui.label(RichText::new(m.label()).small().color(t.hex_key_b));
+            }
+            ui.label(RichText::new(format!("{}  {}", ic::ARROW_RIGHT, family_label(&f))).color(t.muted));
+            if s.atqa.is_some() && ui.small_button(tr!("simulate-read")).clicked() {
+                app.sim.prefill_from_hf(s);
+                app.set_section(Section::Simulate);
+            }
+        });
         return;
     }
     crate::theme::card(ui, &t, |ui| {
@@ -457,12 +498,8 @@ pub fn family_panel_head(app: &mut App, ui: &mut egui::Ui, f: &Family) -> bool {
 pub fn family_panel_tail(app: &mut App, ui: &mut egui::Ui, f: &Family) {
     let prefix = f.prefix.clone();
     let def = crate::hf::def(&prefix);
-    if let Some(sn) = f.sniff.clone() {
-        view::sniff_card(app, ui, &sn, def.and_then(|d| d.trace));
-    }
+    context::panel(app, ui, &prefix, None);
     verify_card(app, ui, &prefix);
-    let sniff = f.sniff.clone().unwrap_or_default();
-    view::actions_section(app, ui, &prefix, &[sniff.as_str()]);
     if def.is_none_or(|d| d.batch) {
         batch::card(app, ui, &prefix, f);
     }

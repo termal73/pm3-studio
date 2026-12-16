@@ -418,6 +418,14 @@ impl E2e {
             steps.push((Section::Lf, theme, LangPref::Es, "lf-search"));
         }
         steps.push((Section::Hf, ThemePref::Dark, LangPref::En, "hf-dump"));
+        // [A] estados del área HF (paquete A)
+        for st in ["hf-actions", "hf-mfu"] {
+            for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
+                steps.push((Section::Hf, theme, LangPref::Es, st));
+            }
+            steps.push((Section::Hf, ThemePref::Dark, LangPref::En, st));
+        }
+        // [/A]
         steps.push((Section::Lf, ThemePref::Dark, LangPref::Es, "confirm"));
         steps.push((Section::Firmware, ThemePref::Dark, LangPref::Es, "flash"));
         steps.push((Section::Simulate, ThemePref::Cyber, LangPref::Es, "sim"));
@@ -466,6 +474,7 @@ impl E2e {
             app.fw.wizard = None;
             match state {
                 "hf-dump" => app.hf.load_demo(),
+                s if super::hf::e2e_prepare(app, s) => {} // [A]
                 "lf-search" => app.lf.load_demo(),
                 "flash" => super::firmware::demo_wizard(app),
                 "sim" => super::simulate::demo(app),

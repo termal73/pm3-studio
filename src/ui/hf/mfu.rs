@@ -5,7 +5,7 @@
 
 use super::view;
 use crate::ui::widgets as w;
-use crate::ui::{App, ToastKind};
+use crate::ui::App;
 use crate::hf::mfu::{self, Dump, Model};
 use crate::icons as ic;
 use crate::tr;
@@ -73,12 +73,11 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
         });
         ui.add_space(8.0);
     }
+    super::context::panel(app, ui, "hf mfu", None);
+    super::verify_card(app, ui, "hf mfu");
     dump_card(app, ui);
     pwd_card(app, ui);
     emu_card(app, ui);
-    view::sniff_card(app, ui, "hf 14a sniff", Some("14a"));
-    super::verify_card(app, ui, "hf mfu");
-    view::actions_section(app, ui, "hf mfu", &[]);
     super::all_commands(app, ui, "hf mfu");
 }
 

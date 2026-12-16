@@ -231,12 +231,13 @@ pub fn form(app: &mut App, ui: &mut egui::Ui, name: &str, title: &str, hint: &st
     ui.add_space(8.0);
 }
 
-fn form_body(app: &mut App, ui: &mut egui::Ui, cmd: &crate::commands::Command, kind: Kind) {
+pub fn form_body(app: &mut App, ui: &mut egui::Ui, cmd: &crate::commands::Command, kind: Kind) {
     let t = app.t.clone();
     let name = cmd.name.clone();
     if !app.hf.forms.contains_key(&name) {
         let mut st = crate::commands::FormState::for_command(cmd);
         prefill(app, cmd, &mut st);
+        super::context::prefill(app, cmd, &mut st);
         app.hf.forms.insert(name.clone(), st);
     }
     let st = app.hf.forms.get_mut(&name).expect("form");
@@ -323,55 +324,6 @@ pub fn write(app: &mut App, line: &str, name: &str, kind: Kind) {
     app.ask_confirm(title, format!("{body}\n\npm3 --> {line}"), vec![(line.to_string(), job)], typed);
 }
 
-/// Todas las órdenes del subárbol agrupadas por tipo, cada una con su
-/// formulario (se pinta solo al desplegarla). `skip` excluye las que el panel
-/// ya muestra con una tarjeta propia.
-pub fn actions_section(app: &mut App, ui: &mut egui::Ui, prefix: &str, skip: &[&str]) {
-    let t = app.t.clone();
-    let acts = crate::hf::actions::panel_actions(&app.catalog, prefix);
-    let mut groups: Vec<(Kind, Vec<String>)> = Vec::new();
-    for (n, k) in acts {
-        if skip.contains(&n.as_str()) || (prefix == "emv" && crate::hf::emv::hidden_from_panel(&n)) {
-            continue;
-        }
-        match groups.iter_mut().find(|g| g.0 == k) {
-            Some(g) => g.1.push(n),
-            None => groups.push((k, vec![n])),
-        }
-    }
-    if groups.is_empty() {
-        return;
-    }
-    w::subheading(ui, &t, &tr!("hf-actions-title"));
-    ui.label(RichText::new(tr!("hf-actions-hint")).color(t.muted));
-    ui.add_space(6.0);
-    for (k, names) in groups {
-        let col = match k {
-            Kind::Irreversible | Kind::Key => t.danger,
-            Kind::Write => t.warning,
-            Kind::Attack => t.hex_key_b,
-            _ => t.text,
-        };
-        egui::CollapsingHeader::new(RichText::new(format!("{}  ({})", tr!(k.key()), names.len())).strong().color(col)).id_salt(("hfgrp", prefix, k.key())).show(ui, |ui| {
-            if k == Kind::Attack {
-                ui.label(RichText::new(tr!("hf-attack-note")).small().color(t.muted));
-            }
-            for n in names {
-                let desc = app.catalog.get(&n).map(|c| c.description.lines().next().unwrap_or("").to_string()).unwrap_or_default();
-                egui::CollapsingHeader::new(RichText::new(&n).monospace()).id_salt(("hfact", &n)).show(ui, |ui| {
-                    if !desc.is_empty() {
-                        ui.label(RichText::new(&desc).small().color(t.muted));
-                    }
-                    if let Some(cmd) = app.catalog.get(&n).cloned() {
-                        form_body(app, ui, &cmd, k);
-                    }
-                });
-            }
-        });
-    }
-    ui.add_space(8.0);
-}
-
 /// Arranca una simulación desde la infraestructura de Simular.
 pub fn sim(app: &mut App, line: &str, name: &str) {
     app.sim.start(line.to_string(), name.to_string());
@@ -379,40 +331,28 @@ pub fn sim(app: &mut App, line: &str, name: &str) {
     app.set_section(Section::Simulate);
 }
 
-/// Tarjeta "Sniff → ver traza". Mientras no exista el visor de traza del
-/// paquete C, la traza se abre en la consola con `trace list -t <proto>`.
-pub fn sniff_card(app: &mut App, ui: &mut egui::Ui, sniff: &str, proto: Option<&str>) {
+/// Fila de sniff: detener el sniff en curso y abrir la traza. Mientras no
+/// exista el visor de traza del paquete C, la traza se abre en la consola con
+/// `trace list -t <proto>`.
+pub fn trace_row(app: &mut App, ui: &mut egui::Ui, proto: Option<&str>) {
     let t = app.t.clone();
-    crate::theme::card(ui, &t, |ui| {
-        ui.set_width(ui.available_width());
-        w::subheading(ui, &t, &tr!("hf-sniff-title"));
-        ui.label(RichText::new(tr!("hf-sniff-hint")).color(t.muted));
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            let sniffing = app.hf.busy.as_ref().is_some_and(|(_, s)| s == "sniff");
-            if sniffing {
-                if ui.button(format!("{}  {}", ic::STOP, tr!("stop"))).clicked()
-                    && let Some(s) = &app.session
-                {
-                    s.cancel();
-                }
-                ui.add(egui::Spinner::new().color(t.accent));
-            } else if app.catalog.get(sniff).is_some() {
-                let fam = crate::hf::subtree(sniff).unwrap_or_default();
-                if ui.add_enabled(app.connected() && !app.busy(), egui::Button::new(format!("{}  {}", ic::EAR, tr!("hf-sniff-start")))).on_hover_text(sniff).clicked() {
-                    start(app, sniff, &fam, "sniff");
-                }
+    ui.horizontal(|ui| {
+        if app.hf.busy.as_ref().is_some_and(|(_, s)| s == "sniff") {
+            if ui.button(format!("{}  {}", ic::STOP, tr!("stop"))).clicked()
+                && let Some(s) = &app.session
+            {
+                s.cancel();
             }
-            if let Some(p) = proto {
-                let cmd = format!("trace list -t {p}");
-                if ui.add_enabled(app.connected() && !app.busy(), egui::Button::new(format!("{}  {}", ic::TERMINAL_WINDOW, tr!("hf-trace-open")))).on_hover_text(&cmd).clicked() {
-                    app.run(&cmd, Job::Console);
-                    app.set_section(Section::Console);
-                }
+            ui.add(egui::Spinner::new().color(t.accent));
+        }
+        if let Some(p) = proto {
+            let cmd = format!("trace list -t {p}");
+            if ui.add_enabled(app.connected() && !app.busy(), egui::Button::new(format!("{}  {}", ic::TERMINAL_WINDOW, tr!("hf-trace-open")))).on_hover_text(&cmd).clicked() {
+                app.run(&cmd, Job::Console);
+                app.set_section(Section::Console);
             }
-        });
+        }
     });
-    ui.add_space(8.0);
 }
 
 /// Casilla obligatoria antes de un cambio de clave o contraseña: aviso rojo,

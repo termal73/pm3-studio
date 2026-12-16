@@ -165,7 +165,9 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(8.0);
     info_card(app, ui);
     autopwn_card(app, ui);
-    ui.add_space(12.0);
+    super::context::panel(app, ui, "hf mf", Some(export_tab));
+    view::verify_card_for(app, ui, "hf mf");
+    ui.add_space(4.0);
     ui.horizontal(|ui| {
         let open = !app.hf.dlg.is_open();
         if ui.add_enabled(open, egui::Button::new(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-dump")))).clicked() {
@@ -206,9 +208,6 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
         emu_card(app, ui);
     }
     ui.add_space(12.0);
-    view::sniff_card(app, ui, "hf 14a sniff", Some("mf"));
-    view::verify_card_for(app, ui, "hf mf");
-    view::actions_section(app, ui, "hf mf", &[]);
     super::all_commands(app, ui, "hf mf");
 }
 
@@ -483,6 +482,20 @@ fn emu_card(app: &mut App, ui: &mut egui::Ui) {
             }
         });
     });
+}
+
+/// Pestaña Exportar del panel contextual: el volcado abierto en cualquier
+/// formato (bin, eml, json, Flipper, MCT) o, sin volcado, cómo conseguirlo.
+fn export_tab(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    if app.hf.dump.is_none() {
+        ui.label(RichText::new(tr!("hf-export-none")).color(t.muted));
+        return;
+    }
+    if ui.add_enabled(!app.hf.dlg.is_open(), egui::Button::new(format!("{}  {}", ic::FLOPPY_DISK, tr!("save-as")))).clicked() {
+        save_dialog(app, ui.ctx());
+    }
+    view::flipper_note(ui, &t, crate::hf::Flipper::Full);
 }
 
 fn save_dialog(app: &mut App, ctx: &egui::Context) {
@@ -829,8 +842,8 @@ pub fn magic_panel(app: &mut App, ui: &mut egui::Ui) {
         });
     }
     ui.add_space(8.0);
+    super::context::panel(app, ui, "magic", None);
     view::verify_card_for(app, ui, "hf mf");
-    view::actions_section(app, ui, "magic", &[]);
 }
 
 #[cfg(test)]

@@ -352,3 +352,19 @@ hf-crash-title = pm3gui se cerró por un error
 hf-crash-body = La sesión anterior terminó con un fallo interno. El informe (sin claves ni datos de pago) está en:
     { $file }
     Adjúntalo al avisar del problema.
+
+## Panel contextual de acciones
+hf-ctx-title = Acciones
+hf-ctx-key = Clave
+hf-ctx-key-hint = hex, solo para esta sesión
+hf-ctx-keys-known = { $n } conocidas
+hf-ctx-refill = Rellenar de nuevo
+hf-ctx-refill-tip = Vuelve a rellenar los formularios con el UID y la clave actuales.
+hf-int-keys = Claves
+hf-int-read = Leer
+hf-int-write = Escribir
+hf-int-emulate = Emular
+hf-int-sniff = Escuchar
+hf-int-tools = Cálculo
+hf-int-export = Exportar
+hf-export-none = Sin volcado abierto. Vuelca la tarjeta o abre un fichero.
