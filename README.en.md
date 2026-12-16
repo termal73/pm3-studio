@@ -7,9 +7,9 @@
 <p align="center">A native desktop GUI for the <b>Proxmark3 Easy</b> and the Iceman/RRG client, on Windows and Linux.</p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/OWNER/pm3-studio" alt="License"></a>
-  <a href="https://github.com/OWNER/pm3-studio/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OWNER/pm3-studio/ci.yml?branch=main&label=CI" alt="CI"></a>
-  <a href="https://github.com/OWNER/pm3-studio/releases"><img src="https://img.shields.io/github/v/release/OWNER/pm3-studio?include_prereleases" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/termal73/pm3-studio" alt="License"></a>
+  <a href="https://github.com/termal73/pm3-studio/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/termal73/pm3-studio/ci.yml?branch=main&label=CI" alt="CI"></a>
+  <a href="https://github.com/termal73/pm3-studio/releases"><img src="https://img.shields.io/github/v/release/termal73/pm3-studio?include_prereleases" alt="Release"></a>
   <a href="#install"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue" alt="Platforms: Windows and Linux"></a>
   <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/rust-stable-orange?logo=rust" alt="Rust stable"></a>
 </p>
@@ -109,8 +109,8 @@ Encrypted data is flagged as unreadable without the operator's keys. Oyster: rec
 
 | OS | File | Requirements |
 |---|---|---|
-| Windows 10/11 x64 | [`pm3-studio.exe`](https://github.com/OWNER/pm3-studio/releases/latest/download/pm3-studio.exe) | None; no installer needed |
-| Linux x86_64 | [`pm3-studio-linux-x86_64`](https://github.com/OWNER/pm3-studio/releases/latest/download/pm3-studio-linux-x86_64) | glibc ≥ 2.35 (Ubuntu 22.04 or newer), X11 or Wayland |
+| Windows 10/11 x64 | [`pm3-studio.exe`](https://github.com/termal73/pm3-studio/releases/latest/download/pm3-studio.exe) | None; no installer needed |
+| Linux x86_64 | [`pm3-studio-linux-x86_64`](https://github.com/termal73/pm3-studio/releases/latest/download/pm3-studio-linux-x86_64) | glibc ≥ 2.35 (Ubuntu 22.04 or newer), X11 or Wayland |
 
 Every release ships `SHA256SUMS`. Check it with `sha256sum -c SHA256SUMS` (Linux) or `Get-FileHash pm3-studio.exe` (PowerShell).
 
@@ -134,7 +134,7 @@ After being added to the group, log out and back in.
 You need stable Rust (1.88 or newer, edition 2024).
 
 ```sh
-git clone https://github.com/OWNER/pm3-studio.git
+git clone https://github.com/termal73/pm3-studio.git
 cd pm3-studio
 cargo build --release
 ```
