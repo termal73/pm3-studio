@@ -25,6 +25,11 @@ pub struct Settings {
     pub remind_after: u64,
     pub setup_done: bool,
     pub preferred_port: Option<String>,
+    // [B]
+    /// Forzado manual del puerto (casos raros); desactivado por defecto.
+    pub port_override_on: bool,
+    pub port_override: String,
+    // [/B]
 }
 
 impl Default for Settings {
@@ -44,6 +49,10 @@ impl Default for Settings {
             remind_after: 0,
             setup_done: false,
             preferred_port: None,
+            // [B]
+            port_override_on: false,
+            port_override: String::new(),
+            // [/B]
         }
     }
 }

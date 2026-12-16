@@ -327,16 +327,22 @@ fn quick(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         app.sim.quick_vals.insert(prefix.to_string(), v.clone());
-        match crate::lf::validate(p.fields(), &v).and_then(|ok| p.encode(&ok).map(|_| ok).map_err(|e| vec![(String::new(), e)])) {
-            Ok(ok) => {
-                let a = p.sim_args(&ok);
-                Some((format!("{prefix} sim {a}").trim().to_string(), format!("{prefix} sim")))
-            }
-            Err(errs) => {
-                for (_, e) in errs {
-                    ui.label(RichText::new(e).small().color(t.danger));
+        // Sin errores mientras falte un campo obligatorio por rellenar.
+        let blank = p.fields().iter().any(|f| f.default.is_empty() && f.kind != crate::lf::FieldKind::Flag && v.get(f.id).is_none_or(|x| x.trim().is_empty()));
+        if blank {
+            None
+        } else {
+            match crate::lf::validate(p.fields(), &v).and_then(|ok| p.encode(&ok).map(|_| ok).map_err(|e| vec![(String::new(), e)])) {
+                Ok(ok) => {
+                    let a = p.sim_args(&ok);
+                    Some((format!("{prefix} sim {a}").trim().to_string(), format!("{prefix} sim")))
                 }
-                None
+                Err(errs) => {
+                    for (_, e) in errs {
+                        ui.label(RichText::new(e).small().color(t.danger));
+                    }
+                    None
+                }
             }
         }
     } else {

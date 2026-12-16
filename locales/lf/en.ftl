@@ -385,3 +385,14 @@ flp-other-proto = The file is for another protocol
 flp-no-export = Flipper does not support this protocol: it cannot be exported.
 flp-damaged = damaged or incomplete file
 flp-unreadable = cannot read the file
+
+## Port (port-)
+port-connected = Proxmark3 connected on { $port }
+port-connecting = Connecting to { $port }…
+port-label = Proxmark3 on { $port }
+port-label-rev = Proxmark3 { $rev } on { $port }
+port-label-serial = Proxmark3 { $serial } on { $port }
+port-several = { $n } Proxmark3 connected
+port-override = Force a specific port
+port-override-hint = Only for edge cases: the Proxmark3 is normally detected over USB on its own.
+port-override-active = port forced in Settings

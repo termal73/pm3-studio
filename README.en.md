@@ -70,3 +70,22 @@ Build: `cargo build --release` (Rust 1.88 or later, edition 2024).
 - Flipper: MIFARE Classic `.nfc` import/export only; `.rfid`, `.picopass` and Ultralight/NTAG import are not done.
 - No transit-card decoders.
 - Python does not work in the proxmarkbuilds Windows build.
+
+<!-- [B] -->
+## LF, Flipper, batch mode, keys and port
+
+- **Per-protocol LF panels** (HID, EM4100, Indala, AWID, FDX-B, ioProx, Paradox, Viking, Keri, Gallagher, NexWatch, PAC, Securakey, Noralsy, Jablotron, Presco, Visa2000, Motorola, Cotag, IDTECK, Nedap, G-Prox II, Destron, Pyramid, TI, Trovan): decoded fields and printed numbers, validated encoder, clone to T5577/Q5/EM4305 in three steps (detect, write, verify by reading back), emulation, reader testing with safeguards, batch and Flipper `.rfid`. Each panel also has "All commands" for the protocol with its safeguards.
+- **Memory chips**: full T5577 (status, blocks with `.bin`/`.json` export/import and restore to card, block 0 by field, password, recovery, wipe), EM4x05/4x50/4x70, Hitag 2/S/µ (default password 4D494B52), PCF7931. ZX8211 is listed as not available in this build.
+- **Protected writes**: confirmation before writing, "I have saved the password/key" when changing them, typing "IRREVERSIBLE" for OTP and locks, and a read-back check at the end.
+- **Flipper Zero**: import `.rfid`, `.nfc` and `.picopass` by folder, files or drag and drop, with a per-file result (imported, partial or unsupported and why) and actions (write, emulate, export).
+- **Batch mode**: consecutive reads into a table exportable as CSV.
+- **Saved keys** (Settings): per-family store under `keys/`; the app never ships, downloads or guesses keys.
+- **Simulate**: quick forms for EM4100, HID, FDX-B and ISO 14443-A (ATQA/SAK as the firmware sets them).
+- **Port**: detection by VID/PID (bootloader included), "Proxmark3 connected on COM6", a picker with readable names only when several are connected, the choice remembered by serial number, the same device followed when its port changes, `/dev/serial/by-id` on Linux and a manual override in Settings (off by default).
+
+### Credits
+
+- Flipper Zero formats per `documentation/file_formats/NfcFileFormats.md` and `LfRfidFileFormat.md` in flipperdevices/flipperzero-firmware (GPL-3.0), commit 430e9978c6e744e58a19f50d28df90b85cf31612.
+- `.picopass` format per `picopass_device.c` in bettse/picopass (GPL-3.0), commit 793e4e6d15a4a9675aa683ca638872c4c01ef8a7.
+- LF protocol encoding, Wiegand formats, T55xx, Hitag and USB descriptors per the RfidResearchGroup/proxmark3 client and firmware (GPL-3.0), commit da509461b734a61994f8e430e3151e9084bf9718.
+<!-- /[B] -->

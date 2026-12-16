@@ -42,7 +42,9 @@ pub fn title_bar(app: &mut App, ui: &mut egui::Ui) {
             ));
             p.text(Pos2::new(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, "pm3gui", FontId::new(13.5, t.heading_family()), t.text);
             let status = if app.connected() {
-                app.port.clone().unwrap_or_default()
+                // [B]
+                tr!("port-connected", port = app.port.clone().unwrap_or_default())
+                // [/B]
             } else if app.session.is_some() {
                 tr!("status-connecting")
             } else {
