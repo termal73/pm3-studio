@@ -60,13 +60,26 @@ Build: `cargo build --release` (Rust 1.88 or later, edition 2024).
 
 **Visual review without touching the desktop.** `PM3GUI_E2E=1` walks every section in all themes and both languages and saves screenshots of its own window via `ViewportCommand::Screenshot` (`PM3GUI_E2E_DIR`, `PM3GUI_E2E_ONLY=<section>`). It uses demo mode unless `PM3GUI_E2E_REAL=1`, which talks to the real device with read-only commands only.
 
+<!-- [A] -->
+## HF families
+
+Each HF family has its own panel with the decoded card summary, a memory map with roles (UID, configuration, keys, locks, OTP, signature), actions grouped by intent (read, write, keys, irreversible, simulate, sniff) with the matching confirmation, and import/export in the client's and Flipper's formats where they exist.
+
+- **MIFARE Classic** (Mini/1K/2K/4K), **NTAG/Ultralight**, **NTAG 424 DNA** (local SUN verification per AN12196 and an SDM setup wizard), **DESFire** EV1/EV2/EV3/Light (product from GetVersion, application and file explorer with plain-language rights, AID names from the client), **MIFARE Plus** (security level and variant), **iCLASS** (Legacy/SR/SE, SIO), **ISO 15693** (manufacturer, SLIX/SLIX2, AFI), **FeliCa** (systems, services, Lite-S), **LEGIC prime** (segments), **ISO 14443-B** and SRIX/ST25TB, **Topaz**, **CIPURSE**, **Fudan**, **Thinfilm** (NFC Barcode composer for simulation), **LTO-CM**, **Gallagher** and **SEOS** (info only).
+- **Magic cards**: detected generation and its own commands with strong warnings.
+- **EMV**: PAN, track 2 and cardholder masked in the summary, the console and reports; "Show" lasts for the session only. No batch export and no simulation.
+- **14a APDU console** with ISO 7816 SW and BER-TLV decoding.
+- What the Easy or the client can't do is stated in the panel (DESFire/Plus SL3/CIPURSE without keys, SEOS without a SAM, no smartcard slot).
+
+**Credits.** Formats and decoders based on the RfidResearchGroup/proxmark3 client (Iceman, GPL-3.0), Flipper Zero file formats (flipperdevices, GPL-3.0), NXP application notes (AN12196 SUN, AN10787 MAD) and the client's DESFire AID catalogue.
+<!-- /[A] -->
+
 ## Tests
 
 `cargo test`: parsers for `hw version`, `hw tune`, `lf search`, `hf search` with real captured output, MIFARE (access bits, 1K/4K sector maps, value blocks), export/import round trips, real flashing logs, updates, settings, themes (contrast), i18n (key parity, plurals, used keys defined, no untranslated strings) and command-catalogue coverage.
 
 ## Limits
 
-- No bespoke panels per HF family (DESFire, iClass, NTAG/NDEF, ISO 15693, FeliCa, LEGIC, MIFARE Plus, EMV, SEOS, Hitag…): they get the generic catalogue-driven panel with reads, simulation, limits notes and all their commands, but no dedicated decoders.
 - Flipper: MIFARE Classic `.nfc` import/export only; `.rfid`, `.picopass` and Ultralight/NTAG import are not done.
 - No transit-card decoders.
 - Python does not work in the proxmarkbuilds Windows build.
