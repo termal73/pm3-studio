@@ -209,24 +209,6 @@ pub fn responses(lines: &[String]) -> Vec<Vec<u8>> {
     out
 }
 
-/// Peticiones APDU registradas (`>>> hex` / `>>>> 00 A4 …`).
-pub fn requests(lines: &[String]) -> Vec<Vec<u8>> {
-    let mut out = Vec::new();
-    for l in lines {
-        let s = crate::ansi::strip_level(l).trim();
-        if s.starts_with(">>>") {
-            let rest = s.trim_start_matches('>');
-            let h: String = rest.split_whitespace().take_while(|t| t.chars().all(|c| c.is_ascii_hexdigit())).collect();
-            if let Some(b) = crate::hf::unhex(&h)
-                && b.len() >= 4
-            {
-                out.push(b);
-            }
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

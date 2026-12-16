@@ -209,18 +209,18 @@ impl Dump {
             };
         }
         for i in self.sio_blocks() {
-            m.roles[i] = Role::Signature;
+            if let Some(r) = m.roles.get_mut(i) {
+                *r = Role::Signature;
+            }
         }
         if matches!(self.kind(), Kind::Legacy | Kind::Sr) {
-            for i in 6..10.min(self.blocks.len()) {
-                m.roles[i] = Role::Hidden;
-            }
+            m.roles.iter_mut().take(10).skip(6).for_each(|r| *r = Role::Hidden);
         }
         // Bloqueo de escritura: byte 3 de la configuración (bit 0x80 = sin bloqueos).
         if let Some(c) = self.block(1) {
             let wl = c[3];
-            for i in 6..13.min(self.blocks.len()) {
-                m.locked[i] = wl & 0x80 == 0 || wl & (1 << (i - 6)) == 0;
+            for (i, l) in m.locked.iter_mut().enumerate().take(13).skip(6) {
+                *l = wl & 0x80 == 0 || wl & (1 << (i - 6)) == 0;
             }
         }
         m

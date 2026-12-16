@@ -94,10 +94,10 @@ pub fn parse_info(lines: &[String]) -> Info {
             i.pmm = leading_hex(r);
         } else if let Some(r) = after(s, "IC code") {
             i.ic_text = r.split_once('(').map(|x| x.1.trim_end_matches(')').trim().to_string());
-        } else if let Some(r) = after(s, "System Code") {
-            if let Ok(c) = u16::from_str_radix(r.get(..4).unwrap_or(""), 16) {
-                i.systems.push((c, None));
-            }
+        } else if let Some(r) = after(s, "System Code")
+            && let Ok(c) = u16::from_str_radix(r.get(..4).unwrap_or(""), 16)
+        {
+            i.systems.push((c, None));
         }
     }
     i.systems.extend(parse_syscodes(lines));
@@ -152,7 +152,7 @@ impl Info {
     }
 
     pub fn is_lite(&self) -> bool {
-        self.pmm.len() >= 2 && matches!(self.pmm[1], 0xF0 | 0xF1 | 0xF2)
+        self.pmm.len() >= 2 && matches!(self.pmm[1], 0xF0..=0xF2)
     }
 }
 
@@ -164,10 +164,6 @@ impl Info {
 pub struct Attr(pub u8);
 
 impl Attr {
-    /// Lectura sin autenticación (bit 0).
-    pub fn public(self) -> bool {
-        self.0 & 0x01 != 0
-    }
     pub fn purse(self) -> bool {
         self.0 & 0x10 != 0
     }
@@ -441,10 +437,10 @@ mod tests {
     #[test]
     fn service_attrs_and_dump() {
         assert_eq!(Attr(0x0B).kind(), "hf-felica-random-ro");
-        assert!(Attr(0x0B).public());
+        assert!(Attr(0x0B).0 & 1 != 0);
         assert_eq!(Attr(0x0F).kind(), "hf-felica-cyclic-ro");
         assert_eq!(Attr(0x17).kind(), "hf-felica-purse-ro");
-        assert!(!Attr(0x10).public());
+        assert!(Attr(0x10).0 & 1 == 0);
         let d = parse_dump(&lines(
             "[+] Service 090F | Public  | Cyclic | Read Only  |\n\
 [+]  block | data  \n\

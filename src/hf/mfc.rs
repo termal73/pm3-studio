@@ -256,9 +256,12 @@ pub fn phase_attack(phase: &str) -> Option<&'static str> {
 /// Entrada de un directorio MAD: (sector, código de aplicación).
 pub type MadEntry = (usize, u16);
 
+/// (versión, entradas MAD1, CRC1 correcto, MAD2 con su CRC).
+pub type Mad = (u8, Vec<MadEntry>, bool, Option<(Vec<MadEntry>, bool)>);
+
 /// MAD v1 (sector 0, bloques 1–2) y v2 (sector 16, bloques 64–66) del volcado.
 /// Devuelve (versión, entradas, CRC correcto) o `None` si el GPB no marca MAD.
-pub fn mad(d: &Dump) -> Option<(u8, Vec<MadEntry>, bool, Option<(Vec<MadEntry>, bool)>)> {
+pub fn mad(d: &Dump) -> Option<Mad> {
     let gpb = d.blocks.get(3)?[9];
     if gpb & 0x80 == 0 {
         return None;
@@ -272,8 +275,8 @@ pub fn mad(d: &Dump) -> Option<(u8, Vec<MadEntry>, bool, Option<(Vec<MadEntry>, 
     let crc1 = mad_crc(&raw1[1..]) == raw1[0];
     let v2 = if ver == 2 && d.blocks.len() > 66 {
         let mut raw2 = Vec::new();
-        for b in 64..67 {
-            raw2.extend_from_slice(&d.blocks[b]);
+        for b in &d.blocks[64..67] {
+            raw2.extend_from_slice(b);
         }
         // raw2[0] = CRC, raw2[1] = info; 23 AIDs para los sectores 17–39.
         let e2: Vec<MadEntry> = (0..23).map(|i| (17 + i, u16::from_le_bytes([raw2[2 + i * 2], raw2[3 + i * 2]]))).filter(|(s, _)| *s < d.sectors()).collect();

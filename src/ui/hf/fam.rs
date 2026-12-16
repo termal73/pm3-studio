@@ -658,7 +658,6 @@ fn thinfilm(app: &mut App, ui: &mut egui::Ui) {
     crate::theme::card(ui, &t, |ui| {
         ui.set_width(ui.available_width());
         w::subheading(ui, &t, &tr!("hf-tf-compose"));
-        ui.label(RichText::new(tr!("hf-tf-readonly")).small().color(t.muted));
         ui.add(egui::TextEdit::singleline(&mut app.hf.fam.tf_url).hint_text("https://www.example.com").desired_width(f32::INFINITY).font(egui::TextStyle::Monospace)); // i18n-ok: ejemplo de URL
         let url = app.hf.fam.tf_url.trim().to_string();
         if url.is_empty() {
@@ -667,7 +666,7 @@ fn thinfilm(app: &mut App, ui: &mut egui::Ui) {
         match s::encode_url(&url) {
             Ok(d) => {
                 let full = s::with_crc(&d);
-                w::kv(ui, &t, &tr!("hf-f-raw"), &crate::hf::hex_spaced(&full), true);
+                view::card_view(ui, &t, &s::thinfilm_card(&full), "tf-preview");
                 let line = format!("hf thinfilm sim -d {}", hex(&d));
                 ui.label(RichText::new(format!("pm3 --> {line}")).monospace().small().color(t.muted));
                 let ok = app.connected() && !app.busy();

@@ -31,8 +31,6 @@ pub struct HfState {
     pub searching: bool,
     pub family: Option<String>,
     pub filter: String,
-    pub results: HashMap<String, Vec<String>>,
-    pub reading: Option<String>,
     pub autopwn: Autopwn,
     pub dump: Option<Dump>,
     pub original: Option<Dump>,
@@ -91,8 +89,6 @@ pub fn e2e_prepare(app: &mut App, state: &str) -> bool {
     true
 }
 
-pub const PINNED: [&str; 6] = ["hf mf", "hf mfu", "hf iclass", "hf mfdes", "hf 15", "magic"];
-
 #[derive(Clone, Debug)]
 pub struct Family {
     pub prefix: String,
@@ -142,11 +138,6 @@ impl HfState {
                     self.family = Some(f.to_string());
                 }
                 self.search = Some(s);
-                None
-            }
-            Job::HfRead(f) => {
-                self.reading = None;
-                self.results.insert(f.clone(), lines.iter().map(|l| crate::ansi::strip_level(l).to_string()).filter(|l| !l.trim().is_empty()).collect());
                 None
             }
             Job::MagicProbe => {
@@ -274,11 +265,6 @@ pub fn family_label(prefix: &str) -> String {
         return tr!("hf-fam-magic");
     }
     crate::hf::def(prefix).map(|d| d.label.to_string()).unwrap_or_else(|| prefix.trim_start_matches("hf ").to_uppercase())
-}
-
-/// Clave i18n del panel de límites honestos (compatibilidad con el resto de la app).
-pub fn limits_key(prefix: &str) -> Option<&'static str> {
-    crate::hf::def(prefix).and_then(|d| d.limits)
 }
 
 fn term_tip(term: &str) -> String {

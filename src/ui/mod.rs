@@ -94,7 +94,6 @@ pub enum Job {
     HwTune,
     LfSearch,
     LfRead(String),
-    HfRead(String),
     T55Detect,
     T55Dump,
     HfSearch,
@@ -481,7 +480,7 @@ impl App {
                 self.device.tune = crate::parse::hw::parse_hw_tune(&lines);
             }
             Job::LfSearch | Job::LfRead(_) | Job::T55Detect | Job::T55Dump => self.lf.on_done(&kind, &lines),
-            Job::HfSearch | Job::HfRead(_) | Job::Autopwn | Job::MagicProbe => {
+            Job::HfSearch | Job::Autopwn | Job::MagicProbe => {
                 let msg = self.hf.on_done(&kind, &lines);
                 if kind == Job::Autopwn {
                     self.dumps.refresh();

@@ -2,13 +2,13 @@
 //! roles, botones de orden, formularios con confirmación, sniff → traza,
 //! límites honestos, guardado de volcados y comprobación de clave guardada.
 
-use crate::ui::widgets as w;
-use crate::ui::{App, Job, Section, ToastKind};
 use crate::hf::actions::Kind;
 use crate::hf::{Card, HfJob, Mem, Role, Tone};
 use crate::icons as ic;
 use crate::theme::{Tokens, blend};
 use crate::tr;
+use crate::ui::widgets as w;
+use crate::ui::{App, Job, Section, ToastKind};
 use eframe::egui::{self, Color32, RichText};
 
 pub fn tone(t: &Tokens, x: Tone) -> Color32 {
@@ -353,59 +353,6 @@ pub fn trace_row(app: &mut App, ui: &mut egui::Ui, proto: Option<&str>) {
             }
         }
     });
-}
-
-/// Casilla obligatoria antes de un cambio de clave o contraseña: aviso rojo,
-/// clave nueva visible, generador y "He guardado la clave".
-pub fn key_change_gate(ui: &mut egui::Ui, t: &Tokens, new_key: &mut String, bytes: usize, saved: &mut bool, pwd: bool) -> bool {
-    w::banner(ui, t, t.danger, ic::WARNING, &tr!(if pwd { "hf-pwd-change-title" } else { "hf-key-change-title" }), &tr!(if pwd { "hf-pwd-change-body" } else { "hf-key-change-body" }), |_| {});
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(tr!(if pwd { "hf-new-pwd" } else { "hf-new-key" })).color(t.muted));
-        ui.add(egui::TextEdit::singleline(new_key).font(egui::TextStyle::Monospace).desired_width(bytes as f32 * 19.0 + 20.0));
-        if ui.button(format!("{}  {}", ic::SPARKLE, tr!("hf-keygen"))).on_hover_text(tr!("hf-keygen-tip")).clicked() {
-            *new_key = random_hex(bytes);
-            *saved = false;
-        }
-        if ui.small_button(ic::COPY).on_hover_text(tr!("copy-hex")).clicked() {
-            ui.ctx().copy_text(new_key.clone());
-        }
-    });
-    let valid = crate::hf::unhex(new_key).is_some_and(|b| b.len() == bytes);
-    if !valid {
-        ui.label(RichText::new(tr!("hf-key-len", n = bytes)).small().color(t.danger));
-    }
-    ui.checkbox(saved, RichText::new(tr!(if pwd { "hf-pwd-saved" } else { "hf-key-saved" })).strong().color(t.danger));
-    valid && *saved
-}
-
-/// Clave aleatoria a partir del reloj y la dirección de pila (no criptográfica
-/// en sentido estricto, pero suficiente para no reutilizar claves de ejemplo).
-pub fn random_hex(bytes: usize) -> String {
-    use std::collections::hash_map::RandomState;
-    use std::hash::{BuildHasher, Hasher};
-    let mut out = Vec::with_capacity(bytes);
-    while out.len() < bytes {
-        let mut h = RandomState::new().build_hasher();
-        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
-        h.write_usize(out.len());
-        out.extend_from_slice(&h.finish().to_le_bytes());
-    }
-    out.truncate(bytes);
-    crate::hf::hex(&out)
-}
-
-/// Campo de clave manual (sin persistir) con su tipo.
-pub fn key_field(ui: &mut egui::Ui, t: &Tokens, label: &str, key: &mut String, bytes: &[usize]) -> bool {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(label).color(t.muted));
-        ui.add(egui::TextEdit::singleline(key).font(egui::TextStyle::Monospace).hint_text(tr!("hf-key-hint", n = bytes.iter().map(|b| b.to_string()).collect::<Vec<_>>().join("/"))).desired_width(330.0));
-    });
-    let ok = key.trim().is_empty() || crate::hf::unhex(key).is_some_and(|b| bytes.contains(&b.len()));
-    if !ok {
-        ui.label(RichText::new(tr!("hf-key-len", n = bytes[0])).small().color(t.danger));
-    }
-    ok
 }
 
 /// Contenido pendiente de guardar mientras el diálogo está abierto.

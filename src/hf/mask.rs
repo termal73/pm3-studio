@@ -19,7 +19,7 @@ pub fn luhn_ok(digits: &str) -> bool {
         return false;
     }
     let sum: u32 = d.iter().rev().enumerate().map(|(i, &x)| if i % 2 == 1 { if x * 2 > 9 { x * 2 - 9 } else { x * 2 } } else { x }).sum();
-    sum % 10 == 0
+    sum.is_multiple_of(10)
 }
 
 /// `•••• •••• •••• 1234` a partir de un PAN.

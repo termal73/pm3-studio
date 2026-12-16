@@ -35,15 +35,6 @@ hf-smart-body = La Proxmark3 Easy no tiene ranura de tarjeta inteligente: las ó
 ## Acciones agrupadas
 hf-actions-title = Órdenes de la familia
 hf-actions-hint = Todas las órdenes de este subárbol con su formulario. Escrituras con confirmación y relectura.
-hf-grp-read = Lectura
-hf-grp-write = Escritura
-hf-grp-key = Claves y contraseñas
-hf-grp-irreversible = Irreversibles
-hf-grp-emulator = Memoria del emulador
-hf-grp-sim = Simulación
-hf-grp-sniff = Sniff
-hf-grp-attack = Recuperación de claves
-hf-grp-offline = Cálculo local
 hf-attack-note = Solo en tarjetas tuyas o con permiso del propietario.
 hf-confirm-write-title = Escribir con { $cmd }
 hf-confirm-irrev-title = { $cmd } es irreversible

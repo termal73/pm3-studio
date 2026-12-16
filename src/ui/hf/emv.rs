@@ -4,11 +4,11 @@
 //! biblioteca es opcional y enmascarado; los datos completos piden un aviso.
 
 use super::view;
-use crate::ui::widgets as w;
-use crate::ui::{App, ToastKind};
 use crate::hf::emv::{self, Read};
 use crate::icons as ic;
 use crate::tr;
+use crate::ui::widgets as w;
+use crate::ui::{App, ToastKind};
 use eframe::egui::{self, RichText};
 
 #[derive(Default)]
@@ -61,7 +61,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
         ui.label(RichText::new(tr!("hf-emv-flow-hint")).color(t.muted));
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
-            view::run_primary(app, ui, &format!("1 · PPSE"), "emv pse -s -k -a", "emv", "pse");
+            view::run_primary(app, ui, "1 · PPSE", "emv pse -s -k -a", "emv", "pse");
             let aids = app.hf.emv.read.aids.clone();
             for (aid, label, _) in aids {
                 let h = crate::hf::hex(&aid);

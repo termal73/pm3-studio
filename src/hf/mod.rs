@@ -45,7 +45,7 @@ pub fn hex_spaced(b: &[u8]) -> String {
 /// Hex con o sin espacios/dos puntos → bytes. `None` si no es hex par.
 pub fn unhex(s: &str) -> Option<Vec<u8>> {
     let c: String = s.chars().filter(|c| !c.is_whitespace() && *c != ':' && *c != '-').collect();
-    if c.len() % 2 != 0 || !c.chars().all(|x| x.is_ascii_hexdigit()) {
+    if !c.len().is_multiple_of(2) || !c.chars().all(|x| x.is_ascii_hexdigit()) {
         return None;
     }
     (0..c.len()).step_by(2).map(|i| u8::from_str_radix(&c[i..i + 2], 16).ok()).collect()
@@ -157,9 +157,6 @@ impl Card {
     pub fn badge_raw(&mut self, s: impl Into<String>, t: Tone) {
         self.badges.push(Badge { text: Label::Raw(s.into()), tone: t });
     }
-    pub fn get(&self, k: &'static str) -> Option<&str> {
-        self.fields.iter().find(|f| f.label == Label::Key(k)).map(|f| f.value.as_str())
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -235,21 +232,6 @@ impl Mem {
     pub fn known(&self) -> usize {
         self.blocks.iter().filter(|b| b.is_some()).count()
     }
-    /// Todos los bytes en orden (los desconocidos como 00).
-    pub fn bytes(&self) -> Vec<u8> {
-        self.blocks.iter().flat_map(|b| b.clone().unwrap_or_else(|| vec![0; self.block_size])).collect()
-    }
-    pub fn from_bytes(block_size: usize, data: &[u8]) -> Mem {
-        let rows: Vec<(usize, Vec<u8>, bool)> = data.chunks(block_size).enumerate().filter(|(_, c)| c.len() == block_size).map(|(i, c)| (i, c.to_vec(), false)).collect();
-        Mem::from_rows(block_size, &rows)
-    }
-    pub fn set_role(&mut self, r: std::ops::Range<usize>, role: Role) {
-        for i in r {
-            if let Some(x) = self.roles.get_mut(i) {
-                *x = role;
-            }
-        }
-    }
 }
 
 /// Tabla de bloques del cliente: `  0/0x00 | 04 A1 B2 C3 | 0 | ....` o
@@ -278,12 +260,6 @@ pub fn parse_block_table(lines: &[String]) -> Vec<(usize, Vec<u8>, bool)> {
 /// Pares `Clave..... valor` / `Clave: valor` de la salida.
 pub fn kv_lines(lines: &[String]) -> Vec<(String, String)> {
     lines.iter().filter_map(|l| crate::parse::kv(strip_level(l))).filter(|(k, v)| !k.is_empty() && !v.is_empty() && k.len() < 48).collect()
-}
-
-/// Valor de la primera clave que empiece por `key` (sin distinguir mayúsculas).
-pub fn kv_get(lines: &[String], key: &str) -> Option<String> {
-    let k = key.to_lowercase();
-    kv_lines(lines).into_iter().find(|(a, _)| a.to_lowercase().starts_with(&k)).map(|(_, v)| v)
 }
 
 /// UID en hex agrupado de una línea `UID: 04 A1 ...` (o seguido).
@@ -477,16 +453,6 @@ pub fn subtree(name: &str) -> Option<String> {
         Some("emv" | "nfc" | "smart") if w.len() >= 2 => Some(w[0].to_string()),
         _ => None,
     }
-}
-
-/// ¿Existe la orden en la build? Para activar funciones desde el catálogo.
-pub fn has(cat: &crate::commands::Catalog, name: &str) -> bool {
-    cat.get(name).is_some()
-}
-
-/// ¿La orden admite la opción `flag` (`--4k`, `-t`…)?
-pub fn has_opt(cat: &crate::commands::Catalog, name: &str, flag: &str) -> bool {
-    cat.get(name).is_some_and(|c| c.options.iter().any(|o| o.long.as_deref() == Some(flag) || o.short.as_deref() == Some(flag)))
 }
 
 /// Familia a la que saltar tras `hf search`, según lo que haya visto el cliente.

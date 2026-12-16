@@ -35,15 +35,6 @@ hf-smart-body = The Proxmark3 Easy has no smart card slot: smart commands only w
 ## Grouped actions
 hf-actions-title = Family commands
 hf-actions-hint = Every command in this subtree with its form. Writes ask for confirmation and are read back.
-hf-grp-read = Read
-hf-grp-write = Write
-hf-grp-key = Keys and passwords
-hf-grp-irreversible = Irreversible
-hf-grp-emulator = Emulator memory
-hf-grp-sim = Simulation
-hf-grp-sniff = Sniff
-hf-grp-attack = Key recovery
-hf-grp-offline = Local calculation
 hf-attack-note = Only on your own cards or with the owner's permission.
 hf-confirm-write-title = Write with { $cmd }
 hf-confirm-irrev-title = { $cmd } is irreversible

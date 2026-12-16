@@ -260,9 +260,6 @@ impl Sdm {
     pub fn enc_file(&self) -> bool {
         self.options & 0x10 != 0
     }
-    pub fn ascii(&self) -> bool {
-        self.options & 0x01 != 0
-    }
     /// Nombre (clave i18n) de cada desplazamiento, en el orden de la tarjeta
     /// (AN12196 tabla 6 y `ntag424_build_file_settings_cmd` del cliente).
     pub fn offset_names(&self) -> Vec<&'static str> {
@@ -523,11 +520,11 @@ mod tests {
         assert_eq!((f.file, f.size, f.comm()), (2, 256, Comm::Plain));
         assert_eq!((f.read(), f.write(), f.rw(), f.change()), (0x0E, 0, 0, 0));
         let s = f.sdm.as_ref().unwrap();
-        assert!(s.uid_mirror() && s.ctr_mirror() && s.ascii() && !s.enc_file());
+        assert!(s.uid_mirror() && s.ctr_mirror() && s.options & 0x01 != 0 && !s.enc_file());
         assert_eq!((s.meta_read(), s.file_read(), s.ctr_ret()), (2, 1, 1));
         assert_eq!(s.offset_names(), vec!["hf-sdm-picc-off", "hf-sdm-macin-off", "hf-sdm-mac-off"]);
         assert_eq!(s.data, vec![0x20, 0x43, 0x43]);
-        assert!(card(&[f.clone()]).badges.iter().any(|b| b.tone == Tone::Good));
+        assert!(card(std::slice::from_ref(f)).badges.iter().any(|b| b.tone == Tone::Good));
     }
 
     /// La plantilla de AN12196 da los desplazamientos 0x20 / 0x43 del ejemplo.

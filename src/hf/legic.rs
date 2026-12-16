@@ -233,9 +233,7 @@ impl Decoded {
         for s in &self.segments {
             m.roles[s.offset / 16] = Role::Config;
             let (from, to) = (s.offset + 5, s.offset + 5 + usize::from(s.wrp));
-            for r in from / 16..to.div_ceil(16).min(rows) {
-                m.locked[r] = to > from;
-            }
+            m.locked.iter_mut().take(to.div_ceil(16).min(rows)).skip(from / 16).for_each(|l| *l = to > from);
         }
         m
     }

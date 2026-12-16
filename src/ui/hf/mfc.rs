@@ -3,10 +3,8 @@
 //! progreso por sector, editor por sectores plegables, MAD v1/v2, escritura,
 //! emulador/simulación y todas las órdenes del subárbol con su formulario.
 
-use super::view;
-use crate::ui::widgets as w;
 use super::HfState;
-use crate::ui::{App, Job, ToastKind};
+use super::view;
 use crate::export::{self, Format};
 use crate::hf::mfc as core;
 use crate::icons as ic;
@@ -14,6 +12,8 @@ use crate::mifare::{self, Dump};
 use crate::parse::hf::{AutopwnEvent, Magic, MfcSize};
 use crate::theme::blend;
 use crate::tr;
+use crate::ui::widgets as w;
+use crate::ui::{App, Job, ToastKind};
 use eframe::egui::{self, RichText};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -546,7 +546,13 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
                 for s in 0..d.sectors() {
                     let sel = s == app.hf.sel_sector;
                     let ok = d.access(s).is_ok();
-                    let txt = RichText::new(format!("{s:02}")).monospace().color(if sel { t.on_accent } else if ok { t.text } else { t.danger });
+                    let txt = RichText::new(format!("{s:02}")).monospace().color(if sel {
+                        t.on_accent
+                    } else if ok {
+                        t.text
+                    } else {
+                        t.danger
+                    });
                     let b = egui::Button::new(txt).fill(if sel { t.accent } else { t.raised }).min_size(egui::vec2(30.0, 24.0));
                     if ui.add(b).clicked() {
                         app.hf.sel_sector = s;
@@ -788,7 +794,6 @@ fn write_temp(app: &mut App, d: &Dump) -> Option<(PathBuf, PathBuf)> {
     Some((dump, keys))
 }
 
-
 /// Panel fijado "Tarjetas mágicas": detección y órdenes por generación.
 pub fn magic_panel(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
@@ -803,7 +808,8 @@ pub fn magic_panel(app: &mut App, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             view::run_primary(app, ui, &format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("hf-mf-info")), "hf mf info", "hf mf", "info");
             // i18n-ok: nombres de generación de tarjetas mágicas
-            const GENS: [(&str, &str, &str); 4] = [("gen1a", "hf mf cgetblk --blk 0", "cgetblk"), ("gen3", "hf mf info", "info"), ("gen4 GTU", "hf mf ginfo", "ginfo"), ("GDM", "hf mf gdmgetcfg", "gdmgetcfg")]; // i18n-ok
+            const GENS: [(&str, &str, &str); 4] =
+                [("gen1a", "hf mf cgetblk --blk 0", "cgetblk"), ("gen3", "hf mf info", "info"), ("gen4 GTU", "hf mf ginfo", "ginfo"), ("GDM", "hf mf gdmgetcfg", "gdmgetcfg")]; // i18n-ok
             for (label, cmd, step) in GENS {
                 view::run_btn(app, ui, label, cmd, "magic", step);
             }
@@ -894,7 +900,7 @@ mod tests {
         assert_eq!(s.dump_path.as_ref(), Some(&p));
         // Y guardarlo en otro formato.
         let out = dir.join("copia.eml");
-        assert_eq!(apply_save(&mut s, &[out.clone()]), Ok(Some(out.clone())));
+        assert_eq!(apply_save(&mut s, std::slice::from_ref(&out)), Ok(Some(out.clone())));
         assert_eq!(std::fs::read_to_string(&out).unwrap().lines().count(), 256);
         std::fs::remove_dir_all(&dir).unwrap();
     }

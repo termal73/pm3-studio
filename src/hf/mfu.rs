@@ -216,10 +216,8 @@ pub fn locked_pages(model: Model, mem: &Mem) -> Vec<bool> {
         if b2 & 0x08 != 0 && n > 3 {
             out[3] = true;
         }
-        for bit in 4..8 {
-            if b2 & (1 << bit) != 0 && bit < n {
-                out[bit] = true;
-            }
+        for (bit, o) in out.iter_mut().enumerate().take(n.min(8)).skip(4) {
+            *o |= b2 & (1 << bit) != 0;
         }
         for bit in 0..8 {
             if b3 & (1 << bit) != 0 && 8 + bit < n {
@@ -236,10 +234,8 @@ pub fn locked_pages(model: Model, mem: &Mem) -> Vec<bool> {
         for bit in 0..16 {
             if bits & (1 << bit) != 0 {
                 let start = 16 + bit * lay.dyn_granularity;
-                for pg in start..(start + lay.dyn_granularity).min(lay.user.1 + 1) {
-                    if pg < n {
-                        out[pg] = true;
-                    }
+                for o in out.iter_mut().take((start + lay.dyn_granularity).min(lay.user.1 + 1).min(n)).skip(start) {
+                    *o = true;
                 }
             }
         }
@@ -261,24 +257,6 @@ pub fn parse_cc(p3: &[u8]) -> Option<Cc> {
         return None;
     }
     Some(Cc { version: (p3[1] >> 4, p3[1] & 0x0F), size: p3[2] as usize * 8, read_free: p3[3] >> 4 == 0, write_free: p3[3] & 0x0F == 0 })
-}
-
-/// Configuración NTAG21x / UL EV1 (CFG0, CFG1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Config {
-    pub auth0: u8,
-    pub prot_read: bool,
-    pub cfglck: bool,
-    pub authlim: u8,
-    pub nfc_cnt: bool,
-}
-
-pub fn parse_cfg(cfg0: &[u8], cfg1: &[u8]) -> Option<Config> {
-    if cfg0.len() < 4 || cfg1.is_empty() {
-        return None;
-    }
-    let a = cfg1[0];
-    Some(Config { auth0: cfg0[3], prot_read: a & 0x80 != 0, cfglck: a & 0x40 != 0, nfc_cnt: a & 0x10 != 0, authlim: a & 0x07 })
 }
 
 /// Datos analizados de `hf mfu info`.
@@ -373,7 +351,11 @@ pub fn parse_info(lines: &[String]) -> Info {
 
 impl Info {
     pub fn card(&self) -> Card {
-        let mut c = Card { title: Some(if self.type_line.is_empty() { self.model.label().to_string() } else { self.type_line.split(" (").next().unwrap_or("").to_string() }), found: self.uid.is_some(), ..Default::default() };
+        let mut c = Card {
+            title: Some(if self.type_line.is_empty() { self.model.label().to_string() } else { self.type_line.split(" (").next().unwrap_or("").to_string() }),
+            found: self.uid.is_some(),
+            ..Default::default()
+        };
         if let Some(u) = &self.uid {
             c.push(Field::hex("hf-f-uid", u.clone()));
         }
@@ -486,7 +468,7 @@ impl Dump {
     }
 
     pub fn from_bin(b: &[u8]) -> Result<Dump, String> {
-        if b.len() < HEADER + 16 || (b.len() - HEADER) % 4 != 0 {
+        if b.len() < HEADER + 16 || !(b.len() - HEADER).is_multiple_of(4) {
             return Err(crate::tr!("hf-mfu-bad-bin"));
         }
         let mut d = Dump::new((b.len() - HEADER) / 4);
@@ -542,9 +524,9 @@ impl Dump {
         cp(&mut t1, "TBO_1");
         d.tbo1 = t1[0];
         cp(&mut d.signature, "Signature");
-        for i in 0..3 {
-            cp(&mut d.counters[i][..3], &format!("Counter{i}"));
-            cp(&mut d.counters[i][3..], &format!("Tearing{i}"));
+        for (i, c) in d.counters.iter_mut().enumerate() {
+            cp(&mut c[..3], &format!("Counter{i}"));
+            cp(&mut c[3..], &format!("Tearing{i}"));
         }
         for (i, p) in b.blocks.iter().enumerate() {
             d.pages[i] = p.as_ref().filter(|x| x.len() == 4).map(|x| [x[0], x[1], x[2], x[3]]);
@@ -694,7 +676,9 @@ impl Dump {
         let sp = super::hex_spaced;
         let uid = super::unhex(&self.uid()).unwrap_or_default();
         let read = self.pages.iter().take_while(|p| p.is_some()).count();
-        let mut s = String::from("Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, NTAG/Ultralight, Mifare Classic, Mifare DESFire\nDevice type: NTAG/Ultralight\n# UID is common for all formats\n");
+        let mut s = String::from(
+            "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, NTAG/Ultralight, Mifare Classic, Mifare DESFire\nDevice type: NTAG/Ultralight\n# UID is common for all formats\n",
+        );
         s += &format!("UID: {}\n# ISO14443-3A specific data\nATQA: 00 44\nSAK: 00\n# NTAG/Ultralight specific data\nData format version: 2\n", sp(&uid));
         s += &format!("NTAG/Ultralight type: {}\n", flipper_type(self.model()));
         s += &format!("Signature: {}\nMifare version: {}\n", sp(&self.signature), sp(&self.version));
@@ -864,9 +848,6 @@ mod tests {
         assert_eq!(r[3], Role::Otp);
         assert_eq!(Model::from_version(&[0, 4, 4, 2, 1, 0, 0x0F, 3]), Model::Ntag213);
         assert_eq!(parse_cc(&[0xE1, 0x10, 0x3E, 0x00]), Some(Cc { version: (1, 0), size: 496, read_free: true, write_free: true }));
-        let c = parse_cfg(&[0x04, 0, 0, 0x10], &[0x80, 0, 0, 0]).unwrap();
-        assert_eq!(c.auth0, 0x10);
-        assert!(c.prot_read && !c.cfglck);
     }
 
     #[test]

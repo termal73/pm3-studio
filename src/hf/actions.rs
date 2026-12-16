@@ -22,19 +22,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub fn key(self) -> &'static str {
-        match self {
-            Kind::Read => "hf-grp-read",
-            Kind::Write => "hf-grp-write",
-            Kind::Key => "hf-grp-key",
-            Kind::Irreversible => "hf-grp-irreversible",
-            Kind::Emulator => "hf-grp-emulator",
-            Kind::Sim => "hf-grp-sim",
-            Kind::Sniff => "hf-grp-sniff",
-            Kind::Attack => "hf-grp-attack",
-            Kind::Offline => "hf-grp-offline",
-        }
-    }
     /// Escribe en la tarjeta (o en su configuración) y pasa por confirmación.
     pub fn writes(self) -> bool {
         matches!(self, Kind::Write | Kind::Key | Kind::Irreversible)
@@ -145,7 +132,31 @@ const IRREVERSIBLE: &[&str] = &[
 ];
 
 const ATTACKS: &[&str] = &[
-    "autopwn", "darkside", "nested", "hardnested", "staticnested", "chk", "fchk", "cchk", "aeschk", "legrec", "legbrute", "loclass", "brute", "bruteaid", "brutedamslot", "bruteisofid", "desbrute", "isen", "sen", "nack", "cuids", "apdufind", "antifuzz", "replay", "lookup",
+    "autopwn",
+    "darkside",
+    "nested",
+    "hardnested",
+    "staticnested",
+    "chk",
+    "fchk",
+    "cchk",
+    "aeschk",
+    "legrec",
+    "legbrute",
+    "loclass",
+    "brute",
+    "bruteaid",
+    "brutedamslot",
+    "bruteisofid",
+    "desbrute",
+    "isen",
+    "sen",
+    "nack",
+    "cuids",
+    "apdufind",
+    "antifuzz",
+    "replay",
+    "lookup",
 ];
 
 const OFFLINE: &[&str] = &[
@@ -272,7 +283,15 @@ pub fn panel_actions(cat: &Catalog, prefix: &str) -> Vec<(String, Kind)> {
 /// Órdenes de tarjetas mágicas (gen1a/gen2/gen3/gen4 GTU/GDM).
 pub fn magic_command(name: &str) -> bool {
     let last = name.rsplit(' ').next().unwrap_or("");
-    name.starts_with("hf mf ") && (last.starts_with('c') && last != "chk" || last.starts_with('g') || last.starts_with("gen3") || last.starts_with("gdm") || last == "info" || last == "setmod" || last == "personalize" || last == "supercard")
+    name.starts_with("hf mf ")
+        && (last.starts_with('c') && last != "chk"
+            || last.starts_with('g')
+            || last.starts_with("gen3")
+            || last.starts_with("gdm")
+            || last == "info"
+            || last == "setmod"
+            || last == "personalize"
+            || last == "supercard")
 }
 
 /// Orden de relectura tras escribir: `wrbl` → `rdbl` con las mismas

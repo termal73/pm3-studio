@@ -225,7 +225,16 @@ pub fn cvm_list(b: &[u8]) -> (u32, u32, Vec<(String, String, bool)>) {
 pub fn usage_control(b: &[u8]) -> Vec<&'static str> {
     let mut v = Vec::new();
     if let Some(&b1) = b.first() {
-        for (bit, k) in [(0x80, "hf-auc-dom-cash"), (0x40, "hf-auc-int-cash"), (0x20, "hf-auc-dom-goods"), (0x10, "hf-auc-int-goods"), (0x08, "hf-auc-dom-serv"), (0x04, "hf-auc-int-serv"), (0x02, "hf-auc-atm"), (0x01, "hf-auc-non-atm")] {
+        for (bit, k) in [
+            (0x80, "hf-auc-dom-cash"),
+            (0x40, "hf-auc-int-cash"),
+            (0x20, "hf-auc-dom-goods"),
+            (0x10, "hf-auc-int-goods"),
+            (0x08, "hf-auc-dom-serv"),
+            (0x04, "hf-auc-int-serv"),
+            (0x02, "hf-auc-atm"),
+            (0x01, "hf-auc-non-atm"),
+        ] {
             if b1 & bit != 0 {
                 v.push(k);
             }
@@ -431,10 +440,10 @@ impl Read {
         if let Some(n) = self.get(0x5F20) {
             v.push(("hf-emv-holder", if reveal { String::from_utf8_lossy(&n.value).trim().to_string() } else { "••••••••".into() }));
         }
-        if let Some(l) = self.get(0x9F4D) {
-            if l.value.len() >= 2 {
-                v.push(("hf-emv-log", crate::tr!("hf-emv-log-desc", sfi = l.value[0] as u32, n = l.value[1] as u32)));
-            }
+        if let Some(l) = self.get(0x9F4D)
+            && l.value.len() >= 2
+        {
+            v.push(("hf-emv-log", crate::tr!("hf-emv-log-desc", sfi = l.value[0] as u32, n = l.value[1] as u32)));
         }
         v
     }
@@ -540,7 +549,8 @@ mod tests {
         r.absorb("gpo", &gpo);
         let afl_v = r.get(0x94).unwrap().value.clone();
         assert_eq!(afl_reads(&afl_v), vec!["0101", "0102"]);
-        let rec = vec!["[+] <<<< 70 30 57 11 41 11 11 11 11 11 11 11 D2 51 22 01 12 34 56 78 9F 5F 20 0A 44 4F 45 2F 4A 4F 48 4E 20 20 5F 24 03 25 12 31 5F 28 02 07 24 9F 42 02 09 78 90 00".to_string()];
+        let rec =
+            vec!["[+] <<<< 70 30 57 11 41 11 11 11 11 11 11 11 D2 51 22 01 12 34 56 78 9F 5F 20 0A 44 4F 45 2F 4A 4F 48 4E 20 20 5F 24 03 25 12 31 5F 28 02 07 24 9F 42 02 09 78 90 00".to_string()];
         r.absorb("readrec 0101", &rec);
         let s = r.summary(false);
         let get = |k: &str| s.iter().find(|x| x.0 == k).map(|x| x.1.clone()).unwrap_or_default();

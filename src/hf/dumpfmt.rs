@@ -100,12 +100,6 @@ impl Blocks {
     pub fn from_data(file_type: &str, block_size: usize, data: &[u8]) -> Blocks {
         Blocks { file_type: file_type.into(), card: Vec::new(), block_size, blocks: data.chunks(block_size).map(|c| Some(c.to_vec())).collect() }
     }
-
-    pub fn to_mem(&self) -> super::Mem {
-        let mut m = super::Mem::new(self.block_size, self.blocks.len());
-        m.blocks = self.blocks.clone();
-        m
-    }
 }
 
 /// JSON con el orden de claves que escribe el cliente (Created, FileType, Card, blocks).
@@ -134,12 +128,8 @@ mod tests {
 
     #[test]
     fn json_round_trip_with_unknown() {
-        let b = Blocks {
-            file_type: "14b v2".into(),
-            card: vec![("UID".into(), "D00233000A1B2C3D".into())],
-            block_size: 4,
-            blocks: vec![Some(vec![1, 2, 3, 4]), None, Some(vec![0xFF, 0, 0xAB, 0xCD])],
-        };
+        let b =
+            Blocks { file_type: "14b v2".into(), card: vec![("UID".into(), "D00233000A1B2C3D".into())], block_size: 4, blocks: vec![Some(vec![1, 2, 3, 4]), None, Some(vec![0xFF, 0, 0xAB, 0xCD])] };
         let j = b.to_json();
         assert!(j.starts_with("{\n  \"Created\": \"proxmark3\",\n  \"FileType\": \"14b v2\""));
         assert!(j.contains("\"2\": \"FF00ABCD\""));
