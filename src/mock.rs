@@ -93,6 +93,11 @@ pub fn respond(cmd: &str) -> (String, u64) {
         ),
         "data num" => (ok("dec... 255") + &ok("hex... 0xFF") + &ok("bin... 0b11111111"), 50),
         _ => {
+            // [B]
+            if let Some(r) = crate::lf::mock::respond(&name, c) {
+                return r;
+            }
+            // [/B]
             if crate::commands::raw_line_is_destructive(c) {
                 (info(&format!("{Y}(simulado){N} la orden de escritura no se ha enviado a ninguna tarjeta")), 600)
             } else {
