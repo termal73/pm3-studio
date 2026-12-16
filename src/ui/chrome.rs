@@ -435,6 +435,8 @@ impl E2e {
         }
         steps.push((Section::Commands, ThemePref::Dark, LangPref::Es, "ovr-cmd"));
         steps.push((Section::Commands, ThemePref::Light, LangPref::En, "ovr-cmd"));
+        steps.push((Section::Commands, ThemePref::Cyber, LangPref::Es, "ovr-script"));
+        steps.push((Section::Commands, ThemePref::Dark, LangPref::En, "ovr-cmdscript"));
         // [/C]
         if let Some(o) = only {
             steps.retain(|s| format!("{:?}", s.0).to_lowercase().contains(&o) || s.3.contains(&o));
@@ -485,6 +487,19 @@ impl E2e {
                 "sim" => super::simulate::demo(app),
                 // [C]
                 "trace-demo" => app.trace.load_demo(),
+                "ovr-script" => {
+                    let mut s = crate::ui::commands::parse_lua_header("hf_mf_demo", E2E_LUA);
+                    s.destructive = true;
+                    app.cmds.script = Some(s);
+                    app.cmds.form = None;
+                }
+                "ovr-cmdscript" => {
+                    let mut s = crate::ui::commands::parse_lua_header("demo_clone", "");
+                    s.kind = crate::ui::commands::ScriptKind::Cmd;
+                    s.desc = E2E_CMD.to_string();
+                    s.destructive = true;
+                    app.cmds.script = Some(s);
+                }
                 "ovr-cmd" => {
                     app.card.uid = Some("04A1B29F".into());
                     app.card.proto = Some("mf".into());
@@ -545,3 +560,7 @@ fn save_png(path: &std::path::Path, img: &egui::ColorImage) -> Result<(), String
     }
     image::save_buffer(path, &buf, w as u32, h as u32, image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())
 }
+
+// [C] Cabecera Lua y .cmd sintéticos para las capturas e2e de los formularios de scripts.
+const E2E_LUA: &str = "local author = 'pm3gui'\nlocal desc = [[\nFormats a MIFARE Classic tag with new keys (demo header).\n]]\nlocal arguments = [[\n    -h             this help\n    -k <key>       current six byte key (12 hexsymbols)\n    -n <key>       new key (12 hexsymbols)\n    -s <sector>    first sector in decimal\n    -f <file>      key file\n    -x             execute\n]]\n"; // i18n-ok: cabecera Lua de ejemplo
+const E2E_CMD: &str = "rem demo: clone and read back\nlf t55xx wipe\nlf em 410x clone --id 0102030405\nlf em 410x reader\nlf search"; // i18n-ok: script .cmd de ejemplo
