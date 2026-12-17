@@ -490,3 +490,61 @@ mod tests {
         assert_eq!(shown("sin cambios"), "sin cambios");
     }
 }
+
+#[cfg(windows)]
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Escribe un valor de cadena bajo HKCU (crea la clave si falta). `name` vacío = valor por defecto.
+#[cfg(windows)]
+pub fn reg_set_hkcu(key: &str, name: &str, value: &str) -> Result<(), String> {
+    use windows_sys::Win32::System::Registry::*;
+    let (k, n, v) = (wide(key), wide(name), wide(value));
+    let mut h: HKEY = std::ptr::null_mut();
+    // SAFETY: cadenas UTF-16 terminadas en cero que viven durante la llamada; se cierra la clave.
+    unsafe {
+        let r = RegCreateKeyW(HKEY_CURRENT_USER, k.as_ptr(), &mut h);
+        if r != 0 {
+            return Err(format!("RegCreateKeyW {r}"));
+        }
+        let r = RegSetValueExW(h, if name.is_empty() { std::ptr::null() } else { n.as_ptr() }, 0, REG_SZ, v.as_ptr() as *const u8, (v.len() * 2) as u32);
+        RegCloseKey(h);
+        if r != 0 {
+            return Err(format!("RegSetValueExW {r}"));
+        }
+    }
+    Ok(())
+}
+
+/// Borra una clave de HKCU y todo lo que cuelga de ella (no falla si no existe).
+#[cfg(windows)]
+pub fn reg_delete_tree_hkcu(key: &str) -> Result<(), String> {
+    use windows_sys::Win32::System::Registry::*;
+    let k = wide(key);
+    // SAFETY: cadena UTF-16 terminada en cero válida durante la llamada.
+    let r = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, k.as_ptr()) };
+    if r == 0 || r == 2 { Ok(()) } else { Err(format!("RegDeleteTreeW {r}")) }
+}
+
+/// ¿Está registrado el esquema `pm3studio://` para el usuario?
+pub fn scheme_registered() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Registry::*;
+        let k = wide(r"Software\Classes\pm3studio\shell\open\command");
+        let mut h: HKEY = std::ptr::null_mut();
+        // SAFETY: cadena válida; la clave abierta se cierra.
+        unsafe {
+            let ok = RegOpenKeyExW(HKEY_CURRENT_USER, k.as_ptr(), 0, KEY_READ, &mut h) == 0;
+            if ok {
+                RegCloseKey(h);
+            }
+            ok
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        directories::BaseDirs::new().is_some_and(|b| b.data_local_dir().join("applications").join(crate::share::DESKTOP_FILE).exists())
+    }
+}

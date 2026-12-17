@@ -33,6 +33,7 @@ mod platform;
 mod preview;
 mod session;
 mod settings;
+mod share;
 mod sync;
 mod sysinfo;
 mod theme;

@@ -26,8 +26,11 @@ unic-langid = "0.9"
 aes = "0.9" # [A] NTAG 424 / DESFire: verificación SUN local (AES-128 + CMAC)
 egui_extras = { version = "0.38", default-features = false }
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
-age = { version = "0.13.0", default-features = false }
+age = { version = "0.13.0", default-features = false, features = ["legacy"] } # legacy = X25519 (enlaces compartidos)
 sha2 = "0.11.3"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] } # ya lo trae zip
+zeroize = "1" # ya lo trae age
+qrcode = { version = "0.14", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # En Linux winit necesita sus backends de ventana (las características por defecto van desactivadas arriba).
