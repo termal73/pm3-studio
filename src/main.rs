@@ -45,7 +45,8 @@ mod ui;
 mod sec_parse;
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // `args()` aborta con argumentos que no son UTF-8: se convierten con pérdida.
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if args.first().map(String::as_str) == Some("--linux-setup") {
         i18n::set_lang(i18n::resolve(i18n::LangPref::System));
         std::process::exit(linux_setup::run_cli(&args[1..]));

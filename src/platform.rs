@@ -356,6 +356,19 @@ fn local_offset() -> i64 {
         .unwrap_or(0)
 }
 
+/// Ruta absoluta de lo que se envía a la papelera: se resuelve solo la carpeta
+/// y se le añade el nombre, así un enlace simbólico va él mismo a la papelera
+/// y no el fichero al que apunta (que puede estar fuera de la biblioteca).
+fn trash_path(p: &Path) -> Result<PathBuf, String> {
+    let name = p.file_name().ok_or("sin nombre")?;
+    p.symlink_metadata().map_err(|e| e.to_string())?;
+    let parent = match p.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
+    };
+    Ok(parent.canonicalize().map_err(|e| e.to_string())?.join(name))
+}
+
 /// Envía ficheros a la papelera del sistema (Papelera de reciclaje en
 /// Windows, Trash de freedesktop en Linux). No borra nada si falla.
 #[cfg(windows)]
@@ -367,7 +380,7 @@ pub fn to_trash(paths: &[PathBuf]) -> Result<(), String> {
     // Lista de rutas absolutas separadas por NUL y terminada en doble NUL.
     let mut from: Vec<u16> = Vec::new();
     for p in paths {
-        let abs = p.canonicalize().map_err(|e| e.to_string())?;
+        let abs = trash_path(p)?;
         let s = abs.to_string_lossy();
         let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
         from.extend(s.encode_utf16());
@@ -396,7 +409,7 @@ pub fn to_trash(paths: &[PathBuf]) -> Result<(), String> {
     std::fs::create_dir_all(&files).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&info).map_err(|e| e.to_string())?;
     for p in paths {
-        let abs = p.canonicalize().map_err(|e| e.to_string())?;
+        let abs = trash_path(p)?;
         let name = abs.file_name().ok_or("sin nombre")?.to_string_lossy().to_string();
         let mut target = files.join(&name);
         let mut n = 2;
@@ -481,6 +494,35 @@ pub fn scheme_registered() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn sec_trash_path_does_not_follow_symlink() {
+        let d = std::env::temp_dir().join(format!("pm3-studio-trash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let outside = d.join("outside.bin");
+        std::fs::write(&outside, b"x").unwrap();
+        let link = d.join("lib").join("card-dump.json");
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        let t = trash_path(&link).unwrap();
+        assert!(t.ends_with("lib/card-dump.json"));
+        assert_ne!(t, outside.canonicalize().unwrap());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn sec_trash_path_resolves_parent_only() {
+        let d = std::env::temp_dir().join(format!("pm3-studio-trashp-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("x.bin"), b"x").unwrap();
+        let t = trash_path(&d.join("x.bin")).unwrap();
+        assert_eq!(t, d.canonicalize().unwrap().join("x.bin"));
+        assert!(trash_path(&d.join("none.bin")).is_err());
+        assert!(trash_path(Path::new("/")).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn windows_env_matches_brief() {

@@ -1051,9 +1051,9 @@ fn ntag424(app: &mut App, ui: &mut egui::Ui) {
         });
         let layout = crate::hf::ntag424::sun_layout(&n.tpl);
         let cmds = match (&layout, key16(&n.auth_key)) {
-            (Ok(l), Some(_)) => {
+            (Ok(l), Some(k)) => {
                 ui.label(RichText::new(tr!("hf-sunw-offsets", picc = l.picc_offset, mac = l.mac_offset)).monospace().color(t.text));
-                Some(crate::hf::ntag424::sun_commands(l, n.auth_key.trim(), n.meta_no, n.file_no))
+                Some(crate::hf::ntag424::sun_commands(l, &hex(&k), n.meta_no, n.file_no))
             }
             (Err(e), _) => {
                 ui.label(RichText::new(tr!(e)).color(t.danger));
@@ -1084,4 +1084,16 @@ fn ntag424(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     ui.add_space(8.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sec_sun_key_is_normalized() {
+        let k = key16(" 00:11 22-33 44556677 8899AABBCCDDEEFF ").unwrap();
+        assert_eq!(hex(&k), "00112233445566778899AABBCCDDEEFF");
+        assert!(key16("00112233445566778899AABBCCDDEE").is_none());
+    }
 }

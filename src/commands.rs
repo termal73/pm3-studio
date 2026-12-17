@@ -649,7 +649,8 @@ fn quote(v: &str) -> String {
 /// Tampoco admite tabuladores (más estricto que `session::check_line`, que los
 /// tolera en órdenes escritas a mano en la consola).
 pub fn value_is_safe(v: &str) -> bool {
-    if v.chars().any(|c| c.is_control()) {
+    // `;` separa órdenes en el cliente: ningún valor de formulario lo necesita.
+    if v.chars().any(|c| c.is_control() || c == ';') {
         return false;
     }
     let inner = if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') { &v[1..v.len() - 1] } else { v };
@@ -742,7 +743,7 @@ pub fn build_line(c: &Command, st: &FormState) -> Result<String, Vec<(usize, Str
             continue;
         }
         if !value_is_safe(v) {
-            errors.push((i, "Valor no válido: comillas sin cerrar o caracteres de control.".to_string()));
+            errors.push((i, "Valor no válido: comillas sin cerrar, `;` o caracteres de control.".to_string()));
             continue;
         }
         let values: Vec<String> = if o.repeatable {
@@ -968,6 +969,13 @@ mod tests {
         assert!(!value_is_safe("\"a\" --force \"b\""));
         assert!(!value_is_safe("a\nhw tune"));
         assert!(!value_is_safe("a\tb"));
+    }
+
+    #[test]
+    fn sec_value_is_safe_rejects_semicolon() {
+        assert!(!value_is_safe("a;hw tune"));
+        assert!(!value_is_safe("\"a; hw tune\""));
+        assert!(value_is_safe("a,b"));
     }
 
     #[test]

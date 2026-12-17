@@ -143,6 +143,11 @@ fn load(p: &std::path::Path) -> Result<Dump, String> {
     }
 }
 
+/// UID de 7 bytes escrito por el usuario (admite espacios, `:` y `-`).
+fn pwdgen_uid(s: &str) -> Option<[u8; 7]> {
+    crate::hf::unhex(s.trim()).and_then(|b| b.try_into().ok())
+}
+
 fn pwd_card(app: &mut App, ui: &mut egui::Ui) {
     let t = app.t.clone();
     crate::theme::card(ui, &t, |ui| {
@@ -156,14 +161,14 @@ fn pwd_card(app: &mut App, ui: &mut egui::Ui) {
                 app.hf.mfu.pwd_uid = u;
             }
             ui.add(egui::TextEdit::singleline(&mut app.hf.mfu.pwd_uid).font(egui::TextStyle::Monospace).hint_text("04B2A7AA3F4F80").desired_width(170.0));
-            let uid = app.hf.mfu.pwd_uid.trim().to_string();
-            let ok = crate::hf::unhex(&uid).is_some_and(|b| b.len() == 7);
+            let u = pwdgen_uid(&app.hf.mfu.pwd_uid);
+            let ok = u.is_some();
+            // Se envía el UID normalizado, nunca el texto tal cual (separadores, espacios…).
+            let uid = u.map(|b| crate::hf::hex(&b)).unwrap_or_default();
             if ui.add_enabled(ok && !app.busy() && app.session.is_some(), egui::Button::new(tr!("hf-pwdgen-run"))).on_hover_text(format!("hf mfu pwdgen -u {uid}")).clicked() {
                 view::start(app, &format!("hf mfu pwdgen -u {uid}"), "hf mfu", "pwdgen");
             }
-            if ok && let Some(b) = crate::hf::unhex(&uid) {
-                let mut u = [0u8; 7];
-                u.copy_from_slice(&b);
+            if let Some(u) = u {
                 ui.label(RichText::new(format!("Amiibo: {} / PACK 8080", crate::hf::hex(&mfu::amiibo_pwd(&u)))).monospace().color(t.secondary)); // i18n-ok: nombre de producto
             }
         });
@@ -210,4 +215,17 @@ fn emu_card(app: &mut App, ui: &mut egui::Ui) {
         });
     });
     ui.add_space(8.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sec_pwdgen_sends_normalized_uid() {
+        let u = pwdgen_uid(" 04:b2 a7-aa 3f4f80 ").unwrap();
+        assert_eq!(crate::hf::hex(&u), "04B2A7AA3F4F80");
+        assert!(pwdgen_uid("04B2A7AA3F4F").is_none());
+        assert!(pwdgen_uid("04B2A7AA3F4F80;hw tune").is_none());
+    }
 }

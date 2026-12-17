@@ -29,6 +29,8 @@ pub const MAX_FILE: usize = 256 * 1024;
 pub const MAX_ITEMS: usize = 2000;
 const PROMPT: &[u8] = b">: ";
 const CHUNK: usize = 512;
+/// Silencio que se considera "el Flipper ha terminado de enviar".
+const IDLE: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
@@ -92,11 +94,14 @@ fn storage_error(out: &str) -> Option<String> {
 pub struct Cli<T: Read + Write> {
     io: T,
     timeout: Duration,
+    /// Una respuesta se dejó a medias (error, tope o tiempo agotado): lo que
+    /// queda por llegar se descarta antes de la siguiente orden.
+    desync: bool,
 }
 
 impl<T: Read + Write> Cli<T> {
     pub fn new(io: T) -> Self {
-        Cli { io, timeout: Duration::from_secs(5) }
+        Cli { io, timeout: Duration::from_secs(5), desync: false }
     }
 
     /// Espera el primer indicador (el Flipper saluda al abrir el puerto).
@@ -106,6 +111,14 @@ impl<T: Read + Write> Cli<T> {
     }
 
     fn read_until(&mut self, done: impl Fn(&[u8]) -> bool) -> Result<Vec<u8>, String> {
+        let r = self.read_until_inner(done);
+        if r.is_err() {
+            self.desync = true;
+        }
+        r
+    }
+
+    fn read_until_inner(&mut self, done: impl Fn(&[u8]) -> bool) -> Result<Vec<u8>, String> {
         let start = Instant::now();
         let mut buf = Vec::new();
         let mut chunk = [0u8; 1024];
@@ -126,7 +139,34 @@ impl<T: Read + Write> Cli<T> {
         Ok(buf)
     }
 
+    /// Descarta lo que llegue hasta que haya un rato de silencio (con tope).
+    fn drain(&mut self) {
+        let start = Instant::now();
+        let mut last = Instant::now();
+        let mut chunk = [0u8; 1024];
+        while last.elapsed() < IDLE && start.elapsed() < self.timeout * 4 {
+            match self.io.read(&mut chunk) {
+                Ok(0) => std::thread::sleep(Duration::from_millis(5)),
+                Ok(_) => last = Instant::now(),
+                Err(e) if e.kind() == std::io::ErrorKind::TimedOut || e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(_) => break,
+            }
+        }
+    }
+
+    /// Vuelve a un indicador limpio tras una respuesta abandonada.
+    fn resync(&mut self) -> Result<(), String> {
+        self.drain();
+        self.io.write_all(b"\r").map_err(|e| e.to_string())?;
+        self.read_until_inner(|b| b.ends_with(PROMPT))?;
+        self.desync = false;
+        Ok(())
+    }
+
     fn send(&mut self, cmd: &str) -> Result<(), String> {
+        if self.desync {
+            self.resync()?;
+        }
         self.io.write_all(cmd.as_bytes()).and_then(|_| self.io.write_all(b"\r")).map_err(|e| e.to_string())
     }
 
@@ -166,7 +206,9 @@ impl<T: Read + Write> Cli<T> {
         let out = self.read_until(|b| {
             let err = String::from_utf8_lossy(b).contains("Storage error: ");
             match head_end(b) {
-                Some((s, n)) => n > MAX_FILE || (b.len() >= s + n && b.ends_with(PROMPT)),
+                // Tras los datos llegan `\r\n` y el indicador: si el contenido
+                // acaba en `>: ` no se confunde con el final.
+                Some((s, n)) => n > MAX_FILE || (b.len() >= s + n + 2 + PROMPT.len() && b.ends_with(PROMPT)),
                 None => err && b.ends_with(PROMPT),
             }
         })?;
@@ -174,6 +216,8 @@ impl<T: Read + Write> Cli<T> {
             return Err(storage_error(&String::from_utf8_lossy(&out)).unwrap_or_else(|| "?".into()));
         };
         if n > MAX_FILE {
+            // El Flipper sigue enviando el fichero: se descarta antes de seguir.
+            self.desync = true;
             return Err("too large".into());
         }
         Ok(out[s..s + n].to_vec())
@@ -465,6 +509,48 @@ mod tests {
         let mut c = Cli::new(m);
         c.hello().unwrap();
         assert_eq!(c.read("/ext/nfc/odd.nfc").unwrap(), b"a\r\n>: b");
+    }
+
+    /// Canal que entrega un byte por lectura (como un puerto lento).
+    struct Slow(Mock);
+    impl Read for Slow {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = buf.len().min(1);
+            self.0.read(&mut buf[..n])
+        }
+    }
+    impl Write for Slow {
+        fn write(&mut self, d: &[u8]) -> std::io::Result<usize> {
+            self.0.write(d)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn sec_flipper_content_ending_in_prompt_keeps_sync() {
+        let mut m = Mock::demo();
+        m.files.insert("/ext/nfc/p.nfc".into(), b"abc\r\n>: ".to_vec());
+        let mut c = Cli::new(Slow(m));
+        c.hello().unwrap();
+        assert_eq!(c.read("/ext/nfc/p.nfc").unwrap(), b"abc\r\n>: ");
+        let v = c.list("/ext/lfrfid").unwrap();
+        assert_eq!(v, vec![Item { name: "Garage.rfid".into(), dir: false, size: 70 }]);
+    }
+
+    #[test]
+    fn sec_flipper_resyncs_after_oversize_read() {
+        let mut m = Mock::demo();
+        let evil = b"\t[F] evil.rfid 1b\r\n>: ".repeat(MAX_FILE / 20 + 10);
+        m.files.insert("/ext/nfc/big.nfc".into(), evil);
+        let mut c = Cli::new(m);
+        c.hello().unwrap();
+        assert_eq!(c.read("/ext/nfc/big.nfc"), Err("too large".into()));
+        let v = c.list("/ext/lfrfid").unwrap();
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].name, "Garage.rfid");
+        assert!(String::from_utf8_lossy(&c.read("/ext/nfc/Saved/Gym.nfc").unwrap()).starts_with("Filetype: Flipper NFC device"));
     }
 
     #[test]

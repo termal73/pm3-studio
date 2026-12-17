@@ -108,18 +108,36 @@ pub struct Cmp {
     scroll: bool,
 }
 
-/// Lee un volcado como MIFARE Classic si lo es (para el diff semántico).
-fn load_mfc(p: &Path) -> Option<crate::mifare::Dump> {
-    crate::mifare::Dump::load(p).ok().or_else(|| match export::import_bytes(&std::fs::read(p).ok()?, &p.to_string_lossy()) {
+/// Lee un volcado como MIFARE Classic si lo es (para el diff semántico), a
+/// partir de sus bytes ya leídos con tope.
+fn load_mfc(p: &Path, b: &[u8]) -> Option<crate::mifare::Dump> {
+    use crate::mifare::Dump;
+    let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let d = match ext.as_str() {
+        "bin" | "mfd" | "dump" => Dump::from_bin(b),
+        "eml" => Dump::from_eml(&String::from_utf8_lossy(b)),
+        "json" => Dump::from_json(&String::from_utf8_lossy(b)),
+        _ => Err(String::new()),
+    };
+    d.ok().or_else(|| match export::import_bytes(b, &p.to_string_lossy()) {
         Ok(Imported::Mfc(d, _)) => Some(d),
         _ => None,
     })
 }
 
 pub fn open_compare(app: &mut App, a: PathBuf, b: PathBuf) {
-    let diff = match (load_mfc(&a), load_mfc(&b)) {
+    // Con tope de tamaño: un fichero enorme no se carga entero en memoria.
+    let (ba, bb) = match (lib::read_capped(&a), lib::read_capped(&b)) {
+        (Ok(x), Ok(y)) => (x, y),
+        (Err(e), _) | (_, Err(e)) => {
+            let msg = if e.kind() == std::io::ErrorKind::InvalidData { tr!("lib-import-big") } else { e.to_string() };
+            app.toast(msg, ToastKind::Error);
+            return;
+        }
+    };
+    let diff = match (load_mfc(&a, &ba), load_mfc(&b, &bb)) {
         (Some(x), Some(y)) => crate::diff::mfc(&x, &y),
-        _ => crate::diff::raw(&std::fs::read(&a).unwrap_or_default(), &std::fs::read(&b).unwrap_or_default()),
+        _ => crate::diff::raw(&ba, &bb),
     };
     let cur = diff.changes().first().copied();
     app.dumps.compare = Some(Cmp { a, b, diff, cur, only_changes: true, scroll: true });

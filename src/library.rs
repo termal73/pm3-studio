@@ -149,8 +149,27 @@ impl Library {
     }
 
     pub fn save(&self) {
-        if let Ok(s) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(index_path(), s);
+        let _ = self.save_to(&index_path());
+    }
+
+    /// Guarda de forma atómica: fichero temporal nuevo en la misma carpeta y
+    /// `rename` encima (puede haber dos instancias abiertas a la vez).
+    fn save_to(&self, path: &Path) -> std::io::Result<()> {
+        use std::io::Write;
+        let s = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+        let tmp = path.with_file_name(format!(".{name}.{}-{nanos}.tmp", std::process::id()));
+        let res = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).and_then(|mut f| {
+            f.write_all(s.as_bytes())?;
+            f.sync_all()
+        });
+        match res.and_then(|_| std::fs::rename(&tmp, path)) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                Err(e)
+            }
         }
     }
 
@@ -314,7 +333,9 @@ pub fn siblings(p: &Path) -> Vec<PathBuf> {
     cands.push(format!("{base}-key.bin"));
     for c in cands {
         let q = p.with_file_name(&c);
-        if q != p && q.exists() && !v.contains(&q) {
+        // Solo ficheros normales: un enlace simbólico plantado como hermano no
+        // se arrastra a la papelera, al renombrado ni al movimiento.
+        if q != p && q.symlink_metadata().is_ok_and(|m| m.file_type().is_file()) && !v.contains(&q) {
             v.push(q);
         }
     }
@@ -545,11 +566,43 @@ pub fn rename_plan(p: &Path, new_name: &str) -> Result<Vec<(PathBuf, PathBuf)>, 
         return Err("lib-name-same");
     }
     for (a, b) in &plan {
-        if a != b && b.exists() && !a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()) {
+        // Un cambio solo de mayúsculas es válido si el destino es el mismo
+        // fichero (sistema que no distingue); si es otro, no se pisa.
+        if a != b && b.symlink_metadata().is_ok() && !same_file(a, b) {
             return Err("lib-name-taken");
         }
     }
     Ok(plan)
+}
+
+/// ¿Son `a` y `b` el mismo fichero en disco (sin seguir enlaces)?
+#[cfg(unix)]
+fn same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (a.symlink_metadata(), b.symlink_metadata()) {
+        (Ok(x), Ok(y)) => x.dev() == y.dev() && x.ino() == y.ino(),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// Lee un fichero de como mucho `MAX_FILE_BYTES`; si es mayor, error sin
+/// cargarlo entero en memoria.
+pub fn read_capped(p: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut b = Vec::new();
+    std::fs::File::open(p)?.take(MAX_FILE_BYTES + 1).read_to_end(&mut b)?;
+    if b.len() as u64 > MAX_FILE_BYTES {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "too large"));
+    }
+    Ok(b)
 }
 
 /// Aplica un plan de renombrado; si un paso falla, deshace los anteriores.
@@ -1118,5 +1171,75 @@ mod tests {
         a.label = "Portal: casa".into();
         assert_eq!(export_name(&a, "nfc", &mut used), "Portal_ casa.nfc");
         assert_eq!(export_name(&a, "nfc", &mut used), "Portal_ casa (2).nfc");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn sec_siblings_skip_symlinks() {
+        let d = tmp("symsib");
+        let outside = tmp("symsib-out").join("secret.json");
+        std::fs::write(&outside, b"x").unwrap();
+        let p = d.join("hf-mf-AA-dump.bin");
+        std::fs::write(&p, [1u8]).unwrap();
+        std::fs::write(d.join("hf-mf-AA-dump.eml"), [1u8]).unwrap();
+        std::os::unix::fs::symlink(&outside, d.join("hf-mf-AA-dump.json")).unwrap();
+        let v = siblings(&p);
+        assert_eq!(v.len(), 2);
+        assert!(!v.iter().any(|q| q.ends_with("hf-mf-AA-dump.json")));
+        // Tampoco se renombra (ni se pisa) el enlace.
+        assert!(rename_plan(&p, "X").unwrap().iter().all(|(a, _)| !a.ends_with("hf-mf-AA-dump.json")));
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(outside.parent().unwrap());
+    }
+
+    #[test]
+    fn sec_rename_case_only_does_not_overwrite_other_file() {
+        let d = tmp("case");
+        let a = d.join("card-dump.bin");
+        std::fs::write(&a, b"a").unwrap();
+        std::fs::write(d.join("CARD-dump.bin"), b"B").unwrap();
+        let distinct = std::fs::read(&a).unwrap() == b"a";
+        let r = rename_plan(&a, "CARD");
+        if distinct {
+            // Sistema que distingue mayúsculas: son dos ficheros, no se pisa.
+            assert_eq!(r, Err("lib-name-taken"));
+        } else {
+            // No distingue: es el mismo fichero y el cambio de mayúsculas vale.
+            assert!(r.is_ok());
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn sec_library_save_is_atomic() {
+        let d = tmp("save");
+        let idx = d.join("library.json");
+        std::fs::write(&idx, b"old").unwrap();
+        let mut l = Library::default();
+        l.entries.push(inspect_or_default(&d));
+        l.save_to(&idx).unwrap();
+        let back: Library = serde_json::from_str(&std::fs::read_to_string(&idx).unwrap()).unwrap();
+        assert_eq!(back.entries.len(), 1);
+        // Sin restos del temporal.
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn inspect_or_default(d: &Path) -> Entry {
+        let p = d.join("hf-mf-3AF73501-dump.bin");
+        std::fs::write(&p, crate::mock::mock_dump().to_bin()).unwrap();
+        let e = inspect(&p).unwrap();
+        std::fs::remove_file(&p).unwrap();
+        e
+    }
+
+    #[test]
+    fn sec_read_capped_refuses_big_files() {
+        let d = tmp("cap");
+        std::fs::write(d.join("ok.bin"), [7u8; 16]).unwrap();
+        std::fs::write(d.join("big.bin"), vec![0u8; (MAX_FILE_BYTES + 1) as usize]).unwrap();
+        assert_eq!(read_capped(&d.join("ok.bin")).unwrap(), [7u8; 16]);
+        assert!(read_capped(&d.join("big.bin")).is_err());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

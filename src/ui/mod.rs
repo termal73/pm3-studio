@@ -325,7 +325,7 @@ impl App {
         app.query_client_version();
         // Abierto desde un enlace pm3studio:// (argumento ya validado).
         if app.e2e.is_none()
-            && let Some(l) = crate::share::from_args(std::env::args())
+            && let Some(l) = crate::share::from_args(std::env::args_os().map(|a| a.to_string_lossy().into_owned()))
         {
             app.section = Section::Dumps;
             share::open_import(&mut app, Some(l));
