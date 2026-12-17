@@ -1,6 +1,6 @@
 [package]
 name = "pm3-studio"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Native desktop GUI for the Proxmark3 Easy and the Iceman/RRG client"
 repository = "https://github.com/termal73/pm3-studio"
