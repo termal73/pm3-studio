@@ -69,6 +69,9 @@ pub struct Library {
     #[serde(default)]
     pub version: u32,
     pub entries: Vec<Entry>,
+    /// Registro de actividad (sin claves ni datos de tarjetas, con tope).
+    #[serde(default)]
+    pub log: Vec<crate::activity::Event>,
 }
 
 fn index_path() -> PathBuf {
@@ -157,12 +160,19 @@ impl Library {
                 continue;
             }
             if let Some(e) = inspect(&p) {
+                crate::activity::push(&mut self.log, e.created, crate::activity::Kind::Added, &display_name(&e));
                 self.entries.push(e);
                 changed = true;
             }
         }
         self.entries.sort_by_key(|a| std::cmp::Reverse(a.created));
         changed
+    }
+
+    /// Anota un suceso con la hora actual.
+    pub fn note(&mut self, kind: crate::activity::Kind, name: &str) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        crate::activity::push(&mut self.log, now, kind, name);
     }
 
     pub fn add(&mut self, e: Entry) {
@@ -992,7 +1002,7 @@ mod tests {
         std::fs::write(d.join("a.bin"), [1u8, 2, 3]).unwrap();
         std::fs::write(d.join("b.bin"), [1u8, 2, 3]).unwrap();
         std::fs::write(d.join("c.bin"), [9u8]).unwrap();
-        let mut lib = Library { version: 1, entries: vec![entry("", "x", Some("AA"), 0), entry("", "x", Some("aa"), 0), entry("", "x", Some("AA"), 0)] };
+        let mut lib = Library { version: 1, log: vec![], entries: vec![entry("", "x", Some("AA"), 0), entry("", "x", Some("aa"), 0), entry("", "x", Some("AA"), 0)] };
         for (e, f) in lib.entries.iter_mut().zip(["a.bin", "b.bin", "c.bin"]) {
             e.path = d.join(f);
         }

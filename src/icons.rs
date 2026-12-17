@@ -73,3 +73,6 @@ pub const ARROW_COUNTER_CLOCKWISE: &str = "\u{E038}";
 pub const SLIDERS_HORIZONTAL: &str = "\u{E434}";
 pub const HOUSE: &str = "\u{E2C2}";
 pub const ARROWS_LEFT_RIGHT: &str = "\u{E0A0}";
+pub const CHART_BAR: &str = "\u{E150}";
+pub const CALENDAR_BLANK: &str = "\u{E10A}";
+pub const CARET_LEFT: &str = "\u{E138}";

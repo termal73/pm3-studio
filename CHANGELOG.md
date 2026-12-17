@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Home**: task-oriented start page ("Place a card on the Proxmark") with one Identify button that searches 125 kHz and then 13.56 MHz, shows each card found and its next steps (Read, Clone, Emulate, Save) leading to the right panel, plus quick picks for favourite or recent dumps. The app now opens here.
 - **Compare two dumps**: select two in the library and press Compare; changed bytes are highlighted side by side, with a plain summary (UID, keys and permissions per sector, value blocks before and after, data blocks), "only changes", N/P and F7/Shift+F7 to jump, swap, and TXT/CSV export. Non-MIFARE files are compared byte by byte.
+- **Statistics** in the library: totals (dumps, 13.56 MHz, 125 kHz, favourites, tags), a bar chart by card type and dumps saved per month over the last 12 months.
+- **Activity**: month calendar (week starts on Monday in Spanish) with a dot on days with dumps, a last-year heatmap, and a timeline with day headers and filter chips (saved, imported, renamed, moved, duplicated, deleted, restored, exported, sent to Flipper). Click a day to filter. The log lives in the library index, stores only names and times (never keys or card data) and is capped at 2000 events.
 
 ## [0.2.0] - 2026-12-17
 

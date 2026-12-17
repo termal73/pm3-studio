@@ -729,3 +729,44 @@ cmp-exported = Comparison exported.
 cmp-role-uid = UID and manufacturer
 cmp-role-trailer = Keys and permissions
 cmp-role-value = Value block
+
+# Statistics
+st-title = Statistics
+st-total = dumps
+st-hf = at 13.56 MHz
+st-lf = at 125 kHz
+st-favs = favourites
+st-tags = tags
+st-by-card = By card type
+st-by-month = Saved in the last 12 months
+st-others = Others
+
+# Activity
+act-title = Activity
+act-year = Last year
+act-prev-month = Previous month
+act-next-month = Next month
+act-day-n = { $n ->
+    [0] No dumps
+    [one] 1 dump saved
+   *[other] { $n } dumps saved
+}
+act-all = All
+act-clear-day = Clear the day filter
+act-empty = No activity yet. What you save, import, rename or delete will show up here.
+act-added = Saved
+act-imported = Imported
+act-renamed = Renamed
+act-moved = Moved
+act-duplicated = Duplicated
+act-deleted = Deleted
+act-restored = Restored
+act-exported = Exported
+act-flipper = Sent to Flipper
+act-wd-1 = M
+act-wd-2 = T
+act-wd-3 = W
+act-wd-4 = T
+act-wd-5 = F
+act-wd-6 = S
+act-wd-7 = S

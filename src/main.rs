@@ -24,6 +24,7 @@ mod dumpctx;
 mod ndef;
 mod trace;
 mod transit;
+mod activity;
 mod diff;
 mod tutorial;
 mod parse;

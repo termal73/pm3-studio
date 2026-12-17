@@ -25,6 +25,8 @@ pub enum Scope {
     Tag(String),
     Dups,
     Flipper,
+    Stats,
+    Activity,
 }
 
 /// Flipper Zero conectado a la vez que el Proxmark3, con su propio hilo.
@@ -73,6 +75,7 @@ pub struct DumpsState {
     export_ask: bool,
     pub fz: Fz,
     pub compare: Option<Cmp>,
+    pub act: super::insights::ActUi,
 }
 
 /// Comparación abierta de dos volcados.
@@ -273,6 +276,7 @@ impl DumpsState {
             export_ask: false,
             fz: Fz::default(),
             compare: None,
+            act: Default::default(),
         }
     }
 
@@ -395,6 +399,7 @@ pub fn import_paths(app: &mut App, paths: Vec<PathBuf>) {
                     e.notes = tr!("imported-from", src = src, file = name.as_str());
                     e.source = if src.to_lowercase().contains("flipper") { lib::Source::Flipper } else { lib::Source::Import };
                     app.dumps.fresh.insert(out.clone());
+                    app.dumps.lib.note(crate::activity::Kind::Imported, &lib::display_name(&e));
                     app.dumps.lib.add(e);
                 }
                 let msg = if partial { tr!("import-partial", src = src) } else { tr!("import-ok", src = src) };
@@ -504,6 +509,20 @@ fn retarget(app: &mut App, old: &Path, new: Option<&Path>) {
 
 fn apply(app: &mut App, act: Act, order: &[PathBuf]) {
     let root = root();
+    // Registro de actividad: qué se hizo y con qué volcado (solo el nombre).
+    use crate::activity::Kind as K;
+    let name_of = |app: &App, p: &Path| app.dumps.lib.entries.iter().find(|e| e.path == p).map(lib::display_name).unwrap_or_else(|| p.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default());
+    let logged: Vec<(K, String)> = match &act {
+        Act::Rename(p, _) => vec![(K::Renamed, name_of(app, p))],
+        Act::Duplicate(p) => vec![(K::Duplicated, name_of(app, p))],
+        Act::Move(ps, _) => ps.iter().map(|p| (K::Moved, name_of(app, p))).collect(),
+        Act::Export(ps) => ps.iter().map(|p| (K::Exported, name_of(app, p))).collect(),
+        Act::SendFlipper(p) => vec![(K::Flipper, name_of(app, p))],
+        _ => vec![],
+    };
+    for (k, n) in logged {
+        app.dumps.lib.note(k, &n);
+    }
     match act {
         Act::Click(p, m) => {
             let d = &mut app.dumps;
@@ -925,7 +944,7 @@ pub fn visible(app: &App) -> Vec<usize> {
                 Scope::Folder(f) => lib::folder_of(e, &root).starts_with(f),
                 Scope::Tag(t) => e.tags.iter().any(|x| x.eq_ignore_ascii_case(t)),
                 Scope::Dups => dup_set.contains(&i),
-                Scope::Flipper => false,
+                Scope::Flipper | Scope::Stats | Scope::Activity => false,
             };
             scope && lib::matches(e, &d.query)
         })
@@ -990,6 +1009,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.set_width(main_w);
             if app.dumps.scope == Scope::Flipper {
                 fz_panel(app, ui);
+            } else if app.dumps.scope == Scope::Stats {
+                egui::ScrollArea::vertical().id_salt("lib-stats").show(ui, |ui| super::insights::stats_view(app, ui));
+            } else if app.dumps.scope == Scope::Activity {
+                egui::ScrollArea::vertical().id_salt("lib-activity").show(ui, |ui| super::insights::activity_view(app, ui));
             } else if rows.is_empty() {
                 empty_state(app, ui);
             } else {
@@ -1225,6 +1248,7 @@ fn pending_bar(app: &mut App, ui: &mut egui::Ui) {
         match lib::restore(&p.items) {
             Ok(()) => {
                 for e in p.entries {
+                    app.dumps.lib.note(crate::activity::Kind::Restored, &lib::display_name(&e));
                     app.dumps.lib.add(e);
                 }
                 app.dumps.lib.save();
@@ -1294,6 +1318,8 @@ fn nav(app: &mut App, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
     let mut items: Vec<(Scope, String, String, usize)> = vec![(Scope::All, ic::ARCHIVE.into(), tr!("lib-all"), entries.len()), (Scope::Favs, ic::STAR.into(), tr!("lib-favs"), favs)];
     let fz_files = app.dumps.fz.items.iter().filter(|i| !i.dir && !i.name.starts_with('.')).count();
     items.push((Scope::Flipper, ic::USB.into(), tr!("fz-title"), fz_files));
+    items.push((Scope::Activity, ic::CALENDAR_BLANK.into(), tr!("act-title"), app.dumps.lib.log.len()));
+    items.push((Scope::Stats, ic::CHART_BAR.into(), tr!("st-title"), entries.len()));
     for (f, n) in lib::folder_counts(entries, &root) {
         let depth = f.components().count().saturating_sub(1);
         let label = f.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
@@ -2051,6 +2077,9 @@ fn delete_dialog(app: &mut App, ctx: &egui::Context) {
                 retarget(app, p, None);
             }
             app.dumps.lib.save();
+            for e in &entries {
+                app.dumps.lib.note(crate::activity::Kind::Deleted, &lib::display_name(e));
+            }
             app.dumps.pending = Some(Pending { items, entries, until: Instant::now() + Duration::from_secs(10) });
         }
         Err(e) => app.toast(e.to_string(), ToastKind::Error),
@@ -2161,6 +2190,17 @@ pub fn e2e_state(app: &mut App, state: &str) {
         }
         "lib-delete" => app.dumps.confirm_delete = first(app).map(|p| vec![p]),
         "lib-ql" => app.dumps.quick_look = true,
+        "lib-stats" => app.dumps.scope = Scope::Stats,
+        "lib-activity" => {
+            use crate::activity::Kind as K;
+            let now = crate::builds::now_secs();
+            let names: Vec<String> = app.dumps.lib.entries.iter().map(lib::display_name).collect();
+            app.dumps.lib.log.clear();
+            for (i, (k, ago)) in [(K::Added, 40 * 86400), (K::Added, 33 * 86400), (K::Imported, 9 * 86400), (K::Renamed, 9 * 86400 - 600), (K::Added, 2 * 86400), (K::Moved, 86400 + 3000), (K::Exported, 86400), (K::Added, 5400), (K::Flipper, 3000), (K::Deleted, 1200)].into_iter().enumerate() {
+                crate::activity::push(&mut app.dumps.lib.log, now - ago, k, &names[i % names.len().max(1)]);
+            }
+            app.dumps.scope = Scope::Activity;
+        }
         "lib-compare" => {
             let find = |app: &App, uid: &str| app.dumps.lib.entries.iter().find(|e| e.uid.as_deref() == Some(uid)).map(|e| e.path.clone());
             if let (Some(a), Some(b)) = (find(app, "3AF73501"), find(app, "04A1B29F")) {

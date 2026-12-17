@@ -729,3 +729,44 @@ cmp-exported = Comparación exportada.
 cmp-role-uid = UID y fabricante
 cmp-role-trailer = Claves y permisos
 cmp-role-value = Monedero
+
+# Estadísticas
+st-title = Estadísticas
+st-total = volcados
+st-hf = de 13,56 MHz
+st-lf = de 125 kHz
+st-favs = favoritos
+st-tags = etiquetas
+st-by-card = Por tipo de tarjeta
+st-by-month = Guardados en los últimos 12 meses
+st-others = Otros
+
+# Actividad
+act-title = Actividad
+act-year = Último año
+act-prev-month = Mes anterior
+act-next-month = Mes siguiente
+act-day-n = { $n ->
+    [0] Sin volcados
+    [one] 1 volcado guardado
+   *[other] { $n } volcados guardados
+}
+act-all = Todo
+act-clear-day = Quitar el filtro de día
+act-empty = Aún no hay actividad. Aquí aparecerá lo que guardes, importes, renombres o borres.
+act-added = Guardado
+act-imported = Importado
+act-renamed = Renombrado
+act-moved = Movido
+act-duplicated = Duplicado
+act-deleted = Borrado
+act-restored = Recuperado
+act-exported = Exportado
+act-flipper = Enviado al Flipper
+act-wd-1 = L
+act-wd-2 = M
+act-wd-3 = X
+act-wd-4 = J
+act-wd-5 = V
+act-wd-6 = S
+act-wd-7 = D

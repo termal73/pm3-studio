@@ -8,6 +8,7 @@ mod dumps;
 mod firmware;
 mod hf;
 mod home;
+mod insights;
 mod learn;
 mod lf;
 mod settings;
