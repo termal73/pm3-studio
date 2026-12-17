@@ -208,14 +208,26 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.set_width(ui.available_width());
             quick(app, ui);
             ui.add_space(10.0);
-            w::subheading(ui, &t, &tr!("sim-source"));
+            // Avanzado: todas las órdenes de simulación del build, con su
+            // descripción primero y la orden después. Plegado salvo que haya una elegida.
+            let open = app.sim.selected.is_some();
+            egui::CollapsingHeader::new(RichText::new(tr!("sim-advanced")).strong().color(t.text)).id_salt("sim-adv").default_open(open).open(open.then_some(true)).show(ui, |ui| {
             ui.add(egui::TextEdit::singleline(&mut app.sim.filter).hint_text(tr!("filter")).desired_width(f32::INFINITY));
             let all = sim_commands(&app.catalog);
             let f = app.sim.filter.to_lowercase();
-            egui::ScrollArea::vertical().id_salt("simlist").max_height(150.0).show(ui, |ui| {
-                for n in all.iter().filter(|n| f.is_empty() || n.contains(&f)) {
+            egui::ScrollArea::vertical().id_salt("simlist").max_height(180.0).show(ui, |ui| {
+                for n in all.iter() {
+                    let desc = app.catalog.get(n).map(|c| c.description.lines().next().unwrap_or("").trim().trim_end_matches('.').to_string()).unwrap_or_default();
+                    if !(f.is_empty() || n.contains(&f) || desc.to_lowercase().contains(&f)) {
+                        continue;
+                    }
                     let sel = app.sim.selected.as_deref() == Some(n.as_str());
-                    if ui.selectable_label(sel, RichText::new(n).monospace()).clicked() {
+                    let mut job = egui::text::LayoutJob::default();
+                    let body = egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: t.text, ..Default::default() };
+                    let mono = egui::TextFormat { font_id: egui::FontId::monospace(11.5), color: t.muted, ..Default::default() };
+                    job.append(if desc.is_empty() { n } else { &desc }, 0.0, body);
+                    job.append(n, 10.0, mono);
+                    if ui.selectable_label(sel, job).clicked() {
                         app.sim.selected = Some(n.clone());
                     }
                 }
@@ -243,6 +255,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
             }
+            });
         });
         let ui = &mut cols[1];
         crate::theme::card(ui, &t, |ui| {
@@ -298,6 +311,8 @@ fn quick(app: &mut App, ui: &mut egui::Ui) {
     });
     ui.add_space(6.0);
     let ready = app.connected() && !app.busy();
+    // Por qué no se puede simular todavía (el botón se ve siempre).
+    let mut missing: Option<String> = None;
     let line = if app.sim.quick < 3 {
         let prefix = ["lf em 410x", "lf hid", "lf fdxb"][app.sim.quick];
         let Some(p) = crate::lf::by_prefix(prefix) else { return };
@@ -331,6 +346,7 @@ fn quick(app: &mut App, ui: &mut egui::Ui) {
         // Sin errores mientras falte un campo obligatorio por rellenar.
         let blank = p.fields().iter().any(|f| f.default.is_empty() && f.kind != crate::lf::FieldKind::Flag && v.get(f.id).is_none_or(|x| x.trim().is_empty()));
         if blank {
+            missing = Some(tr!("sim-fill-first"));
             None
         } else {
             match crate::lf::validate(p.fields(), &v).and_then(|ok| p.encode(&ok).map(|_| ok).map_err(|e| vec![(String::new(), e)])) {
@@ -376,18 +392,23 @@ fn quick(app: &mut App, ui: &mut egui::Ui) {
         if valid {
             Some((format!("hf 14a sim -t {ty} -u {uid}"), "hf 14a sim".to_string()))
         } else {
+            missing = Some(tr!("sim-fill-uid"));
             if !uid.is_empty() {
                 ui.label(RichText::new(tr!("lf-sq-uid-bad")).small().color(t.danger));
             }
             None
         }
     };
-    if let Some((l, name)) = line {
+    if let Some((l, _)) = &line {
         ui.label(RichText::new(format!("pm3 --> {l}")).monospace().color(t.secondary));
-        if app.tut_click(crate::tutorial::Target::SimStart, w::primary(ui, &t, &format!("{}  {}", ic::PLAY, tr!("start-sim")), ready)) {
-            app.sim.start(l.clone(), name);
-            app.run(&l, Job::Sim);
-        }
+    }
+    let why = missing.unwrap_or_else(|| if app.connected() { tr!("hf-busy") } else { tr!("hf-need-device") });
+    let r = w::primary(ui, &t, &format!("{}  {}", ic::PLAY, tr!("start-sim")), ready && line.is_some()).on_disabled_hover_text(why);
+    if app.tut_click(crate::tutorial::Target::SimStart, r)
+        && let Some((l, name)) = line
+    {
+        app.sim.start(l.clone(), name);
+        app.run(&l, Job::Sim);
     }
 }
 

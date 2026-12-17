@@ -671,3 +671,6 @@ fz-sent = { $name } saved on the Flipper.
 fz-allow-write = Allow sending dumps to the Flipper Zero
 fz-allow-write-explain = Only writes card files in /ext/nfc, /ext/lfrfid and /ext/picopass, and asks before replacing. Never touches the Flipper's firmware or settings.
 fz-connected-demo = demo Flipper (simulated)
+sim-advanced = Advanced: every simulation
+sim-fill-first = Fill in the identifier first.
+sim-fill-uid = Type a 4, 7 or 10 byte UID in hex.

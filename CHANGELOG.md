@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - MIFARE Classic dump editor redesigned: toolbar with file, UID, size and modified state; one-row sector strip with key and change markers; hex grid with an offset header, ASCII column and row actions on hover; one access table with a single plain-language summary.
+- Simulate: "Start simulating" is always visible and explains on hover why it cannot run yet; the full list of client simulations moved under a collapsed "Advanced" header with descriptions first. Review notes in `docs/UX.md`.
 - Write confirmations show file names instead of full paths (full command on hover, click to copy) and state plainly that block 0 (UID) is overwritten.
 
 ### Fixed
