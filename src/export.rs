@@ -2,7 +2,7 @@
 //! a partir del mismo modelo [`Dump`]. La importación detecta el formato por el
 //! contenido, no por la extensión.
 
-use crate::mifare::{self, AccessBits, Dump, hex, is_trailer, sector_of, trailer_of};
+use crate::mifare::{self, Dump, hex, trailer_of};
 use crate::parse::hf::MfcSize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,11 +15,13 @@ pub enum Format {
     KeysDic,
     KeysBin,
     Txt,
+    Md,
     Html,
+    Pdf,
 }
 
 impl Format {
-    pub const ALL: [Format; 9] = [Format::Bin, Format::Eml, Format::Json, Format::Flipper, Format::Mct, Format::KeysDic, Format::KeysBin, Format::Txt, Format::Html];
+    pub const ALL: [Format; 11] = [Format::Bin, Format::Eml, Format::Json, Format::Flipper, Format::Mct, Format::KeysDic, Format::KeysBin, Format::Txt, Format::Md, Format::Html, Format::Pdf];
     pub fn ext(self) -> &'static str {
         match self {
             Format::Bin => "bin",
@@ -30,7 +32,9 @@ impl Format {
             Format::KeysDic => "dic",
             Format::KeysBin => "bin",
             Format::Txt => "txt",
+            Format::Md => "md",
             Format::Html => "html",
+            Format::Pdf => "pdf",
         }
     }
     /// Clave i18n del nombre y de la descripción.
@@ -44,7 +48,20 @@ impl Format {
             Format::KeysDic => "fmt-dic",
             Format::KeysBin => "fmt-keybin",
             Format::Txt => "fmt-txt",
+            Format::Md => "fmt-md",
             Format::Html => "fmt-html",
+            Format::Pdf => "fmt-pdf",
+        }
+    }
+    /// Formato de informe (sirve para cualquier tipo de volcado).
+    pub fn report(self) -> Option<crate::report::RFormat> {
+        use crate::report::RFormat;
+        match self {
+            Format::Txt => Some(RFormat::Txt),
+            Format::Md => Some(RFormat::Md),
+            Format::Html => Some(RFormat::Html),
+            Format::Pdf => Some(RFormat::Pdf),
+            _ => None,
         }
     }
     pub fn file_suffix(self) -> &'static str {
@@ -65,9 +82,14 @@ pub fn export(d: &Dump, f: Format) -> Vec<u8> {
         Format::Mct => to_mct(d).into_bytes(),
         Format::KeysDic => unique_keys(d).join("\n").into_bytes(),
         Format::KeysBin => d.keys_bin(),
-        Format::Txt => report_txt(d).into_bytes(),
-        Format::Html => report_html(d).into_bytes(),
+        Format::Txt | Format::Md | Format::Html | Format::Pdf => export_report(d, f, false),
     }
+}
+
+/// Informe de un MIFARE Classic; las claves solo si `keys`.
+pub fn export_report(d: &Dump, f: Format, keys: bool) -> Vec<u8> {
+    let rf = f.report().unwrap_or(crate::report::RFormat::Txt);
+    crate::report::render(&[crate::report::from_mfc(d, None, None, keys)], rf)
 }
 
 fn spaced(b: &[u8], unknown: &[bool]) -> String {
@@ -263,83 +285,6 @@ pub fn value_block(b: &[u8; 16]) -> Option<(i32, u8)> {
     (v == v2 && nv == !v && b[12] == b[14] && b[13] == b[15] && b[12] == !b[13]).then_some((v, b[12]))
 }
 
-/// (sector, clave A, bits de acceso, clave B, [(bloque, hex, uso)])
-type ReportRow = (usize, String, String, String, Vec<(usize, String, String)>);
-
-fn report_rows(d: &Dump) -> Vec<ReportRow> {
-    let mut rows = Vec::new();
-    for s in 0..d.sectors() {
-        let t = trailer_of(s);
-        let ka = if (0..6).all(|i| !d.unknown[t][i]) { hex(&d.blocks[t][0..6]) } else { "????????????".into() };
-        let kb = if (10..16).all(|i| !d.unknown[t][i]) { hex(&d.blocks[t][10..16]) } else { "????????????".into() };
-        let acc = match d.access(s) {
-            Ok(a) => mifare::trailer_summary(a.groups[3]).to_string(),
-            Err(_) => crate::tr!("access-invalid"),
-        };
-        let mut blocks = Vec::new();
-        let first = mifare::first_block(s);
-        for b in first..first + mifare::blocks_in_sector(s) {
-            let data = spaced(&d.blocks[b], &d.unknown[b]);
-            let note = if b == 0 {
-                crate::tr!("role-manufacturer")
-            } else if is_trailer(b) {
-                crate::tr!("role-trailer")
-            } else if let Some((v, a)) = value_block(&d.blocks[b]) {
-                crate::tr!("role-value", value = v, addr = a as u32)
-            } else {
-                match d.access(sector_of(b)) {
-                    Ok(AccessBits { groups }) => mifare::data_summary(groups[mifare::access_group(b)]).to_string(),
-                    Err(_) => String::new(),
-                }
-            };
-            blocks.push((b, data, note));
-        }
-        rows.push((s, ka, kb, acc, blocks));
-    }
-    rows
-}
-
-pub fn report_txt(d: &Dump) -> String {
-    let (atqa, sak) = atqa_sak(d);
-    let mut s = format!(
-        "{}\n{}: {}\nATQA: {:02X}{:02X}  SAK: {sak:02X}\n{}: MIFARE Classic {}\n\n",
-        crate::tr!("report-title"),
-        "UID",
-        d.uid(),
-        atqa[0],
-        atqa[1],
-        crate::tr!("report-type"),
-        d.size.label()
-    );
-    for (sec, ka, kb, acc, blocks) in report_rows(d) {
-        s += &format!("== {} {sec} ==  A: {ka}  B: {kb}\n   {acc}\n", crate::tr!("sector"));
-        for (b, data, note) in blocks {
-            s += &format!("   {b:3}  {data}  {note}\n");
-        }
-        s.push('\n');
-    }
-    s
-}
-
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-}
-
-pub fn report_html(d: &Dump) -> String {
-    let (atqa, sak) = atqa_sak(d);
-    let mut s = String::from("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>MIFARE Classic</title><style>body{font-family:system-ui,sans-serif;margin:2rem;color:#1b1f25;background:#f7f8fa}table{border-collapse:collapse;margin:0 0 1.5rem}td,th{padding:.25rem .6rem;text-align:left;border-bottom:1px solid #d3d8df}code{font-family:ui-monospace,Consolas,monospace}.t{background:#fbe9df}</style></head><body>");
-    s += &format!("<h1>{}</h1><p>UID <code>{}</code> &nbsp; ATQA <code>{:02X}{:02X}</code> &nbsp; SAK <code>{sak:02X}</code> &nbsp; MIFARE Classic {}</p>", esc(&crate::tr!("report-title")), d.uid(), atqa[0], atqa[1], d.size.label());
-    for (sec, ka, kb, acc, blocks) in report_rows(d) {
-        s += &format!("<h2>{} {sec}</h2><p>A <code>{ka}</code> &nbsp; B <code>{kb}</code><br>{}</p><table>", esc(&crate::tr!("sector")), esc(&acc));
-        for (b, data, note) in blocks {
-            let cls = if is_trailer(b) { " class=\"t\"" } else { "" };
-            s += &format!("<tr{cls}><td>{b}</td><td><code>{data}</code></td><td>{}</td></tr>", esc(&note));
-        }
-        s += "</table>";
-    }
-    s + "</body></html>"
-}
-
 #[derive(Debug)]
 pub enum Imported {
     Mfc(Dump, &'static str),
@@ -505,10 +450,12 @@ mod tests {
         b[15] = !5;
         assert_eq!(value_block(&b), Some((1234, 5)));
         assert_eq!(value_block(&[0u8; 16]), None);
-        let txt = report_txt(&crate::mock::mock_dump());
-        assert!(txt.contains("UID: 3AF73501"));
-        assert!(txt.contains("A: A0A1A2A3A4A5"));
-        let html = report_html(&partial());
-        assert!(html.contains("????????????"));
+        let txt = String::from_utf8(export(&crate::mock::mock_dump(), Format::Txt)).unwrap();
+        assert!(txt.contains("3AF73501"));
+        assert!(!txt.contains("A0A1A2A3A4A5"));
+        let txt = String::from_utf8(export_report(&crate::mock::mock_dump(), Format::Txt, true)).unwrap();
+        assert!(txt.contains("A0A1A2A3A4A5"));
+        let html = String::from_utf8(export(&partial(), Format::Html)).unwrap();
+        assert!(html.contains("??"));
     }
 }

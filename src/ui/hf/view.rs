@@ -433,7 +433,7 @@ pub fn poll_dialogs(app: &mut App) {
             let paths: Vec<std::path::PathBuf> = paths;
             let r = match id {
                 "mf-open" => super::mfc::apply_open(&mut app.hf, &paths),
-                "mf-save" => super::mfc::apply_save(&mut app.hf, &paths),
+                "mf-save" => super::mfc::apply_save(&mut app.hf, &paths, app.dumps.report_keys),
                 _ => super::mfu::apply_open(&mut app.hf, &paths),
             };
             match r {

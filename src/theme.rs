@@ -272,7 +272,7 @@ pub fn contrast(a: Color32, b: Color32) -> f32 {
 // Fuentes
 // ---------------------------------------------------------------------------
 
-const JB_REGULAR: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
+pub(crate) const JB_REGULAR: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
 const JB_BOLD: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf");
 const PHOSPHOR: &[u8] = include_bytes!("../assets/fonts/Phosphor.ttf");
 const PHOSPHOR_FILL: &[u8] = include_bytes!("../assets/fonts/Phosphor-Fill.ttf");

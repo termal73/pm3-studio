@@ -145,7 +145,7 @@ fn mfu(d: &crate::hf::mfu::Dump) -> Preview {
 }
 
 /// Una línea legible por registro NDEF (enlace o texto; si no, el tipo).
-fn record_line(r: &crate::ndef::Record) -> String {
+pub(crate) fn record_line(r: &crate::ndef::Record) -> String {
     use crate::ndef::Decoded;
     let s = match r.decode() {
         Decoded::Uri(u) => u,

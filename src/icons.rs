@@ -36,6 +36,7 @@ pub const MOON: &str = "\u{E330}";
 pub const PENCIL_SIMPLE: &str = "\u{E3B4}";
 pub const PLAY: &str = "\u{E3D0}";
 pub const PLUGS: &str = "\u{EB56}";
+pub const PRINTER: &str = "\u{E3DC}";
 pub const PLUS: &str = "\u{E3D4}";
 pub const PROHIBIT: &str = "\u{E3DE}";
 pub const SEAL_CHECK: &str = "\u{E606}";

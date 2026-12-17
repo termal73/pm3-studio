@@ -565,6 +565,15 @@ fn export_tab(app: &mut App, ui: &mut egui::Ui) {
     if ui.add_enabled(!app.hf.dlg.is_open(), egui::Button::new(format!("{}  {}", ic::FLOPPY_DISK, tr!("save-as")))).clicked() {
         save_dialog(app, ui.ctx());
     }
+    ui.horizontal(|ui| {
+        if ui.button(format!("{}  {}", ic::PRINTER, tr!("print"))).on_hover_text(tr!("print-tip")).clicked()
+            && let Some(d) = app.hf.dump.as_ref()
+        {
+            let r = crate::report::from_mfc(d, app.hf.original.as_ref(), None, app.dumps.report_keys);
+            crate::ui::dumps::print_reports(app, &[r]);
+        }
+        ui.checkbox(&mut app.dumps.report_keys, tr!("exp-keys")).on_hover_text(tr!("exp-keys-warn"));
+    });
     view::flipper_note(ui, &t, crate::hf::Flipper::Full);
 }
 
@@ -592,11 +601,13 @@ pub fn apply_open(s: &mut HfState, paths: &[PathBuf]) -> Result<Option<PathBuf>,
 }
 
 /// Cierre del diálogo "Guardar como": escribe en el formato de la extensión.
-pub fn apply_save(s: &mut HfState, paths: &[PathBuf]) -> Result<Option<PathBuf>, String> {
+/// `keys`: los informes (txt/md/html/pdf) llevan las claves.
+pub fn apply_save(s: &mut HfState, paths: &[PathBuf], keys: bool) -> Result<Option<PathBuf>, String> {
     let (Some(p), Some(d)) = (paths.first(), s.dump.clone()) else { return Ok(None) };
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("bin").to_lowercase();
     let fmt = Format::ALL.into_iter().find(|f| f.ext() == ext).unwrap_or(Format::Bin);
-    std::fs::write(p, export::export(&d, fmt)).map_err(|e| e.to_string())?;
+    let bytes = if fmt.report().is_some() { export::export_report(&d, fmt, keys) } else { export::export(&d, fmt) };
+    std::fs::write(p, bytes).map_err(|e| e.to_string())?;
     s.original = Some(d);
     s.dump_path = Some(p.clone());
     Ok(Some(p.clone()))
@@ -1164,7 +1175,7 @@ mod tests {
         // Guardar como → Cancelar tampoco.
         s.dlg.inject("mf-save", vec![]);
         let paths = s.dlg.take("mf-save").unwrap();
-        assert_eq!(apply_save(&mut s, &paths), Ok(None));
+        assert_eq!(apply_save(&mut s, &paths, false), Ok(None));
     }
 
     /// Abrir un volcado después de autopwn lo carga en el editor.
@@ -1184,7 +1195,7 @@ mod tests {
         assert_eq!(s.dump_path.as_ref(), Some(&p));
         // Y guardarlo en otro formato.
         let out = dir.join("copia.eml");
-        assert_eq!(apply_save(&mut s, std::slice::from_ref(&out)), Ok(Some(out.clone())));
+        assert_eq!(apply_save(&mut s, std::slice::from_ref(&out), false), Ok(Some(out.clone())));
         assert_eq!(std::fs::read_to_string(&out).unwrap().lines().count(), 256);
         std::fs::remove_dir_all(&dir).unwrap();
     }

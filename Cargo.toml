@@ -31,6 +31,7 @@ sha2 = "0.11.3"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] } # ya lo trae zip
 zeroize = "1" # ya lo trae age
 qrcode = { version = "0.14", default-features = false }
+pdf-writer = "0.16.0" # informes PDF (sin dependencias pesadas; la fuente se incrusta)
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # En Linux winit necesita sus backends de ventana (las características por defecto van desactivadas arriba).

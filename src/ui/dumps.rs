@@ -61,6 +61,12 @@ pub struct DumpsState {
     pub focus: Option<PathBuf>,
     anchor: Option<PathBuf>,
     pub format: Format,
+    /// Diálogo de exportación abierto con estos volcados.
+    pub export_dlg: Option<Vec<PathBuf>>,
+    /// Los informes llevan las claves (por defecto, ocultas).
+    pub report_keys: bool,
+    /// Varios volcados en PDF: un solo fichero.
+    pub pdf_one: bool,
     pub import_report: Vec<(String, String, bool)>,
     /// Recién importados (resaltados hasta la próxima importación).
     pub fresh: HashSet<PathBuf>,
@@ -271,6 +277,9 @@ impl DumpsState {
             focus: None,
             anchor: None,
             format: Format::Flipper,
+            export_dlg: None,
+            report_keys: false,
+            pdf_one: true,
             import_report: vec![],
             fresh: HashSet::new(),
             confirm_delete: None,
@@ -377,6 +386,7 @@ enum Act {
     SendFlipper(PathBuf),
     Compare(PathBuf, PathBuf),
     Share(PathBuf),
+    Print(Vec<PathBuf>),
 }
 
 pub fn import_paths(app: &mut App, paths: Vec<PathBuf>) {
@@ -679,10 +689,8 @@ fn apply(app: &mut App, act: Act, order: &[PathBuf]) {
             app.dumps.lib.save();
         }
         Act::Reveal(p) => crate::platform::open_external(&p.parent().unwrap_or(&root).to_string_lossy()),
-        Act::Export(ps) => {
-            app.dumps.sel = ps.into_iter().collect();
-            app.dumps.export_ask = true;
-        }
+        Act::Export(ps) => app.dumps.export_dlg = Some(ps),
+        Act::Print(ps) => print_paths(app, &ps),
         Act::Compare(a, b) => open_compare(app, a, b),
         Act::Share(p) => super::share::open(app, &p),
         Act::SendFlipper(p) => match fz_payload(&p) {
@@ -1053,6 +1061,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     });
     quick_look(app, ui.ctx(), &mut acts);
     delete_dialog(app, ui.ctx());
+    export_dialog(app, ui.ctx());
     fz_send_dialog(app, ui.ctx());
     for a in acts {
         apply(app, a, &order);
@@ -1551,6 +1560,10 @@ fn context_menu(app: &App, ui: &mut egui::Ui, e: &Entry, acts: &mut Vec<Act>) {
         acts.push(Act::Export(targets.clone()));
         ui.close();
     }
+    if ui.button(format!("{}  {}", ic::PRINTER, tr!("print"))).on_hover_text(tr!("print-tip")).clicked() {
+        acts.push(Act::Print(targets.clone()));
+        ui.close();
+    }
     if ui.button(format!("{}  {}", ic::SHARE_NETWORK, tr!("sh-share"))).clicked() {
         acts.push(Act::Share(p.clone()));
         ui.close();
@@ -1984,6 +1997,9 @@ fn preview_pane(app: &mut App, ui: &mut egui::Ui, acts: &mut Vec<Act>, big: bool
             if ui.button(format!("{}  {}", ic::EXPORT, tr!("lib-export-one"))).clicked() {
                 acts.push(Act::Export(vec![path.clone()]));
             }
+            if ui.button(format!("{}  {}", ic::PRINTER, tr!("print"))).on_hover_text(tr!("print-tip")).clicked() {
+                acts.push(Act::Print(vec![path.clone()]));
+            }
             if ui.button(format!("{}  {}", ic::SHARE_NETWORK, tr!("sh-share"))).on_hover_text(tr!("sh-share-tip")).clicked() {
                 acts.push(Act::Share(path.clone()));
             }
@@ -2122,6 +2138,9 @@ fn batch_export_poll(app: &mut App) {
     let Some(dirs) = crate::filedlg::take_keyed("dumps-batch") else { return };
     let Some(dir) = dirs.into_iter().next() else { return };
     let f = app.dumps.format;
+    if let Some(rf) = f.report() {
+        return report_export(app, &dir, f, rf);
+    }
     let mut used = HashSet::new();
     let (mut ok, mut copied, mut failed) = (0, 0, 0);
     let stem_of = |n: &str| Path::new(n).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
@@ -2146,10 +2165,124 @@ fn batch_export_poll(app: &mut App) {
     app.toast(tr!("lib-export-summary", ok = ok, copied = copied, failed = failed), if failed == 0 { ToastKind::Ok } else { ToastKind::Error });
 }
 
+/// Informes de la selección: uno por volcado o, en PDF, todos en uno si se pidió.
+fn report_export(app: &mut App, dir: &Path, f: Format, rf: crate::report::RFormat) {
+    let entries: Vec<Entry> = app.dumps.sel.iter().filter_map(|p| app.dumps.lib.entries.iter().find(|e| e.path == *p).cloned()).collect();
+    let mut reports = Vec::new();
+    let mut failed = 0;
+    for e in &entries {
+        match std::fs::read(&e.path) {
+            Ok(b) => reports.push((e, report_of(&b, e, app.dumps.report_keys))),
+            Err(_) => failed += 1,
+        }
+    }
+    let mut used = HashSet::new();
+    let stem_of = |n: &str| Path::new(n).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let mut ok = 0;
+    if f == Format::Pdf && app.dumps.pdf_one && reports.len() > 1 {
+        let all: Vec<_> = reports.into_iter().map(|(_, r)| r).collect();
+        match std::fs::write(lib::free_name(dir, &tr!("rp-title"), "pdf", &|p| p.exists()), crate::report::render(&all, rf)) {
+            Ok(()) => ok = all.len(),
+            Err(_) => failed += all.len(),
+        }
+    } else {
+        for (e, r) in reports {
+            let name = lib::export_name(e, f.ext(), &mut used);
+            match std::fs::write(lib::free_name(dir, &stem_of(&name), f.ext(), &|p| p.exists()), crate::report::render(&[r], rf)) {
+                Ok(()) => ok += 1,
+                Err(_) => failed += 1,
+            }
+        }
+    }
+    app.toast(tr!("lib-export-summary", ok = ok, copied = 0, failed = failed), if failed == 0 { ToastKind::Ok } else { ToastKind::Error });
+}
+
+fn report_of(bytes: &[u8], e: &Entry, keys: bool) -> crate::report::Report {
+    crate::report::from_bytes(bytes, &e.path.to_string_lossy(), Some(e), keys)
+}
+
+/// Imprime los volcados (un PDF con todos) con las claves según el diálogo de exportar.
+fn print_paths(app: &mut App, ps: &[PathBuf]) {
+    let reports: Vec<_> = ps
+        .iter()
+        .filter_map(|p| {
+            let e = app.dumps.lib.entries.iter().find(|e| e.path == *p)?;
+            Some(report_of(&std::fs::read(p).ok()?, e, app.dumps.report_keys))
+        })
+        .collect();
+    if reports.is_empty() {
+        return;
+    }
+    print_reports(app, &reports);
+}
+
+pub fn print_reports(app: &mut App, reports: &[crate::report::Report]) {
+    if crate::platform::env_flag("E2E") {
+        return; // Las capturas nunca imprimen.
+    }
+    match crate::report::print(reports) {
+        Ok(_) => app.toast(tr!("print-sent"), ToastKind::Info),
+        Err(e) => app.toast(tr!("print-failed", err = e), ToastKind::Error),
+    }
+}
+
+/// Diálogo de exportación: formato, claves en los informes y PDF único o por volcado.
+fn export_dialog(app: &mut App, ctx: &egui::Context) {
+    let Some(ps) = app.dumps.export_dlg.clone() else { return };
+    let t = app.t.clone();
+    let mut done = None;
+    egui::Modal::new(egui::Id::unique("lib-export")).show(ctx, |ui| {
+        ui.set_width(460.0);
+        ui.label(RichText::new(format!("{}  ·  {}", tr!("exp-title"), tr!("lib-selected", n = ps.len()))).size(16.0).strong());
+        ui.add_space(8.0);
+        ui.label(RichText::new(tr!("exp-format")).small().color(t.muted));
+        egui::ComboBox::from_id_salt("exp-fmt").width(300.0).selected_text(format!(".{}  {}", app.dumps.format.ext(), tr!(app.dumps.format.key()))).show_ui(ui, |ui| {
+            for f in Format::ALL {
+                ui.selectable_value(&mut app.dumps.format, f, format!(".{}  {}", f.ext(), tr!(f.key()))).on_hover_text(tr!(&format!("{}-desc", f.key())));
+            }
+        });
+        ui.label(RichText::new(tr!(&format!("{}-desc", app.dumps.format.key()))).small().color(t.muted));
+        ui.add_space(6.0);
+        if app.dumps.format.report().is_some() {
+            ui.checkbox(&mut app.dumps.report_keys, tr!("exp-keys"));
+            if app.dumps.report_keys {
+                ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("exp-keys-warn"))).small().color(t.warning));
+            }
+            if app.dumps.format == Format::Pdf && ps.len() > 1 {
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut app.dumps.pdf_one, true, tr!("exp-pdf-one"));
+                    ui.radio_value(&mut app.dumps.pdf_one, false, tr!("exp-pdf-each"));
+                });
+            }
+        } else if app.dumps.format == Format::Flipper {
+            ui.label(RichText::new(tr!("export-no-flipper-note")).small().color(t.muted));
+        }
+        ui.add_space(4.0);
+        ui.label(RichText::new(tr!("exp-report-note")).small().color(t.muted));
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if w::primary(ui, &t, &format!("{}  {}", ic::EXPORT, tr!("exp-choose")), true).on_hover_text(tr!("lib-export-tip")).clicked() {
+                done = Some(true);
+            }
+            if ui.button(tr!("cancel")).clicked() {
+                done = Some(false);
+            }
+        });
+    });
+    let Some(go) = done else { return };
+    app.dumps.export_dlg = None;
+    if go {
+        app.dumps.sel = ps.into_iter().collect();
+        app.dumps.export_ask = true;
+    }
+}
+
 /// Biblioteca de ejemplo para las capturas e2e. Solo escribe si la carpeta de
 /// datos es la alternativa (`PM3STUDIO_DATA_DIR`), nunca en la del usuario.
 pub fn e2e_state(app: &mut App, state: &str) {
     app.dumps.share = Default::default();
+    app.dumps.export_dlg = None;
+    app.dumps.report_keys = false;
     if crate::platform::env_var("DATA_DIR").is_none() {
         return;
     }
@@ -2218,6 +2351,12 @@ pub fn e2e_state(app: &mut App, state: &str) {
         "lib-bulk" => {
             let v = visible(app);
             app.dumps.sel = v.iter().take(3).map(|&i| app.dumps.lib.entries[i].path.clone()).collect();
+        }
+        "lib-export" => {
+            let v = visible(app);
+            app.dumps.export_dlg = Some(v.iter().take(3).map(|&i| app.dumps.lib.entries[i].path.clone()).collect());
+            app.dumps.format = Format::Pdf;
+            app.dumps.report_keys = true;
         }
         "lib-delete" => app.dumps.confirm_delete = first(app).map(|p| vec![p]),
         "lib-ql" => app.dumps.quick_look = true,

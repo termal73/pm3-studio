@@ -5,6 +5,7 @@ mod builds;
 mod commands;
 mod device;
 mod export;
+mod report;
 mod flasher;
 mod crash;
 mod filedlg;
