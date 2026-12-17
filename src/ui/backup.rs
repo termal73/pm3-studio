@@ -134,16 +134,17 @@ fn pw_fields(ui: &mut egui::Ui, t: &crate::theme::Tokens, pw: &mut String, pw2: 
     let hint = if pw.is_empty() {
         None
     } else if pw.chars().count() < MIN_PW {
-        Some(tr!("bk-pw-short", n = MIN_PW))
-    } else if pw != pw2 {
-        Some(tr!("bk-pw-mismatch"))
+        Some((tr!("bk-pw-short", n = MIN_PW), t.muted))
+    } else if !pw2.is_empty() && pw != pw2 {
+        Some((tr!("bk-pw-mismatch"), t.danger))
     } else {
         None
     };
-    if let Some(h) = hint {
-        ui.label(RichText::new(h).small().color(t.warning));
+    if let Some((h, c)) = hint {
+        ui.label(RichText::new(h).small().color(c));
     }
-    ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("bk-pw-lost"))).small().color(t.muted));
+    ui.add_space(2.0);
+    ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("bk-pw-lost"))).small().color(t.warning));
     ok
 }
 
@@ -165,9 +166,10 @@ fn create_dialog(app: &mut App, ctx: &egui::Context) {
         ui.add_space(10.0);
         ui.checkbox(&mut b.include_keys, tr!("bk-include-keys"));
         ui.indent("bk-k", |ui| {
+            ui.add_space(2.0);
             ui.label(RichText::new(tr!("bk-include-keys-tip")).small().color(if b.include_keys { t.warning } else { t.muted }));
         });
-        ui.add_space(4.0);
+        ui.add_space(8.0);
         ui.checkbox(&mut b.encrypt, format!("{}  {}", ic::LOCK, tr!("bk-encrypt")));
         let mut ok = true;
         if b.encrypt {
@@ -180,15 +182,17 @@ fn create_dialog(app: &mut App, ctx: &egui::Context) {
             ui.add_space(4.0);
             ui.label(RichText::new(e).color(t.danger));
         }
-        ui.add_space(12.0);
-        ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(4.0);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.add_enabled(!busy, egui::Button::new(tr!("cancel"))).clicked() {
+                close = true;
+            }
             if busy {
                 w::spinner_label(ui, &t, &tr!("bk-working"));
             } else if w::primary(ui, &t, &tr!("bk-create-go"), ok && !crate::filedlg::is_open_keyed("bk-dest")).clicked() {
                 go = true;
-            }
-            if ui.add_enabled(!busy, egui::Button::new(tr!("cancel"))).clicked() {
-                close = true;
             }
         });
     });
@@ -248,8 +252,13 @@ fn restore_dialog(app: &mut App, ctx: &egui::Context) {
             ui.add_space(4.0);
             ui.label(RichText::new(e).color(t.danger));
         }
-        ui.add_space(12.0);
-        ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(4.0);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.add_enabled(!busy, egui::Button::new(tr!("cancel"))).clicked() {
+                close = true;
+            }
             if busy {
                 w::spinner_label(ui, &t, &tr!("bk-checking"));
             } else if b.preview.is_none() {
@@ -260,9 +269,6 @@ fn restore_dialog(app: &mut App, ctx: &egui::Context) {
                 let label = if b.mode == Some(Mode::Replace) { tr!("bk-replace-go") } else { tr!("bk-restore-go") };
                 let resp = if b.mode == Some(Mode::Replace) { w::danger(ui, &t, &label, true) } else { w::primary(ui, &t, &label, b.mode.is_some()) };
                 run = resp.clicked();
-            }
-            if ui.add_enabled(!busy, egui::Button::new(tr!("cancel"))).clicked() {
-                close = true;
             }
         });
     });
@@ -297,9 +303,10 @@ fn auto_dialog(app: &mut App, ctx: &egui::Context) {
         ui.add_space(10.0);
         changed |= ui.checkbox(&mut p.auto, tr!("bk-auto-on")).changed();
         ui.add_enabled_ui(p.auto, |ui| {
-            ui.add_space(6.0);
+            ui.add_space(10.0);
+            ui.label(RichText::new(tr!("bk-auto-where")).strong());
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(tr!("bk-auto-dir"));
                 let shown = p.dir.as_ref().map(|d| crate::platform::shown(&d.display().to_string())).unwrap_or_else(|| tr!("bk-auto-nodir"));
                 ui.label(RichText::new(shown).monospace().small());
                 pick = ui.button(format!("{}  {}", ic::FOLDER_OPEN, tr!("bk-auto-choose"))).clicked();
@@ -309,19 +316,23 @@ fn auto_dialog(app: &mut App, ctx: &egui::Context) {
             {
                 ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("bk-auto-unreachable"))).small().color(t.warning));
             }
+            ui.add_space(14.0);
+            ui.label(RichText::new(tr!("bk-auto-when")).strong());
             ui.add_space(4.0);
             changed |= ui.checkbox(&mut p.on_close, tr!("bk-auto-close")).changed();
-            ui.horizontal(|ui| {
+            egui::Grid::new("bk-auto-sched").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
                 ui.label(tr!("bk-auto-every"));
-                changed |= ui.add(egui::DragValue::new(&mut p.every_days).range(0..=90)).changed();
-                ui.label(RichText::new(tr!("bk-auto-days")).color(t.muted));
-            });
-            ui.horizontal(|ui| {
+                changed |= ui.add_sized([56.0, 20.0], egui::DragValue::new(&mut p.every_days).range(0..=90)).changed();
+                ui.label(RichText::new(tr!("bk-auto-days")).small().color(t.muted));
+                ui.end_row();
                 ui.label(tr!("bk-auto-keep"));
-                changed |= ui.add(egui::DragValue::new(&mut p.keep).range(1..=100)).changed();
+                changed |= ui.add_sized([56.0, 20.0], egui::DragValue::new(&mut p.keep).range(1..=100)).changed();
                 ui.label(RichText::new(tr!("bk-auto-keep-tip")).small().color(t.muted));
+                ui.end_row();
             });
-            ui.add_space(6.0);
+            ui.add_space(14.0);
+            ui.label(RichText::new(tr!("bk-auto-what")).strong());
+            ui.add_space(4.0);
             changed |= ui.checkbox(&mut p.include_keys, tr!("bk-include-keys")).changed();
             changed |= ui.checkbox(&mut p.encrypt, format!("{}  {}", ic::LOCK, tr!("bk-encrypt"))).changed();
             if p.encrypt {
@@ -361,10 +372,14 @@ fn auto_dialog(app: &mut App, ctx: &egui::Context) {
         if let Some(e) = b.error.as_ref().or(b.auto_warn.as_ref()) {
             ui.label(RichText::new(e).small().color(t.warning));
         }
-        ui.add_space(12.0);
-        if w::primary(ui, &t, &tr!("bk-done"), true).clicked() {
-            close = true;
-        }
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(4.0);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if w::primary(ui, &t, &tr!("bk-done"), true).clicked() {
+                close = true;
+            }
+        });
     });
     if pick {
         crate::filedlg::open_keyed(ctx, "bk-auto-dir", crate::filedlg::Pick::Folder, rfd::FileDialog::new());
