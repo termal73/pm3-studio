@@ -170,7 +170,12 @@ pub fn safe_rel(name: &str) -> Result<PathBuf, Error> {
     }
     let mut out = PathBuf::new();
     for part in name.split('/') {
-        if part.is_empty() || part == "." || part == ".." || part.ends_with('.') || part.ends_with(' ') {
+        if part.is_empty() || part == "." || part == ".." || part.ends_with('.') || part.ends_with(' ') || part.chars().any(|c| c.is_control() || "<>\"|?*".contains(c)) {
+            return Err(bad());
+        }
+        // Nombres de dispositivo de Windows (`CON`, `NUL.json`, `COM1.bin`...).
+        let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
+        if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit()) {
             return Err(bad());
         }
         out.push(part);
@@ -377,6 +382,13 @@ fn open(p: &Path, password: Option<&str>, work: &Path) -> Result<Opened, Error> 
         _ => Error::Corrupt,
     })?;
     std::fs::create_dir_all(work)?;
+    // Restos de un cierre brusco anterior: nunca se dejan en claro.
+    for e in std::fs::read_dir(work)?.flatten() {
+        let n = e.file_name().to_string_lossy().to_string();
+        if n.starts_with(".restore-") && n.ends_with(".zip") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
     let tmp = work.join(format!(".restore-{}.zip", std::process::id()));
     let res = (|| {
         let mut f = tempfile_private(&tmp)?;
@@ -650,8 +662,8 @@ pub fn run_auto(p: &Prefs, paths: &Paths, index: &Library, now: u64) -> Result<P
     if !dir.is_dir() {
         return Err(Error::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "backup folder unreachable")));
     }
-    let pw = if p.encrypt { Some(keyring_get().ok_or(Error::NeedPassword)?) } else { None };
-    let (dest, _) = create(&dir, paths, index, &Options { include_keys: p.include_keys, password: pw.as_deref() }, now)?;
+    let pw = if p.encrypt { Some(age::secrecy::SecretString::from(keyring_get().ok_or(Error::NeedPassword)?)) } else { None };
+    let (dest, _) = create(&dir, paths, index, &Options { include_keys: p.include_keys, password: pw.as_ref().map(age::secrecy::ExposeSecret::expose_secret) }, now)?;
     retention(&dir, p.keep as usize)?;
     Ok(dest)
 }
@@ -760,7 +772,7 @@ mod tests {
     #[test]
     fn safe_paths() {
         assert!(safe_rel("dumps/Oficina/a.json").is_ok());
-        for bad in ["../x", "dumps/../../x", "/etc/passwd", "C:/Windows/x", "dumps\\..\\x", "dumps//a", "dumps/./a", "", "dumps/con.", "a\0b"] {
+        for bad in ["../x", "dumps/../../x", "/etc/passwd", "C:/Windows/x", "dumps\\..\\x", "dumps//a", "dumps/./a", "", "dumps/con.", "a\0b", "dumps/CON.json", "dumps/nul", "dumps/com1.bin", "dumps/a?.bin", "dumps/a|b"] {
             assert!(matches!(safe_rel(bad), Err(Error::UnsafePath(_))), "{bad}");
         }
     }

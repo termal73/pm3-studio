@@ -83,5 +83,53 @@ Regression tests are named `sec_*` and run with `cargo test sec_`.
   trade-off, also in persistent mode).
 - Linux `pkexec` tests only check script construction; they never run a real
   privileged shell.
+- A backup restore in "Replace" mode that fails half-way (disk full, file
+  locked) leaves a partial library; the safety backup taken just before is
+  the way back.
+- Plaintext dumps exist briefly in a temporary file during an encrypted
+  restore, in the same data folder that already holds them in clear.
 - 7z traversal protection is verified by test against the library's behavior
   and still depends on `sevenz-rust2` staying correct.
+
+## Library backups
+
+Backups (Dumps → Backups) are one `.zip` with the dumps tree, companion files,
+the library index and, only when ticked (off by default), the key store. A
+`manifest.json` records the app version, counts and a SHA-256 per file.
+
+**Encryption decision.** Optional password encryption uses the reviewed
+[`age`](https://crates.io/crates/age) crate (passphrase recipient: scrypt +
+ChaCha20-Poly1305 STREAM, versioned `age-encryption.org/v1` header); no custom
+crypto. An encrypted `.zip.age` can be opened with the standard `age -d` CLI.
+The alternative (Argon2id + XChaCha20-Poly1305 STREAM with our own header) was
+rejected: it needs a format of our own and gains little; `age` plus `zip`,
+`sha2` and `keyring` add about 560 KB (+3.4 %) to the Windows release binary.
+
+**Threat model.** Encryption protects backups *at rest* on a NAS, network share
+or USB drive: someone who copies the file cannot read dumps or keys without the
+password, and any tampering, truncation or wrong password is detected
+(authenticated STREAM, last-chunk check) before anything is written. It does
+not protect against malware on the machine running PM3 Studio, a weak
+password, or a stolen unlocked OS session (which can read the credential store).
+Unencrypted backups get integrity checks only: manifest hashes catch accidental
+corruption, not a deliberate rewrite of the manifest.
+
+**Restore hardening.** Nothing is written until the whole archive has been
+decrypted, authenticated and every entry checked against the manifest. Entry
+names must be relative, without `..`, drive letters, backslashes, control
+characters or Windows device names (`CON`, `NUL`, `COM1`...), and may only be
+under `dumps/`, `keys/` or `library.json`. Caps: 20 000 entries, 64 MiB per
+entry (enforced on bytes read, not on the declared size), 1 GiB in total.
+Existing folders that resolve outside the dumps folder are refused. "Replace"
+first saves the current library (keys included) to `backups-safety/` in the
+data folder. Encrypted archives are decrypted in streaming to a private
+temporary file in the data folder that is always deleted (also leftovers from
+a crash on the next restore).
+
+**Automatic backups** are off by default and run in a background thread.
+Retention only deletes files named `pm3-studio-backup-YYYY-MM-DD-HHMM[-n].zip[.age]`.
+For encrypted automatic backups the password is stored in the OS credential
+store (Windows Credential Manager / Linux Secret Service via `keyring`) only if
+the user opts in; otherwise the backup is skipped with a warning. The password
+is never logged or written to the settings file, and in memory it is kept in a
+zeroizing `SecretString` once handed to the worker thread.

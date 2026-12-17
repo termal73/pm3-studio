@@ -3,6 +3,7 @@
 
 use super::{App, ToastKind};
 use crate::backup::{self as bk, Mode, Paths, Preview};
+use age::secrecy::{ExposeSecret, SecretString};
 use crate::icons as ic;
 use crate::tr;
 use crate::ui::widgets as w;
@@ -275,14 +276,15 @@ fn restore_dialog(app: &mut App, ctx: &egui::Context) {
     let b = &mut app.dumps.bk;
     if open && let Some(p) = b.src.clone() {
         b.error = None;
-        let pw = b.pw.clone();
-        b.busy = Some(spawn(move || Job::Previewed(p.clone(), bk::preview(&p, Some(&pw), &crate::platform::data_dir()))));
+        // La copia va a una SecretString, que se borra de memoria al soltarse.
+        let pw = SecretString::from(b.pw.clone());
+        b.busy = Some(spawn(move || Job::Previewed(p.clone(), bk::preview(&p, Some(pw.expose_secret()), &crate::platform::data_dir()))));
     }
     if run && let (Some(p), Some(mode)) = (b.src.clone(), b.mode) {
         b.error = None;
-        let pw = (!b.pw.is_empty()).then(|| b.pw.clone());
+        let pw = (!b.pw.is_empty()).then(|| SecretString::from(b.pw.clone()));
         let paths = Paths::app();
-        b.busy = Some(spawn(move || Job::Restored(bk::restore(&p, pw.as_deref(), mode, &paths, crate::builds::now_secs()))));
+        b.busy = Some(spawn(move || Job::Restored(bk::restore(&p, pw.as_ref().map(|s| s.expose_secret()), mode, &paths, crate::builds::now_secs()))));
     }
     if close {
         app.dumps.bk.close();
@@ -398,9 +400,9 @@ fn poll(app: &mut App) {
         let (paths, index) = paths_and_index(app);
         let b = &mut app.dumps.bk;
         let o_keys = b.include_keys;
-        let pw = b.encrypt.then(|| b.pw.clone());
+        let pw = b.encrypt.then(|| SecretString::from(std::mem::take(&mut b.pw)));
         b.clear_pw();
-        b.busy = Some(spawn(move || Job::Created(bk::create(&d, &paths, &index, &bk::Options { include_keys: o_keys, password: pw.as_deref() }, crate::builds::now_secs()).map(|x| x.0))));
+        b.busy = Some(spawn(move || Job::Created(bk::create(&d, &paths, &index, &bk::Options { include_keys: o_keys, password: pw.as_ref().map(|s| s.expose_secret()) }, crate::builds::now_secs()).map(|x| x.0))));
     }
     if let Some(d) = crate::filedlg::take_keyed("bk-auto-dir").and_then(|v| v.into_iter().next()) {
         app.settings.backup.dir = Some(d);
