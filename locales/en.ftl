@@ -772,3 +772,87 @@ act-wd-4 = T
 act-wd-5 = F
 act-wd-6 = S
 act-wd-7 = S
+
+## Library backups
+bk-menu = Backups
+bk-create = Create backup…
+bk-restore = Restore backup…
+bk-auto = Automatic backups…
+bk-auto-off = Automatic backups are off
+bk-never = No backups yet
+bk-last = Last backup: { $days ->
+    [0] today
+    [one] 1 day ago
+   *[other] { $days } days ago
+}
+bk-filter = PM3 Studio backups
+bk-create-title = Create backup
+bk-create-body = { $n ->
+    [one] A single file with your dump, its folders, companion files, labels, favorites and activity.
+   *[other] A single file with your { $n } dumps, their folders, companion files, labels, favorites and activity.
+}
+bk-include-keys = Include the key store
+bk-include-keys-tip = Sensitive: these keys can read and clone your cards.
+bk-suggest-encrypt = The keys would be stored unencrypted. We recommend encrypting this backup.
+bk-encrypt = Encrypt with a password
+bk-pw = Password
+bk-pw2 = Repeat it
+bk-pw-short = At least { $n } characters.
+bk-pw-mismatch = The passwords don't match.
+bk-pw-lost = If you lose it, the backup cannot be recovered.
+bk-create-go = Choose folder and create
+bk-working = Creating backup…
+bk-checking = Checking backup…
+bk-created = Backup created: { $name }
+bk-restore-title = Restore backup
+bk-restore-locked = This backup is encrypted. Enter its password to see what it contains.
+bk-unlock = Open backup
+bk-pv-created = Created
+bk-pv-dumps = Dumps
+bk-pv-dumps-v = { $n } in { $f ->
+    [0] the main folder
+    [one] 1 subfolder
+   *[other] { $f } subfolders
+}
+bk-pv-siblings = Companion files
+bk-pv-keys = Keys
+bk-pv-nokeys = Not included
+bk-pv-app = Made with
+bk-pv-check = Integrity
+bk-pv-check-ok = { $n } files verified
+bk-mode = How do you want to restore it?
+bk-merge = Merge into my library
+bk-merge-tip = Adds what's missing. Dumps identical to one you already have are skipped.
+bk-replace = Replace my library
+bk-replace-tip = Your current library is replaced. A backup of it is saved to the data folder first.
+bk-restore-go = Merge
+bk-replace-go = Replace library
+bk-restored = Backup restored: { $n } added, { $s } already there
+bk-auto-title = Automatic backups
+bk-auto-body = They run in the background into the folder you choose, including a network share.
+bk-auto-on = Make automatic backups
+bk-auto-dir = Folder
+bk-auto-nodir = Not chosen
+bk-auto-choose = Choose…
+bk-auto-unreachable = The backup folder can't be reached. Check that the drive is connected.
+bk-auto-close = When the app closes
+bk-auto-every = Every
+bk-auto-days = days (0 = only on close)
+bk-auto-keep = Keep the last
+bk-auto-keep-tip = Only backups made by PM3 Studio are deleted.
+bk-auto-pw-why = To encrypt without asking, the password is stored in the system credential store.
+bk-auto-pw-save = Save password in the system
+bk-auto-pw-saved = Password saved in the system
+bk-auto-pw-forget = Forget it
+bk-auto-pw-fail = Couldn't save it in the system credential store.
+bk-auto-skip-pw = Automatic backup skipped: the encryption password is missing.
+bk-done = Done
+bk-err-io = Couldn't read or write: { $err }
+bk-err-pass = Wrong password.
+bk-err-needpass = This backup is encrypted: a password is required.
+bk-err-corrupt = The backup is damaged, incomplete or has been modified. Nothing was changed.
+bk-err-notbackup = This file isn't a PM3 Studio backup.
+bk-err-version = Backup made with a newer PM3 Studio (format { $v }). Please update the app.
+bk-err-path = Path not allowed inside the backup: { $file }. Nothing was changed.
+bk-err-hash = Content doesn't match the manifest: { $file }. Nothing was changed.
+bk-err-big = The backup exceeds the size or file-count limits.

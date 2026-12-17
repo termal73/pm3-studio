@@ -1,5 +1,6 @@
 //! Aplicación: estado, ventana sin marco, navegación y diálogos comunes.
 
+mod backup;
 mod chrome;
 mod commands;
 mod console;
@@ -765,6 +766,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         dumps::finalize_pending(self);
+        backup::on_exit(self);
         self.settings.save();
         self.session = None;
     }

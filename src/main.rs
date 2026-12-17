@@ -15,6 +15,7 @@ mod batch;
 mod flipper;
 mod keystore;
 mod lf;
+mod backup;
 mod library;
 mod linux_setup;
 mod mifare;

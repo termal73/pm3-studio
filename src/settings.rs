@@ -34,6 +34,8 @@ pub struct Settings {
     pub library: crate::library::Prefs,
     /// Permitir enviar volcados al Flipper Zero (por defecto, solo lectura).
     pub flipper_write: bool,
+    /// Copias de seguridad automáticas de la biblioteca.
+    pub backup: crate::backup::Prefs,
 }
 
 impl Default for Settings {
@@ -58,6 +60,7 @@ impl Default for Settings {
             learn: Default::default(),
             flipper_write: false,
             library: Default::default(),
+            backup: Default::default(),
         }
     }
 }

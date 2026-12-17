@@ -1,0 +1,944 @@
+//! Copias de seguridad de la biblioteca de volcados: un `.zip` con el árbol de
+//! volcados, sus ficheros hermanos, el índice (`library.json`) y, si se pide,
+//! el almacén de claves. Opcionalmente cifrado con `age` (frase de paso, scrypt):
+//! el `.zip.age` se abre también con la orden `age -d`.
+//!
+//! Restaurar nunca escribe nada hasta haber descifrado, autenticado y
+//! comprobado entero el archivo (hashes SHA-256 del manifiesto, rutas
+//! confinadas, topes de tamaño y de entradas).
+
+use crate::library::{self as lib, Entry, Library};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
+
+pub const PREFIX: &str = "pm3-studio-backup-";
+pub const FORMAT: &str = "pm3-studio-backup";
+/// Versión del formato del manifiesto; una copia de una versión mayor se rechaza.
+pub const FORMAT_VERSION: u32 = 1;
+const MANIFEST: &str = "manifest.json";
+const INDEX: &str = "library.json";
+const DUMPS: &str = "dumps/";
+const KEYS: &str = "keys/";
+/// Topes al restaurar (una copia real es mucho menor).
+pub const MAX_ENTRIES: usize = 20_000;
+pub const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
+/// Carpeta de espera para las copias de seguridad previas a «Reemplazar».
+pub const SAFETY_DIR: &str = "backups-safety";
+const KEYRING_SERVICE: &str = "pm3-studio";
+const KEYRING_USER: &str = "auto-backup";
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FileSum {
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Manifest {
+    pub format: String,
+    pub version: u32,
+    pub app_version: String,
+    pub created: u64,
+    pub dumps: usize,
+    pub siblings: usize,
+    pub folders: usize,
+    pub keys: usize,
+    pub files: Vec<FileSum>,
+}
+
+/// Lo que se ve antes de restaurar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Preview {
+    pub manifest: Manifest,
+    pub encrypted: bool,
+    pub has_keys: bool,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    WrongPassword,
+    NeedPassword,
+    /// Cifrado dañado, manipulado o truncado.
+    Corrupt,
+    /// Zip ilegible o sin manifiesto.
+    NotBackup,
+    NewerVersion(u32),
+    UnsafePath(String),
+    Hash(String),
+    TooBig,
+}
+
+impl Error {
+    /// Clave de traducción del mensaje.
+    pub fn key(&self) -> &'static str {
+        match self {
+            Error::Io(_) => "bk-err-io",
+            Error::WrongPassword => "bk-err-pass",
+            Error::NeedPassword => "bk-err-needpass",
+            Error::Corrupt => "bk-err-corrupt",
+            Error::NotBackup => "bk-err-notbackup",
+            Error::NewerVersion(_) => "bk-err-version",
+            Error::UnsafePath(_) => "bk-err-path",
+            Error::Hash(_) => "bk-err-hash",
+            Error::TooBig => "bk-err-big",
+        }
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Error::Io(e)
+    }
+}
+
+impl From<zip::result::ZipError> for Error {
+    fn from(e: zip::result::ZipError) -> Self {
+        match e {
+            zip::result::ZipError::Io(e) => Error::Io(e),
+            _ => Error::NotBackup,
+        }
+    }
+}
+
+/// Dónde vive cada cosa (en la app, `data_dir()`; en pruebas, una carpeta temporal).
+#[derive(Clone, Debug)]
+pub struct Paths {
+    pub dumps: PathBuf,
+    pub data: PathBuf,
+}
+
+impl Paths {
+    pub fn app() -> Paths {
+        Paths { dumps: crate::platform::dumps_dir(), data: crate::platform::data_dir() }
+    }
+    fn index(&self) -> PathBuf {
+        self.data.join(INDEX)
+    }
+    fn keys(&self) -> PathBuf {
+        self.data.join("keys")
+    }
+}
+
+pub struct Options<'a> {
+    pub include_keys: bool,
+    pub password: Option<&'a str>,
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// `pm3-studio-backup-YYYY-MM-DD-HHMM` en hora local.
+pub fn archive_stem(secs: u64, offset: i64) -> String {
+    let local = secs as i64 + offset;
+    let (y, m, d) = lib::civil(local.div_euclid(86400));
+    let mins = local.rem_euclid(86400) / 60;
+    format!("{PREFIX}{y:04}-{m:02}-{d:02}-{:02}{:02}", mins / 60, mins % 60)
+}
+
+/// ¿Es un archivo creado por esta app? (`retention` solo borra estos.)
+pub fn is_own_archive(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix(PREFIX) else { return false };
+    let Some(stem) = rest.strip_suffix(".zip.age").or_else(|| rest.strip_suffix(".zip")) else { return false };
+    let (date, n) = match stem.get(15..) {
+        Some("") => (stem, None),
+        Some(s) => (&stem[..15], s.strip_prefix('-')),
+        None => return false,
+    };
+    let b = date.as_bytes();
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    b.len() == 15 && digits(0..4) && b[4] == b'-' && digits(5..7) && b[7] == b'-' && digits(8..10) && b[10] == b'-' && digits(11..15) && n.is_none_or(|n| !n.is_empty() && n.len() <= 3 && n.bytes().all(|c| c.is_ascii_digit()))
+}
+
+/// Ruta interna `a/b/c` de un fichero bajo `root`, o `None` si no se puede representar.
+fn rel_name(p: &Path, root: &Path) -> Option<String> {
+    let rel = p.strip_prefix(root).ok()?;
+    let parts: Vec<&str> = rel.components().map(|c| if let Component::Normal(s) = c { s.to_str() } else { None }).collect::<Option<_>>()?;
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// Valida una ruta del archivo: relativa, sin `..`, sin unidad, sin `\`, sin vacíos.
+pub fn safe_rel(name: &str) -> Result<PathBuf, Error> {
+    let bad = || Error::UnsafePath(name.to_string());
+    if name.is_empty() || name.contains('\\') || name.contains('\0') || name.starts_with('/') || name.contains(':') {
+        return Err(bad());
+    }
+    let mut out = PathBuf::new();
+    for part in name.split('/') {
+        if part.is_empty() || part == "." || part == ".." || part.ends_with('.') || part.ends_with(' ') {
+            return Err(bad());
+        }
+        out.push(part);
+    }
+    if out.components().any(|c| !matches!(c, Component::Normal(_))) {
+        return Err(bad());
+    }
+    Ok(out)
+}
+
+/// Todos los ficheros del árbol de volcados (sin la papelera de espera ni ocultos).
+fn walk(root: &Path) -> (Vec<PathBuf>, usize) {
+    let mut files = Vec::new();
+    let mut folders = 0;
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        let mut items: Vec<_> = rd.flatten().collect();
+        items.sort_by_key(|e| e.file_name());
+        for e in items {
+            let name = e.file_name().to_string_lossy().to_string();
+            let Ok(ft) = e.file_type() else { continue };
+            if name.starts_with('.') || ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() && depth < lib::MAX_DEPTH {
+                folders += 1;
+                stack.push((e.path(), depth + 1));
+            } else if ft.is_file() && files.len() < MAX_ENTRIES / 2 {
+                files.push(e.path());
+            }
+        }
+    }
+    files.sort();
+    (files, folders)
+}
+
+/// Índice con rutas relativas a la carpeta de volcados (portable entre equipos).
+fn portable_index(index: &Library, root: &Path) -> Library {
+    let mut l = index.clone();
+    l.entries = l.entries.into_iter().filter_map(|mut e| {
+        e.path = PathBuf::from(rel_name(&e.path, root)?);
+        Some(e)
+    }).collect();
+    l
+}
+
+/// Escribe el zip en `w` (sin `Seek`: sirve también dentro del cifrado).
+fn write_zip<W: Write>(w: W, paths: &Paths, index: &Library, include_keys: bool, now: u64) -> Result<Manifest, Error> {
+    use zip::write::SimpleFileOptions;
+    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).unix_permissions(0o600);
+    let mut zw = zip::ZipWriter::new_stream(w);
+    let mut m = Manifest { format: FORMAT.into(), version: FORMAT_VERSION, app_version: env!("CARGO_PKG_VERSION").into(), created: now, ..Default::default() };
+    let add = |zw: &mut zip::ZipWriter<_>, name: String, data: &[u8], m: &mut Manifest| -> Result<(), Error> {
+        zw.start_file(name.as_str(), opts)?;
+        zw.write_all(data)?;
+        m.files.push(FileSum { path: name, size: data.len() as u64, sha256: hex(&Sha256::digest(data)) });
+        Ok(())
+    };
+    let (files, folders) = walk(&paths.dumps);
+    m.folders = folders;
+    for p in &files {
+        let Some(rel) = rel_name(p, &paths.dumps) else { continue };
+        let data = std::fs::read(p)?;
+        if lib::is_companion(p) || !lib::EXTS.iter().any(|x| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(x))) {
+            m.siblings += 1;
+        } else {
+            m.dumps += 1;
+        }
+        add(&mut zw, format!("{DUMPS}{rel}"), &data, &mut m)?;
+    }
+    let idx = serde_json::to_vec_pretty(&portable_index(index, &paths.dumps)).map_err(std::io::Error::other)?;
+    add(&mut zw, INDEX.into(), &idx, &mut m)?;
+    if include_keys && let Ok(rd) = std::fs::read_dir(paths.keys()) {
+        let mut ks: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "json")).collect();
+        ks.sort();
+        for p in ks {
+            let Some(n) = p.file_name().and_then(|n| n.to_str()).map(str::to_string) else { continue };
+            let data = std::fs::read(&p)?;
+            m.keys += serde_json::from_slice::<Vec<crate::keystore::KeyEntry>>(&data).map(|v| v.len()).unwrap_or(0);
+            add(&mut zw, format!("{KEYS}{n}"), &data, &mut m)?;
+        }
+    }
+    let man = serde_json::to_vec_pretty(&m).map_err(std::io::Error::other)?;
+    zw.start_file(MANIFEST, opts)?;
+    zw.write_all(&man)?;
+    zw.finish()?;
+    Ok(m)
+}
+
+fn work_factor() -> Option<u8> {
+    // Las pruebas usan un factor bajo para ir rápido; la app, el calibrado de age (~1 s).
+    cfg!(test).then_some(10)
+}
+
+/// Crea la copia en `dest_dir`. Escribe primero un `.part` y lo renombra al
+/// terminar: nunca queda un archivo a medias con el nombre final.
+pub fn create(dest_dir: &Path, paths: &Paths, index: &Library, o: &Options, now: u64) -> Result<(PathBuf, Manifest), Error> {
+    std::fs::create_dir_all(dest_dir)?;
+    let ext = if o.password.is_some() { "zip.age" } else { "zip" };
+    let stem = archive_stem(now, crate::platform::utc_offset());
+    let mut dest = dest_dir.join(format!("{stem}.{ext}"));
+    let mut n = 2;
+    while dest.exists() {
+        dest = dest_dir.join(format!("{stem}-{n}.{ext}"));
+        n += 1;
+    }
+    let part = dest.with_extension(format!("{}.part", dest.extension().and_then(|e| e.to_str()).unwrap_or("")));
+    let res = (|| {
+        let f = std::io::BufWriter::new(std::fs::File::create(&part)?);
+        let m = match o.password {
+            Some(pw) => {
+                let mut r = age::scrypt::Recipient::new(age::secrecy::SecretString::from(pw.to_string()));
+                if let Some(wf) = work_factor() {
+                    r.set_work_factor(wf);
+                }
+                let enc = age::Encryptor::with_recipients(std::iter::once(&r as &dyn age::Recipient)).map_err(|_| Error::Corrupt)?;
+                let mut sw = enc.wrap_output(f)?;
+                let m = write_zip(&mut sw, paths, index, o.include_keys, now)?;
+                sw.finish()?.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+                m
+            }
+            None => {
+                let mut f = f;
+                let m = write_zip(&mut f, paths, index, o.include_keys, now)?;
+                f.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+                m
+            }
+        };
+        std::fs::rename(&part, &dest)?;
+        Ok(m)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    res.map(|m| (dest, m))
+}
+
+/// Borra las copias propias más antiguas de `dir` y deja las `keep` más recientes.
+/// Devuelve cuántas borró. Solo toca nombres de `is_own_archive`.
+pub fn retention(dir: &Path, keep: usize) -> std::io::Result<usize> {
+    let mut own: Vec<(String, PathBuf)> = std::fs::read_dir(dir)?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| {
+            let n = e.file_name().to_str()?.to_string();
+            is_own_archive(&n).then(|| (sort_key(&n), e.path()))
+        })
+        .collect();
+    own.sort();
+    let extra = own.len().saturating_sub(keep.max(1));
+    for (_, p) in &own[..extra] {
+        std::fs::remove_file(p)?;
+    }
+    Ok(extra)
+}
+
+/// Fecha + número de repetición con ceros, para ordenar `-2` antes que `-10`.
+fn sort_key(name: &str) -> String {
+    let rest = &name[PREFIX.len()..];
+    let stem = rest.split('.').next().unwrap_or("");
+    let n: u32 = stem.get(16..).and_then(|s| s.parse().ok()).unwrap_or(1);
+    format!("{}-{n:04}", &stem[..15.min(stem.len())])
+}
+
+pub fn is_encrypted(p: &Path) -> std::io::Result<bool> {
+    let mut head = [0u8; 21];
+    let mut f = std::fs::File::open(p)?;
+    let n = f.read(&mut head)?;
+    Ok(head[..n].starts_with(b"age-encryption.org/v1"))
+}
+
+/// Archivo en claro listo para leer: el original o una copia descifrada temporal.
+struct Opened {
+    zip: zip::ZipArchive<std::fs::File>,
+    tmp: Option<PathBuf>,
+    encrypted: bool,
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        if let Some(t) = &self.tmp {
+            let _ = std::fs::remove_file(t);
+        }
+    }
+}
+
+/// Descifra a un fichero temporal privado en `work` (en streaming, con tope de
+/// tamaño). age autentica cada trozo y detecta el corte del final: cualquier
+/// fallo borra el temporal y no deja nada escrito.
+fn open(p: &Path, password: Option<&str>, work: &Path) -> Result<Opened, Error> {
+    if !is_encrypted(p)? {
+        let zip = zip::ZipArchive::new(std::fs::File::open(p)?)?;
+        return Ok(Opened { zip, tmp: None, encrypted: false });
+    }
+    let pw = password.ok_or(Error::NeedPassword)?;
+    let dec = age::Decryptor::new_buffered(std::io::BufReader::new(std::fs::File::open(p)?)).map_err(|_| Error::Corrupt)?;
+    if !dec.is_scrypt() {
+        return Err(Error::NotBackup);
+    }
+    let id = age::scrypt::Identity::new(age::secrecy::SecretString::from(pw.to_string()));
+    let mut r = dec.decrypt(std::iter::once(&id as &dyn age::Identity)).map_err(|e| match e {
+        age::DecryptError::DecryptionFailed | age::DecryptError::NoMatchingKeys => Error::WrongPassword,
+        _ => Error::Corrupt,
+    })?;
+    std::fs::create_dir_all(work)?;
+    let tmp = work.join(format!(".restore-{}.zip", std::process::id()));
+    let res = (|| {
+        let mut f = tempfile_private(&tmp)?;
+        let n = std::io::copy(&mut (&mut r).take(MAX_TOTAL_BYTES + 1), &mut f).map_err(|_| Error::Corrupt)?;
+        if n > MAX_TOTAL_BYTES {
+            return Err(Error::TooBig);
+        }
+        // Lee hasta el final para que age compruebe el último trozo (truncado).
+        if r.read(&mut [0u8; 1]).map_err(|_| Error::Corrupt)? != 0 {
+            return Err(Error::TooBig);
+        }
+        f.flush()?;
+        use std::io::Seek;
+        f.seek(std::io::SeekFrom::Start(0))?;
+        Ok(zip::ZipArchive::new(f)?)
+    })();
+    match res {
+        Ok(zip) => Ok(Opened { zip, tmp: Some(tmp), encrypted: true }),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
+}
+
+fn tempfile_private(p: &Path) -> std::io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true).write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(p)
+}
+
+/// Fichero comprobado del archivo: nombre interno y ruta relativa segura.
+struct Item {
+    name: String,
+    rel: PathBuf,
+}
+
+fn read_entry(z: &mut zip::ZipArchive<std::fs::File>, i: usize) -> Result<(String, Vec<u8>), Error> {
+    let f = z.by_index(i)?;
+    let name = f.name().map_err(|_| Error::NotBackup)?.to_string();
+    if f.size() > MAX_ENTRY_BYTES {
+        return Err(Error::TooBig);
+    }
+    let mut buf = Vec::with_capacity(f.size() as usize);
+    // El tamaño declarado puede mentir: el tope se aplica también a lo leído.
+    f.take(MAX_ENTRY_BYTES + 1).read_to_end(&mut buf).map_err(|_| Error::NotBackup)?;
+    if buf.len() as u64 > MAX_ENTRY_BYTES {
+        return Err(Error::TooBig);
+    }
+    Ok((name, buf))
+}
+
+/// Lee el manifiesto y comprueba todas las entradas: rutas, topes y SHA-256.
+fn verify(o: &mut Opened) -> Result<(Manifest, Vec<Item>), Error> {
+    let z = &mut o.zip;
+    if z.len() > MAX_ENTRIES {
+        return Err(Error::TooBig);
+    }
+    let mi = z.index_for_name(MANIFEST).ok_or(Error::NotBackup)?;
+    let m: Manifest = serde_json::from_slice(&read_entry(z, mi)?.1).map_err(|_| Error::NotBackup)?;
+    if m.format != FORMAT {
+        return Err(Error::NotBackup);
+    }
+    if m.version > FORMAT_VERSION || m.version == 0 {
+        return Err(Error::NewerVersion(m.version));
+    }
+    let want: std::collections::HashMap<&str, &FileSum> = m.files.iter().map(|f| (f.path.as_str(), f)).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut total = 0u64;
+    let mut items = Vec::new();
+    for i in 0..z.len() {
+        if i == mi {
+            continue;
+        }
+        let (name, data) = read_entry(z, i)?;
+        if name.ends_with('/') {
+            safe_rel(name.trim_end_matches('/'))?;
+            continue;
+        }
+        let rel = safe_rel(&name)?;
+        if !(name.starts_with(DUMPS) || name.starts_with(KEYS) || name == INDEX) || (name.starts_with(KEYS) && name[KEYS.len()..].contains('/')) {
+            return Err(Error::UnsafePath(name));
+        }
+        total += data.len() as u64;
+        if total > MAX_TOTAL_BYTES {
+            return Err(Error::TooBig);
+        }
+        let f = want.get(name.as_str()).ok_or_else(|| Error::Hash(name.clone()))?;
+        if f.size != data.len() as u64 || f.sha256 != hex(&Sha256::digest(&data)) || !seen.insert(name.to_lowercase()) {
+            return Err(Error::Hash(name));
+        }
+        items.push(Item { name, rel });
+    }
+    if let Some(miss) = m.files.iter().find(|f| !seen.contains(&f.path.to_lowercase())) {
+        return Err(Error::Hash(miss.path.clone()));
+    }
+    Ok((m, items))
+}
+
+/// Abre y comprueba la copia sin escribir nada (salvo el temporal descifrado, que se borra).
+pub fn preview(p: &Path, password: Option<&str>, work: &Path) -> Result<Preview, Error> {
+    let mut o = open(p, password, work)?;
+    let (manifest, items) = verify(&mut o)?;
+    Ok(Preview { encrypted: o.encrypted, has_keys: items.iter().any(|i| i.name.starts_with(KEYS)), manifest })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Añade lo que falta; los volcados idénticos (mismo contenido) se omiten.
+    Merge,
+    /// Sustituye la biblioteca; antes guarda la actual como copia de seguridad.
+    Replace,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Outcome {
+    pub added: usize,
+    pub skipped: usize,
+    pub keys: usize,
+    pub safety: Option<PathBuf>,
+}
+
+fn load_index(p: &Path) -> Library {
+    let mut l: Library = std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    l.migrate();
+    l
+}
+
+fn is_dump(p: &Path) -> bool {
+    !lib::is_companion(p) && lib::EXTS.iter().any(|x| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(x)))
+}
+
+/// Restaura la copia `p`. Todo se comprueba antes de tocar la biblioteca.
+pub fn restore(p: &Path, password: Option<&str>, mode: Mode, paths: &Paths, now: u64) -> Result<Outcome, Error> {
+    let mut o = open(p, password, &paths.data)?;
+    let (_, items) = verify(&mut o)?;
+    let mut out = Outcome::default();
+    let backup_index: Library = match o.zip.index_for_name(INDEX) {
+        Some(i) => serde_json::from_slice(&read_entry(&mut o.zip, i)?.1).map_err(|_| Error::NotBackup)?,
+        None => Library::default(),
+    };
+    let mut cur = load_index(&paths.index());
+    if mode == Mode::Replace {
+        let cur_idx = cur.clone();
+        let (safe, _) = create(&paths.data.join(SAFETY_DIR), paths, &cur_idx, &Options { include_keys: true, password: None }, now)?;
+        let _ = retention(&paths.data.join(SAFETY_DIR), 3);
+        out.safety = Some(safe);
+        for e in std::fs::read_dir(&paths.dumps)?.flatten() {
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let ft = e.file_type()?;
+            if ft.is_dir() { std::fs::remove_dir_all(e.path())? } else { std::fs::remove_file(e.path())? }
+        }
+        if items.iter().any(|i| i.name.starts_with(KEYS)) {
+            for e in std::fs::read_dir(paths.keys()).into_iter().flatten().flatten() {
+                if e.path().extension().is_some_and(|x| x == "json") {
+                    std::fs::remove_file(e.path())?;
+                }
+            }
+        }
+        cur = Library { version: lib::INDEX_VERSION, entries: Vec::new(), log: backup_index.log.clone() };
+    } else {
+        cur.ensure_hashes();
+        for ev in &backup_index.log {
+            if !cur.log.contains(ev) {
+                cur.log.push(ev.clone());
+            }
+        }
+        cur.log.sort_by_key(|e| e.ts);
+    }
+    let mut store = crate::keystore::Store::load_from(&paths.keys());
+    for it in &items {
+        let Some(i) = o.zip.index_for_name(&it.name) else { continue };
+        let (_, data) = read_entry(&mut o.zip, i)?;
+        if let Some(n) = it.name.strip_prefix(KEYS) {
+            let Ok(list) = serde_json::from_slice::<Vec<crate::keystore::KeyEntry>>(&data) else { continue };
+            let fam = crate::keystore::Family::from_slug(n.trim_end_matches(".json"));
+            for k in list {
+                if store.add(fam.clone(), k).is_ok() {
+                    out.keys += 1;
+                }
+            }
+            continue;
+        }
+        let Ok(rel) = it.rel.strip_prefix("dumps") else { continue };
+        let mut target = paths.dumps.join(rel);
+        // Las rutas ya están validadas; esto cubre carpetas existentes que sean enlaces fuera de la raíz.
+        if let Some(parent) = target.parent().filter(|p| p.exists())
+            && !(parent.canonicalize().ok()).zip(paths.dumps.canonicalize().ok()).is_some_and(|(a, b)| a.starts_with(b))
+        {
+            return Err(Error::UnsafePath(it.name.clone()));
+        }
+        let dump = is_dump(&target);
+        if dump && lib::find_same(&cur.entries, &data).is_some() {
+            out.skipped += 1;
+            continue;
+        }
+        if target.exists() {
+            if !dump || std::fs::read(&target).is_ok_and(|b| b == data) {
+                out.skipped += 1;
+                continue;
+            }
+            let base = target.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            let ext = target.extension().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            target = lib::free_name(target.parent().unwrap_or(&paths.dumps), &base, &ext, &|p: &Path| p.exists());
+        }
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&target, &data)?;
+        if dump {
+            let rel_s = rel.to_string_lossy().replace('\\', "/");
+            let entry = backup_index.entries.iter().find(|e| e.path.to_string_lossy().replace('\\', "/") == rel_s).cloned().map(|mut e: Entry| {
+                e.path = target.clone();
+                e.hash = None;
+                e
+            });
+            if let Some(e) = entry.or_else(|| lib::inspect(&target)) {
+                cur.entries.retain(|x| x.path != e.path);
+                cur.entries.push(e);
+            }
+            cur.ensure_hashes();
+            out.added += 1;
+        }
+    }
+    let s = serde_json::to_vec_pretty(&cur).map_err(std::io::Error::other)?;
+    let tmp = paths.index().with_extension("tmp");
+    std::fs::write(&tmp, s)?;
+    std::fs::rename(&tmp, paths.index())?;
+    Ok(out)
+}
+
+/// Ajustes de las copias automáticas (desactivadas por defecto).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    pub auto: bool,
+    pub dir: Option<PathBuf>,
+    pub on_close: bool,
+    /// Cada cuántos días (0 = solo al cerrar).
+    pub every_days: u32,
+    pub keep: u32,
+    pub include_keys: bool,
+    pub encrypt: bool,
+    /// La contraseña está en el almacén de credenciales del sistema (opt-in).
+    pub remember: bool,
+    /// Última copia automática correcta (segundos UNIX).
+    pub last: u64,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs { auto: false, dir: None, on_close: true, every_days: 7, keep: 5, include_keys: false, encrypt: false, remember: false, last: 0 }
+    }
+}
+
+impl Prefs {
+    /// ¿Toca copia periódica?
+    pub fn due(&self, now: u64) -> bool {
+        self.auto && self.dir.is_some() && self.every_days > 0 && now.saturating_sub(self.last) >= self.every_days as u64 * 86400
+    }
+}
+
+/// Copia automática: crea, aplica la retención y devuelve la ruta. Si pide
+/// cifrado y no hay contraseña guardada, no hace nada (`NeedPassword`).
+pub fn run_auto(p: &Prefs, paths: &Paths, index: &Library, now: u64) -> Result<PathBuf, Error> {
+    let dir = p.dir.clone().ok_or(Error::NotBackup)?;
+    if !dir.is_dir() {
+        return Err(Error::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "backup folder unreachable")));
+    }
+    let pw = if p.encrypt { Some(keyring_get().ok_or(Error::NeedPassword)?) } else { None };
+    let (dest, _) = create(&dir, paths, index, &Options { include_keys: p.include_keys, password: pw.as_deref() }, now)?;
+    retention(&dir, p.keep as usize)?;
+    Ok(dest)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn keyring_entry() -> Option<keyring::Entry> {
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).ok()
+}
+
+/// Guarda la contraseña de las copias automáticas en el almacén del sistema.
+pub fn keyring_set(pw: &str) -> bool {
+    #[cfg(any(windows, target_os = "linux"))]
+    return keyring_entry().is_some_and(|e| e.set_password(pw).is_ok());
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = pw;
+        false
+    }
+}
+
+pub fn keyring_get() -> Option<String> {
+    #[cfg(any(windows, target_os = "linux"))]
+    return keyring_entry()?.get_password().ok();
+    #[cfg(not(any(windows, target_os = "linux")))]
+    None
+}
+
+pub fn keyring_forget() {
+    #[cfg(any(windows, target_os = "linux"))]
+    if let Some(e) = keyring_entry() {
+        let _ = e.delete_credential();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("pm3-bk-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn dump(n: u8) -> Vec<u8> {
+        let mut d = crate::mock::mock_dump();
+        let _ = d.set_block_hex(1, &format!("{n:02X}").repeat(16));
+        d.to_json().into_bytes()
+    }
+
+    /// Biblioteca de prueba: dos volcados (uno en subcarpeta), un hermano y una clave.
+    fn setup(name: &str) -> (PathBuf, Paths, Library) {
+        let base = tmp(name);
+        let paths = Paths { dumps: base.join("data/dumps"), data: base.join("data") };
+        std::fs::create_dir_all(paths.dumps.join("Oficina")).unwrap();
+        std::fs::create_dir_all(paths.keys()).unwrap();
+        std::fs::write(paths.dumps.join("a.json"), dump(1)).unwrap();
+        std::fs::write(paths.dumps.join("Oficina/b.json"), dump(2)).unwrap();
+        std::fs::write(paths.dumps.join("Oficina/b.notes.txt"), b"nota").unwrap();
+        let k = crate::keystore::KeyEntry::new("FFFFFFFFFFFF", "Crypto1", "por defecto");
+        std::fs::write(paths.keys().join("mfc.json"), serde_json::to_vec(&vec![k]).unwrap()).unwrap();
+        let mut l = Library::default();
+        for p in [paths.dumps.join("a.json"), paths.dumps.join("Oficina/b.json")] {
+            let mut e = lib::inspect(&p).unwrap_or_else(|| panic!("inspect {p:?}"));
+            e.label = "Portal".into();
+            e.tags = vec!["trabajo".into()];
+            l.entries.push(e);
+        }
+        std::fs::write(paths.index(), serde_json::to_vec(&l).unwrap()).unwrap();
+        (base, paths, l)
+    }
+
+    /// Reescribe un zip en claro cambiando entradas (para simular manipulación).
+    fn rewrite(src: &Path, dst: &Path, f: impl Fn(&str, Vec<u8>) -> Option<(String, Vec<u8>)>, extra: &[(&str, &[u8])]) {
+        let mut z = zip::ZipArchive::new(std::fs::File::open(src).unwrap()).unwrap();
+        let mut w = zip::ZipWriter::new(std::fs::File::create(dst).unwrap());
+        for i in 0..z.len() {
+            let mut e = z.by_index(i).unwrap();
+            let name = e.name().unwrap().to_string();
+            let mut b = Vec::new();
+            e.read_to_end(&mut b).unwrap();
+            if let Some((n, b)) = f(&name, b) {
+                w.start_file(n.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+                w.write_all(&b).unwrap();
+            }
+        }
+        for (n, b) in extra {
+            w.start_file(*n, zip::write::SimpleFileOptions::default()).unwrap();
+            w.write_all(b).unwrap();
+        }
+        w.finish().unwrap();
+    }
+
+    #[test]
+    fn names_and_ownership() {
+        assert_eq!(archive_stem(0, 0), "pm3-studio-backup-1970-01-01-0000");
+        assert_eq!(archive_stem(86400 + 3600 * 13 + 60 * 7, 3600), "pm3-studio-backup-1970-01-02-1407");
+        assert!(is_own_archive("pm3-studio-backup-2026-12-17-0930.zip"));
+        assert!(is_own_archive("pm3-studio-backup-2026-12-17-0930-2.zip.age"));
+        for bad in ["pm3-studio-backup-2026-12-17-0930.zip.part", "pm3-studio-backup-x.zip", "mis-fotos.zip", "pm3-studio-backup-2026-12-17-0930-.zip", "pm3-studio-backup-2026-12-17-0930.txt"] {
+            assert!(!is_own_archive(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn safe_paths() {
+        assert!(safe_rel("dumps/Oficina/a.json").is_ok());
+        for bad in ["../x", "dumps/../../x", "/etc/passwd", "C:/Windows/x", "dumps\\..\\x", "dumps//a", "dumps/./a", "", "dumps/con.", "a\0b"] {
+            assert!(matches!(safe_rel(bad), Err(Error::UnsafePath(_))), "{bad}");
+        }
+    }
+
+    #[test]
+    fn manifest_and_integrity() {
+        let (base, paths, l) = setup("manifest");
+        let (arc, m) = create(&base.join("out"), &paths, &l, &Options { include_keys: false, password: None }, 1_000_000).unwrap();
+        assert!(is_own_archive(arc.file_name().unwrap().to_str().unwrap()));
+        assert_eq!((m.dumps, m.siblings, m.keys, m.folders), (2, 1, 0, 1));
+        assert_eq!(m.app_version, env!("CARGO_PKG_VERSION"));
+        assert!(m.files.iter().all(|f| f.sha256.len() == 64));
+        let pv = preview(&arc, None, &base).unwrap();
+        assert!(!pv.encrypted && !pv.has_keys);
+        assert_eq!(pv.manifest, m);
+        // Con claves
+        let (arc2, m2) = create(&base.join("out"), &paths, &l, &Options { include_keys: true, password: None }, 1_000_000).unwrap();
+        assert_ne!(arc, arc2);
+        assert_eq!(m2.keys, 1);
+        assert!(preview(&arc2, None, &base).unwrap().has_keys);
+        // Contenido cambiado con el mismo manifiesto
+        let bad = base.join("tampered.zip");
+        rewrite(&arc, &bad, |n, b| Some((n.to_string(), if n == "dumps/a.json" { dump(9) } else { b })), &[]);
+        assert!(matches!(preview(&bad, None, &base), Err(Error::Hash(n)) if n == "dumps/a.json"));
+        // Fichero que falta / sobra
+        rewrite(&arc, &bad, |n, b| (n != "dumps/a.json").then(|| (n.to_string(), b)), &[]);
+        assert!(matches!(preview(&bad, None, &base), Err(Error::Hash(_))));
+        rewrite(&arc, &bad, |n, b| Some((n.to_string(), b)), &[("dumps/extra.json", b"x")]);
+        assert!(matches!(preview(&bad, None, &base), Err(Error::Hash(_))));
+        // Versión de formato futura
+        rewrite(&arc, &bad, |n, b| Some((n.to_string(), if n == MANIFEST { String::from_utf8(b).unwrap().replace("\"version\": 1", "\"version\": 99").into_bytes() } else { b })), &[]);
+        assert!(matches!(preview(&bad, None, &base), Err(Error::NewerVersion(99))));
+        // No es una copia
+        std::fs::write(&bad, b"hola").unwrap();
+        assert!(matches!(preview(&bad, None, &base), Err(Error::NotBackup)));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn zip_slip_rejected_and_nothing_written() {
+        let (base, paths, l) = setup("slip");
+        let (arc, _) = create(&base.join("out"), &paths, &l, &Options { include_keys: false, password: None }, 5).unwrap();
+        let evil = base.join("evil.zip");
+        for name in ["dumps/../../evil.bin", "/abs.bin", "C:/evil.bin", "dumps\\..\\evil.bin", "otra/cosa.json", "keys/../x.json"] {
+            let payload = b"pwn".to_vec();
+            let sum = FileSum { path: name.into(), size: 3, sha256: hex(&Sha256::digest(&payload)) };
+            rewrite(&arc, &evil, |n, b| {
+                if n == MANIFEST {
+                    let mut m: Manifest = serde_json::from_slice(&b).unwrap();
+                    m.files.push(sum.clone());
+                    Some((n.into(), serde_json::to_vec(&m).unwrap()))
+                } else {
+                    Some((n.into(), b))
+                }
+            }, &[(name, &payload)]);
+            let r = restore(&evil, None, Mode::Replace, &paths, 6);
+            assert!(matches!(r, Err(Error::UnsafePath(_))), "{name}: {r:?}");
+        }
+        assert!(!base.join("evil.bin").exists() && !base.join("data/evil.bin").exists());
+        assert!(paths.dumps.join("a.json").exists());
+        assert!(!paths.data.join(SAFETY_DIR).exists(), "nada escrito antes de validar");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn merge_and_replace() {
+        let (base, paths, l) = setup("restore");
+        let (arc, _) = create(&base.join("out"), &paths, &l, &Options { include_keys: true, password: None }, 10).unwrap();
+        // Merge sobre la misma biblioteca: todo duplicado.
+        let o = restore(&arc, None, Mode::Merge, &paths, 11).unwrap();
+        assert_eq!((o.added, o.safety.is_none()), (0, true));
+        assert!(o.skipped >= 2);
+        // Se cambia la biblioteca: b.json borrado, c.json nuevo, a.json con otro contenido.
+        std::fs::remove_file(paths.dumps.join("Oficina/b.json")).unwrap();
+        std::fs::write(paths.dumps.join("c.json"), dump(3)).unwrap();
+        std::fs::write(paths.dumps.join("a.json"), dump(7)).unwrap();
+        let mut cur = l.clone();
+        cur.entries.retain(|e| e.path.ends_with("a.json"));
+        cur.entries.push(lib::inspect(&paths.dumps.join("c.json")).unwrap());
+        std::fs::write(paths.index(), serde_json::to_vec(&cur).unwrap()).unwrap();
+        let o = restore(&arc, None, Mode::Merge, &paths, 12).unwrap();
+        assert_eq!(o.added, 2, "b.json vuelve y a.json original se añade con otro nombre");
+        assert!(paths.dumps.join("Oficina/b.json").exists() && paths.dumps.join("a (2).json").exists() && paths.dumps.join("c.json").exists());
+        let idx = load_index(&paths.index());
+        let b = idx.entries.iter().find(|e| e.path.ends_with("b.json")).unwrap();
+        assert_eq!((b.label.as_str(), b.tags.clone()), ("Portal", vec!["trabajo".to_string()]));
+        assert_eq!(idx.entries.len(), 4);
+        // Replace: deja exactamente lo de la copia y guarda antes una copia de seguridad.
+        let o = restore(&arc, None, Mode::Replace, &paths, 13).unwrap();
+        let safety = o.safety.unwrap();
+        assert!(safety.starts_with(paths.data.join(SAFETY_DIR)) && safety.exists());
+        assert!(!paths.dumps.join("c.json").exists() && !paths.dumps.join("a (2).json").exists());
+        assert_eq!(std::fs::read(paths.dumps.join("a.json")).unwrap(), dump(1));
+        assert!(paths.dumps.join("Oficina/b.notes.txt").exists());
+        let idx = load_index(&paths.index());
+        assert_eq!(idx.entries.len(), 2);
+        assert!(idx.entries.iter().all(|e| e.path.starts_with(&paths.dumps)));
+        assert_eq!(crate::keystore::Store::load_from(&paths.keys()).count(), 1);
+        // La copia de seguridad previa contiene la biblioteca reemplazada (c.json).
+        assert!(preview(&safety, None, &base).unwrap().manifest.files.iter().any(|f| f.path == "dumps/c.json"));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn retention_keeps_newest_own_only() {
+        let d = tmp("retention");
+        let names = ["pm3-studio-backup-2026-01-01-0000.zip", "pm3-studio-backup-2026-01-02-0000.zip.age", "pm3-studio-backup-2026-01-03-0000.zip", "pm3-studio-backup-2026-01-03-0000-2.zip", "pm3-studio-backup-2026-01-03-0000-10.zip", "pm3-studio-backup-2026-01-04-0000.zip", "fotos.zip", "pm3-studio-backup-notes.txt"];
+        for n in names {
+            std::fs::write(d.join(n), b"x").unwrap();
+        }
+        assert_eq!(retention(&d, 3).unwrap(), 3);
+        let mut left: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        left.sort();
+        assert_eq!(left, vec!["fotos.zip", "pm3-studio-backup-2026-01-03-0000-10.zip", "pm3-studio-backup-2026-01-03-0000-2.zip", "pm3-studio-backup-2026-01-04-0000.zip", "pm3-studio-backup-notes.txt"]);
+        assert_eq!(retention(&d, 0).unwrap(), 2, "keep 0 se trata como 1");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn encrypted_round_trip_and_failures() {
+        let (base, paths, l) = setup("crypt");
+        let pw = "correcto caballo pila grapa";
+        let (arc, m) = create(&base.join("out"), &paths, &l, &Options { include_keys: true, password: Some(pw) }, 20).unwrap();
+        assert!(arc.to_string_lossy().ends_with(".zip.age"));
+        let raw = std::fs::read(&arc).unwrap();
+        assert!(raw.starts_with(b"age-encryption.org/v1\n-> scrypt "), "cabecera age v1 con scrypt");
+        assert!(!raw.windows(13).any(|w| w == b"manifest.json"), "nada en claro");
+        let pv = preview(&arc, Some(pw), &base).unwrap();
+        assert!(pv.encrypted && pv.has_keys);
+        assert_eq!(pv.manifest, m);
+        let leftovers = |d: &Path| std::fs::read_dir(d).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with(".restore-"));
+        assert!(!leftovers(&paths.data) && !leftovers(&base));
+        assert!(matches!(preview(&arc, None, &base), Err(Error::NeedPassword)));
+        assert!(matches!(preview(&arc, Some("otra"), &base), Err(Error::WrongPassword)));
+        // Manipulado en mitad del cuerpo
+        let bad = base.join("bad.zip.age");
+        let mut t = raw.clone();
+        let mid = t.len() - 40;
+        t[mid] ^= 1;
+        std::fs::write(&bad, &t).unwrap();
+        assert!(matches!(preview(&bad, Some(pw), &base), Err(Error::Corrupt)));
+        // Cabecera manipulada (MAC de cabecera)
+        let mut h = raw.clone();
+        h[30] ^= 1;
+        std::fs::write(&bad, &h).unwrap();
+        assert!(preview(&bad, Some(pw), &base).is_err());
+        // Truncado
+        std::fs::write(&bad, &raw[..raw.len() - 10]).unwrap();
+        assert!(matches!(preview(&bad, Some(pw), &base), Err(Error::Corrupt)));
+        // Contraseña errónea al restaurar: nada cambia.
+        std::fs::write(paths.dumps.join("c.json"), dump(3)).unwrap();
+        assert!(matches!(restore(&arc, Some("mal"), Mode::Replace, &paths, 21), Err(Error::WrongPassword)));
+        assert!(matches!(restore(&bad, Some(pw), Mode::Replace, &paths, 21), Err(Error::Corrupt)));
+        assert!(paths.dumps.join("c.json").exists() && !paths.data.join(SAFETY_DIR).exists());
+        assert!(!leftovers(&paths.data));
+        // Restaurar con la buena
+        let o = restore(&arc, Some(pw), Mode::Replace, &paths, 22).unwrap();
+        assert!(o.safety.is_some() && !paths.dumps.join("c.json").exists());
+        assert!(!leftovers(&paths.data));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn auto_due_and_skip_without_password() {
+        let mut p = Prefs::default();
+        assert!(!p.auto && p.keep == 5 && !p.include_keys && !p.encrypt && !p.remember);
+        assert!(!p.due(10 * 86400));
+        p.auto = true;
+        p.dir = Some(PathBuf::from("x"));
+        p.last = 86400;
+        assert!(!p.due(2 * 86400) && p.due(8 * 86400));
+        let (base, paths, l) = setup("auto");
+        p.dir = Some(base.join("nas-missing"));
+        assert!(matches!(run_auto(&p, &paths, &l, 1), Err(Error::Io(_))));
+        std::fs::create_dir_all(base.join("nas")).unwrap();
+        p.dir = Some(base.join("nas"));
+        let got = run_auto(&p, &paths, &l, 1).unwrap();
+        assert!(got.exists() && is_own_archive(got.file_name().unwrap().to_str().unwrap()));
+        let _ = std::fs::remove_dir_all(base);
+    }
+}

@@ -51,6 +51,7 @@ pub struct Pending {
 }
 
 pub struct DumpsState {
+    pub bk: super::backup::BackupUi,
     pub lib: Library,
     pub query: String,
     pub scope: Scope,
@@ -261,6 +262,7 @@ impl DumpsState {
             lib.save();
         }
         DumpsState {
+            bk: Default::default(),
             lib,
             query: String::new(),
             scope: Scope::All,
@@ -462,6 +464,7 @@ pub fn import_paths(app: &mut App, paths: Vec<PathBuf>) {
 
 /// Llamado en cada fotograma: el borrado en espera pasa a la papelera al caducar.
 pub fn tick(app: &mut App) {
+    super::backup::tick(app);
     fz_poll(app);
     if app.dumps.pending.as_ref().is_some_and(|p| p.until <= Instant::now()) {
         finalize_pending(app);
@@ -965,6 +968,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         crate::filedlg::open_keyed(ui.ctx(), "dumps-batch", crate::filedlg::Pick::Folder, rfd::FileDialog::new());
     }
     batch_export_poll(app);
+    super::backup::show(app, ui.ctx());
     let t = app.t.clone();
     let dropped: Vec<PathBuf> = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
     if !dropped.is_empty() {
@@ -1060,6 +1064,7 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui, rows: &[usize]) {
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             options_menu(app, ui);
+            super::backup::menu(app, ui);
             let p = &mut app.settings.library;
             let mut changed = false;
             for (v, icon, key) in [(View::Grid, ic::SQUARES_FOUR, "lib-view-grid"), (View::Table, ic::TABLE, "lib-view-table"), (View::List, ic::LIST, "lib-view-list")] {

@@ -772,3 +772,87 @@ act-wd-4 = J
 act-wd-5 = V
 act-wd-6 = S
 act-wd-7 = D
+
+## Copias de seguridad de la biblioteca
+bk-menu = Copias
+bk-create = Crear copia de seguridad…
+bk-restore = Restaurar copia…
+bk-auto = Copias automáticas…
+bk-auto-off = Copias automáticas desactivadas
+bk-never = Aún no hay ninguna copia
+bk-last = Última copia: { $days ->
+    [0] hoy
+    [one] hace 1 día
+   *[other] hace { $days } días
+}
+bk-filter = Copias de PM3 Studio
+bk-create-title = Crear copia de seguridad
+bk-create-body = { $n ->
+    [one] Un único archivo con el volcado, sus carpetas, los ficheros que lo acompañan y sus etiquetas, favoritos y actividad.
+   *[other] Un único archivo con los { $n } volcados, sus carpetas, los ficheros que los acompañan y sus etiquetas, favoritos y actividad.
+}
+bk-include-keys = Incluir el almacén de claves
+bk-include-keys-tip = Datos sensibles: con estas claves se pueden leer y clonar tus tarjetas.
+bk-suggest-encrypt = Las claves irían sin cifrar. Te recomendamos cifrar la copia.
+bk-encrypt = Cifrar con contraseña
+bk-pw = Contraseña
+bk-pw2 = Repítela
+bk-pw-short = Mínimo { $n } caracteres.
+bk-pw-mismatch = Las contraseñas no coinciden.
+bk-pw-lost = Si la pierdes, no hay forma de recuperar la copia.
+bk-create-go = Elegir carpeta y crear
+bk-working = Creando la copia…
+bk-checking = Comprobando la copia…
+bk-created = Copia creada: { $name }
+bk-restore-title = Restaurar copia de seguridad
+bk-restore-locked = Esta copia está cifrada. Escribe su contraseña para ver qué contiene.
+bk-unlock = Abrir copia
+bk-pv-created = Creada
+bk-pv-dumps = Volcados
+bk-pv-dumps-v = { $n } en { $f ->
+    [0] la carpeta principal
+    [one] 1 subcarpeta
+   *[other] { $f } subcarpetas
+}
+bk-pv-siblings = Ficheros acompañantes
+bk-pv-keys = Claves
+bk-pv-nokeys = No incluidas
+bk-pv-app = Hecha con
+bk-pv-check = Integridad
+bk-pv-check-ok = { $n } ficheros comprobados
+bk-mode = ¿Cómo quieres restaurarla?
+bk-merge = Combinar con mi biblioteca
+bk-merge-tip = Añade lo que falta. Los volcados idénticos a uno que ya tienes se omiten.
+bk-replace = Reemplazar mi biblioteca
+bk-replace-tip = Tu biblioteca actual se sustituye. Antes se guarda una copia de seguridad de ella en la carpeta de datos.
+bk-restore-go = Combinar
+bk-replace-go = Reemplazar biblioteca
+bk-restored = Copia restaurada: { $n } añadidos, { $s } ya estaban
+bk-auto-title = Copias automáticas
+bk-auto-body = Se hacen en segundo plano en la carpeta que elijas, también en una unidad de red.
+bk-auto-on = Hacer copias automáticas
+bk-auto-dir = Carpeta
+bk-auto-nodir = Sin elegir
+bk-auto-choose = Elegir…
+bk-auto-unreachable = No se puede acceder a la carpeta de copias. Comprueba que la unidad esté conectada.
+bk-auto-close = Al cerrar la aplicación
+bk-auto-every = Cada
+bk-auto-days = días (0 = solo al cerrar)
+bk-auto-keep = Conservar las últimas
+bk-auto-keep-tip = Solo se borran copias hechas por PM3 Studio.
+bk-auto-pw-why = Para cifrar sin preguntarte, la contraseña se guarda en el almacén de credenciales del sistema.
+bk-auto-pw-save = Guardar contraseña en el sistema
+bk-auto-pw-saved = Contraseña guardada en el sistema
+bk-auto-pw-forget = Olvidarla
+bk-auto-pw-fail = No se pudo guardar en el almacén de credenciales del sistema.
+bk-auto-skip-pw = Copia automática omitida: falta la contraseña de cifrado.
+bk-done = Hecho
+bk-err-io = No se pudo leer o escribir: { $err }
+bk-err-pass = Contraseña incorrecta.
+bk-err-needpass = Esta copia está cifrada: hace falta la contraseña.
+bk-err-corrupt = La copia está dañada, incompleta o ha sido modificada. No se ha cambiado nada.
+bk-err-notbackup = Este fichero no es una copia de PM3 Studio.
+bk-err-version = Copia hecha con una versión más nueva de PM3 Studio (formato { $v }). Actualiza la aplicación.
+bk-err-path = Ruta no permitida dentro de la copia: { $file }. No se ha cambiado nada.
+bk-err-hash = El contenido no coincide con el manifiesto: { $file }. No se ha cambiado nada.
+bk-err-big = La copia supera los límites de tamaño o de número de ficheros.

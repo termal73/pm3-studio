@@ -506,7 +506,7 @@ impl E2e {
         // Biblioteca de volcados: vistas, búsqueda, selección y borrado.
         for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
             for lang in [LangPref::Es, LangPref::En] {
-                for st in ["lib-list", "lib-compact", "lib-table", "lib-grid", "lib-search", "lib-folder", "lib-bulk", "lib-delete", "lib-ql", "lib-flipper", "lib-compare", "lib-stats", "lib-activity"] {
+                for st in ["lib-list", "lib-compact", "lib-table", "lib-grid", "lib-search", "lib-folder", "lib-bulk", "lib-delete", "lib-ql", "lib-flipper", "lib-compare", "lib-stats", "lib-activity", "bk-create", "bk-restore", "bk-auto"] {
                     steps.push((Section::Dumps, theme, lang, st));
                 }
             }
@@ -618,6 +618,10 @@ impl E2e {
                     app.learn.query = "clon".into();
                 }
                 s if s.starts_with("lib-") => super::dumps::e2e_state(app, s),
+                s if s.starts_with("bk-") => {
+                    super::dumps::e2e_state(app, "lib-list");
+                    super::backup::e2e_state(app, s);
+                }
                 "home-done" => {
                     app.lf.load_demo();
                     let (out, _) = crate::mock::respond("hf search");
