@@ -931,10 +931,22 @@ fn opener() -> &'static str {
     if cfg!(target_os = "macos") { "open" } else { "xdg-open" }
 }
 
-/// Carpeta temporal de impresión; se vacía de ficheros de más de una hora.
+/// Carpeta de impresión privada del usuario (`data_dir()/print`), no la temporal
+/// compartida del sistema.
 fn print_dir() -> PathBuf {
-    let d = std::env::temp_dir().join("pm3studio-print");
-    if let Ok(rd) = std::fs::read_dir(&d) {
+    crate::platform::data_dir().join("print")
+}
+
+/// Crea la carpeta (0700 en Unix, reaplicado si ya existía), rechaza que sea un
+/// enlace simbólico y la vacía de ficheros de más de una hora.
+fn prepare_print_dir(d: &Path) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(d).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(std::io::Error::other("print dir is a symlink"));
+    }
+    std::fs::create_dir_all(d)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(d, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    if let Ok(rd) = std::fs::read_dir(d) {
         for f in rd.flatten() {
             let old = f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e.as_secs() > 3600);
             if old {
@@ -942,16 +954,27 @@ fn print_dir() -> PathBuf {
             }
         }
     }
-    d
+    Ok(())
+}
+
+/// Escribe un fichero nuevo (0600 en Unix); falla si el nombre ya existe, incluso
+/// como enlace simbólico plantado.
+fn write_new_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(path)?.write_all(data)
 }
 
 /// Genera el PDF en un temporal y lo manda al sistema para imprimir.
 pub fn print(reports: &[Report]) -> Result<PathBuf, String> {
     let dir = print_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    prepare_print_dir(&dir).map_err(|e| e.to_string())?;
     let stem = crate::library::sanitize(&reports.first().map(|r| r.name.clone()).unwrap_or_default());
     let path = dir.join(format!("{}-{}.pdf", if stem.is_empty() { "pm3studio".into() } else { stem }, crate::builds::now_secs()));
-    std::fs::write(&path, to_pdf(reports)).map_err(|e| e.to_string())?;
+    write_new_private(&path, &to_pdf(reports)).map_err(|e| e.to_string())?;
     let plan = print_plan(&path, cfg!(windows), crate::platform::which("lp").is_some());
     let mut last = String::new();
     for cmd in plan {
@@ -1052,6 +1075,39 @@ mod tests {
 
     fn all(r: &Report) -> Vec<String> {
         [RFormat::Txt, RFormat::Md, RFormat::Html].iter().map(|f| String::from_utf8(render(std::slice::from_ref(r), *f)).unwrap()).collect()
+    }
+
+    #[test]
+    fn sec_print_dir_private() {
+        assert_eq!(print_dir(), crate::platform::data_dir().join("print"));
+        assert_ne!(print_dir(), std::env::temp_dir().join("pm3studio-print"));
+        let d = std::env::temp_dir().join(format!("pm3-print-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        prepare_print_dir(&d).unwrap();
+        let f = d.join("a.pdf");
+        write_new_private(&f, b"x").unwrap();
+        assert!(write_new_private(&f, b"y").is_err(), "no pisa un fichero existente");
+        assert_eq!(std::fs::read(&f).unwrap(), b"x");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+            prepare_print_dir(&d).unwrap();
+            assert_eq!(std::fs::metadata(&d).unwrap().permissions().mode() & 0o777, 0o700);
+            assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+            let outside = d.join("outside.txt");
+            std::fs::write(&outside, "keep").unwrap();
+            let link = d.join("link.pdf");
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            assert!(write_new_private(&link, b"pwn").is_err());
+            assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
+            let l2 = std::env::temp_dir().join(format!("pm3-print-link-{}", std::process::id()));
+            let _ = std::fs::remove_file(&l2);
+            std::os::unix::fs::symlink(&d, &l2).unwrap();
+            assert!(prepare_print_dir(&l2).is_err());
+            let _ = std::fs::remove_file(&l2);
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
