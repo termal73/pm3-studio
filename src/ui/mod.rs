@@ -14,6 +14,11 @@ mod insights;
 mod learn;
 mod lf;
 mod settings;
+mod share;
+/// Abre «Compartir» para un volcado de la biblioteca (desde el editor).
+pub fn share_open(app: &mut App, p: &std::path::Path) {
+    share::open(app, p);
+}
 mod setup;
 mod simulate;
 mod widgets;
@@ -318,6 +323,13 @@ impl App {
             app.update.checked_at = crate::builds::now_secs();
         }
         app.query_client_version();
+        // Abierto desde un enlace pm3studio:// (argumento ya validado).
+        if app.e2e.is_none()
+            && let Some(l) = crate::share::from_args(std::env::args())
+        {
+            app.section = Section::Dumps;
+            share::open_import(&mut app, Some(l));
+        }
         if cfg!(not(windows)) && !app.settings.setup_done && app.client().is_none() && app.e2e.is_none() {
             app.section = Section::Setup;
         }

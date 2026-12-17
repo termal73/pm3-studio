@@ -223,6 +223,15 @@ fn dump_toolbar(app: &mut App, ui: &mut egui::Ui) {
             if app.hf.dump.is_some() && ui.add_enabled(open, egui::Button::new(format!("{}  {}", ic::FLOPPY_DISK, tr!("save-as")))).clicked() {
                 save_dialog(app, ui.ctx());
             }
+            // Compartir: solo lo guardado en la biblioteca, sin cambios pendientes.
+            let shareable = app.hf.dump == app.hf.original && app.hf.dump_path.as_ref().is_some_and(|p| app.dumps.lib.entries.iter().any(|e| &e.path == p));
+            if app.hf.dump.is_some() && ui.add_enabled(shareable, egui::Button::new(format!("{}  {}", ic::SHARE_NETWORK, tr!("sh-share")))).on_disabled_hover_text(tr!("sh-editor-save-first")).clicked()
+                && let Some(p) = app.hf.dump_path.clone()
+            {
+                app.set_section(crate::ui::Section::Dumps);
+                app.dumps.focus = Some(p.clone());
+                crate::ui::share_open(app, &p);
+            }
             let f = size(app).flag();
             view::run_btn(app, ui, &format!("{}  {}", ic::DOWNLOAD, tr!("hf-mf-dump")), &format!("hf mf dump {f}"), "hf mf", "dump");
             if ui.add_enabled(open, egui::Button::new(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-dump")))).clicked() {

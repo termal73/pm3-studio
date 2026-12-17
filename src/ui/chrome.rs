@@ -506,7 +506,7 @@ impl E2e {
         // Biblioteca de volcados: vistas, búsqueda, selección y borrado.
         for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
             for lang in [LangPref::Es, LangPref::En] {
-                for st in ["lib-list", "lib-compact", "lib-table", "lib-grid", "lib-search", "lib-folder", "lib-bulk", "lib-delete", "lib-ql", "lib-flipper", "lib-compare", "lib-stats", "lib-activity", "bk-create", "bk-restore", "bk-auto", "sy-settings", "sy-webdav", "sy-preview"] {
+                for st in ["lib-list", "lib-compact", "lib-table", "lib-grid", "lib-search", "lib-folder", "lib-bulk", "lib-delete", "lib-ql", "lib-flipper", "lib-compare", "lib-stats", "lib-activity", "bk-create", "bk-restore", "bk-auto", "sy-settings", "sy-webdav", "sy-preview", "sh-share", "sh-import"] {
                     steps.push((Section::Dumps, theme, lang, st));
                 }
             }
@@ -621,6 +621,10 @@ impl E2e {
                 s if s.starts_with("sy-") => {
                     super::dumps::e2e_state(app, "lib-list");
                     super::sync::e2e_state(app, s);
+                }
+                s if s.starts_with("sh-") => {
+                    super::dumps::e2e_state(app, "lib-list");
+                    super::share::e2e_state(app, s);
                 }
                 s if s.starts_with("bk-") => {
                     super::dumps::e2e_state(app, "lib-list");

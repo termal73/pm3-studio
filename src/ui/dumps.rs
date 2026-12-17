@@ -52,6 +52,7 @@ pub struct Pending {
 
 pub struct DumpsState {
     pub bk: super::backup::BackupUi,
+    pub share: super::share::ShareUi,
     pub lib: Library,
     pub query: String,
     pub scope: Scope,
@@ -283,6 +284,7 @@ impl DumpsState {
             previews: HashMap::new(),
             export_ask: false,
             fz: Fz::default(),
+            share: Default::default(),
             compare: None,
             act: Default::default(),
         }
@@ -336,7 +338,7 @@ pub fn human(secs: u64) -> String {
     lib::human_date(secs, now, crate::platform::utc_offset(), &m, (&a, &b, &c, &d))
 }
 
-fn size_text(n: u64) -> String {
+pub(super) fn size_text(n: u64) -> String {
     if n < 1024 { format!("{n} B") } else { format!("{:.1} KB", n as f64 / 1024.0) }
 }
 
@@ -374,6 +376,7 @@ enum Act {
     SelectAll(Vec<PathBuf>),
     SendFlipper(PathBuf),
     Compare(PathBuf, PathBuf),
+    Share(PathBuf),
 }
 
 pub fn import_paths(app: &mut App, paths: Vec<PathBuf>) {
@@ -681,6 +684,7 @@ fn apply(app: &mut App, act: Act, order: &[PathBuf]) {
             app.dumps.export_ask = true;
         }
         Act::Compare(a, b) => open_compare(app, a, b),
+        Act::Share(p) => super::share::open(app, &p),
         Act::SendFlipper(p) => match fz_payload(&p) {
             Some((target, data)) => app.dumps.fz.send = Some((target, data, false)),
             None => app.toast(tr!("fz-send-unsupported"), ToastKind::Info),
@@ -972,6 +976,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     batch_export_poll(app);
     super::backup::show(app, ui.ctx());
     super::sync::show(app, ui.ctx());
+    super::share::show(app, ui.ctx());
     let t = app.t.clone();
     let dropped: Vec<PathBuf> = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
     if !dropped.is_empty() {
@@ -1080,6 +1085,9 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui, rows: &[usize]) {
             ui.separator();
             if ui.add_enabled(!crate::filedlg::is_open_keyed("dumps-import"), egui::Button::new(format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("import")))).on_hover_text(tr!("lib-import-tip")).clicked() {
                 crate::filedlg::open_keyed(ui.ctx(), "dumps-import", crate::filedlg::Pick::OpenMany, rfd::FileDialog::new());
+            }
+            if ui.button(format!("{}  {}", ic::LINK, tr!("sh-import-menu"))).on_hover_text(tr!("sh-import-tip")).clicked() {
+                super::share::open_import(app, None);
             }
         });
     });
@@ -1543,6 +1551,10 @@ fn context_menu(app: &App, ui: &mut egui::Ui, e: &Entry, acts: &mut Vec<Act>) {
         acts.push(Act::Export(targets.clone()));
         ui.close();
     }
+    if ui.button(format!("{}  {}", ic::SHARE_NETWORK, tr!("sh-share"))).clicked() {
+        acts.push(Act::Share(p.clone()));
+        ui.close();
+    }
     if ui.button(tr!("lib-reveal")).clicked() {
         acts.push(Act::Reveal(p.clone()));
         ui.close();
@@ -1972,6 +1984,9 @@ fn preview_pane(app: &mut App, ui: &mut egui::Ui, acts: &mut Vec<Act>, big: bool
             if ui.button(format!("{}  {}", ic::EXPORT, tr!("lib-export-one"))).clicked() {
                 acts.push(Act::Export(vec![path.clone()]));
             }
+            if ui.button(format!("{}  {}", ic::SHARE_NETWORK, tr!("sh-share"))).on_hover_text(tr!("sh-share-tip")).clicked() {
+                acts.push(Act::Share(path.clone()));
+            }
             if app.dumps.fz.name.is_some() {
                 let r = ui.add_enabled(app.settings.flipper_write && !app.dumps.fz.busy, egui::Button::new(format!("{}  {}", ic::USB, tr!("fz-send"))));
                 if r.on_disabled_hover_text(tr!("fz-send-off")).clicked() {
@@ -2134,6 +2149,7 @@ fn batch_export_poll(app: &mut App) {
 /// Biblioteca de ejemplo para las capturas e2e. Solo escribe si la carpeta de
 /// datos es la alternativa (`PM3STUDIO_DATA_DIR`), nunca en la del usuario.
 pub fn e2e_state(app: &mut App, state: &str) {
+    app.dumps.share = Default::default();
     if crate::platform::env_var("DATA_DIR").is_none() {
         return;
     }

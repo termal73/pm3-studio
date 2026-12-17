@@ -231,6 +231,7 @@ pub fn encode(s: &Shared, password: Option<&SecretString>, embed: bool) -> Resul
 /// Enlace ya troceado: la carga y la clave si venía dentro.
 #[derive(Debug)]
 pub struct Parsed {
+    #[allow(dead_code)] // solo para diagnóstico y pruebas
     pub version: u8,
     pub mode: Mode,
     blob: Vec<u8>,
@@ -354,6 +355,7 @@ pub fn registry_entries(exe: &str) -> Vec<(String, String, String)> {
 }
 
 /// Fichero `.desktop` para Linux; `exe` va entre comillas según la especificación.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn desktop_entry(exe: &str) -> String {
     let q = exe.replace('\\', "\\\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$");
     format!(
@@ -361,6 +363,7 @@ pub fn desktop_entry(exe: &str) -> String {
     )
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 pub const DESKTOP_FILE: &str = "pm3-studio-link.desktop";
 
 /// Registra el esquema para el usuario actual.

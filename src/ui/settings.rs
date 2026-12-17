@@ -141,6 +141,28 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(12.0);
         crate::theme::card(ui, &t, |ui| {
             ui.set_width(ui.available_width());
+            w::subheading(ui, &t, &tr!("sh-scheme-title"));
+            ui.label(RichText::new(tr!("sh-scheme-explain")).small().color(t.muted));
+            ui.add_space(4.0);
+            let on = crate::platform::scheme_registered();
+            ui.horizontal(|ui| {
+                let (txt, c) = if on { (tr!("sh-scheme-on"), t.success) } else { (tr!("sh-scheme-off"), t.muted) };
+                ui.label(RichText::new(txt).color(c));
+                let res = if on {
+                    ui.button(tr!("sh-scheme-remove")).clicked().then(crate::share::unregister)
+                } else {
+                    ui.button(format!("{}  {}", ic::LINK, tr!("sh-scheme-register"))).clicked().then(crate::share::register)
+                };
+                match res {
+                    Some(Ok(())) => app.toast(if on { tr!("sh-scheme-removed") } else { tr!("sh-scheme-registered") }, super::ToastKind::Ok),
+                    Some(Err(e)) => app.toast(tr!("sh-scheme-fail", err = e), super::ToastKind::Error),
+                    None => {}
+                }
+            });
+        });
+        ui.add_space(12.0);
+        crate::theme::card(ui, &t, |ui| {
+            ui.set_width(ui.available_width());
             w::subheading(ui, &t, &tr!("data-folder"));
             ui.label(RichText::new(crate::platform::shown(&crate::platform::data_dir().to_string_lossy())).monospace().small());
             if ui.button(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-folder"))).clicked() {

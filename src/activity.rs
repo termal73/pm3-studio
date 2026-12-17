@@ -21,10 +21,11 @@ pub enum Kind {
     Restored,
     Exported,
     Flipper,
+    Shared,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 9] = [Kind::Added, Kind::Imported, Kind::Renamed, Kind::Moved, Kind::Duplicated, Kind::Deleted, Kind::Restored, Kind::Exported, Kind::Flipper];
+    pub const ALL: [Kind; 10] = [Kind::Added, Kind::Imported, Kind::Renamed, Kind::Moved, Kind::Duplicated, Kind::Deleted, Kind::Restored, Kind::Exported, Kind::Flipper, Kind::Shared];
     pub fn key(self) -> &'static str {
         match self {
             Kind::Added => "act-added",
@@ -36,6 +37,7 @@ impl Kind {
             Kind::Restored => "act-restored",
             Kind::Exported => "act-exported",
             Kind::Flipper => "act-flipper",
+            Kind::Shared => "act-shared",
         }
     }
 }
