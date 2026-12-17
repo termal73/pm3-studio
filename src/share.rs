@@ -28,6 +28,13 @@ const MAX_LABEL: usize = 200;
 const MAX_NAME: usize = 128;
 /// Un QR versión 40 con corrección L admite 2953 bytes binarios.
 pub const MAX_QR: usize = 2953;
+/// Factor de trabajo scrypt (N = 2^n) de los enlaces con contraseña: fijo, para
+/// que cualquier equipo pueda abrirlos sin pasar del tope de abajo.
+const WORK_FACTOR: u8 = 18;
+/// Tope al abrir: un enlace ajeno no puede pedir más de 2^20 (1 GiB, pocos
+/// segundos). Los enlaces de versiones anteriores usaban el calibrado de age
+/// (~1 s, 18-20 en equipos normales).
+const MAX_WORK_FACTOR: u8 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -105,7 +112,8 @@ pub struct Link {
 }
 
 /// Un nombre de fichero plano: sin rutas, sin `..`, sin caracteres de control
-/// ni reservados, con extensión de la biblioteca.
+/// ni reservados, sin nombres de dispositivo de Windows (`CON`, `NUL`, `COM1`…)
+/// ni espacios o puntos sobrantes, con extensión de la biblioteca.
 pub fn valid_name(n: &str) -> bool {
     let ext_ok = n.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && crate::library::EXTS.contains(&ext.to_ascii_lowercase().as_str()));
     !n.is_empty()
@@ -114,6 +122,7 @@ pub fn valid_name(n: &str) -> bool {
         && !n.contains("..")
         && n.chars().all(|c| !c.is_control() && !"/\\:*?\"<>|".contains(c))
         && ext_ok
+        && crate::library::validate_name(n).is_ok_and(|v| v == n)
 }
 
 fn valid_meta(m: &Meta) -> bool {
@@ -186,10 +195,9 @@ fn unpack(mut z: Vec<u8>) -> Result<Shared, Error> {
 }
 
 fn scrypt_recipient(pw: &SecretString) -> age::scrypt::Recipient {
-    #[allow(unused_mut)]
     let mut r = age::scrypt::Recipient::new(pw.clone());
-    #[cfg(test)]
-    r.set_work_factor(10);
+    // Las pruebas usan un factor bajo para ir rápido.
+    r.set_work_factor(if cfg!(test) { 10 } else { WORK_FACTOR });
     r
 }
 
@@ -315,7 +323,8 @@ pub fn decode(p: &Parsed, secret: Option<&SecretString>) -> Result<Shared, Error
             if !dec.is_scrypt() {
                 return Err(Error::Corrupt);
             }
-            let id = age::scrypt::Identity::new(pw.clone());
+            let mut id = age::scrypt::Identity::new(pw.clone());
+            id.set_max_work_factor(MAX_WORK_FACTOR);
             dec.decrypt(std::iter::once(&id as &dyn age::Identity)).map_err(map)?.take(MAX_PLAIN as u64 + 1).read_to_end(&mut z)
         }
     };
@@ -538,6 +547,43 @@ mod tests {
         let mut s = sample(false);
         s.meta.uid = Some("<script>".into());
         assert_eq!(encode(&s, None, true).err(), Some(Error::Invalid));
+    }
+
+    #[test]
+    fn sec_share_rejects_device_names() {
+        for n in ["CON.bin", "nul.json", "COM1.eml", "lpt9.nfc", "aux.dic", "Prn.mfd", "CON .bin", "a.bin ", " a.bin", "com1.dump.bin"] {
+            assert!(!valid_name(n), "{n}");
+        }
+        for n in ["COM0.bin", "console.bin", "hf-mf-DEADBEEF-dump.json", "lpt.eml"] {
+            assert!(valid_name(n), "{n}");
+        }
+        let mut s = sample(false);
+        s.meta.name = "NUL.bin".into();
+        assert_eq!(encode(&s, None, true).err(), Some(Error::Invalid));
+    }
+
+    /// Cambia el factor de trabajo escrito en la cabecera scrypt del enlace.
+    fn with_work_factor(link: &str, n: u8) -> String {
+        let mut blob = B64.decode(&link[PREFIX.len()..]).unwrap();
+        let at = blob.windows(10).position(|w| w == b"-> scrypt ").unwrap();
+        let end = at + blob[at..].iter().position(|&b| b == b'\n').unwrap();
+        let sp = at + blob[at..end].iter().rposition(|&b| b == b' ').unwrap();
+        blob.splice(sp + 1..end, n.to_string().into_bytes());
+        format!("{PREFIX}{}", B64.encode(&blob))
+    }
+
+    #[test]
+    fn sec_share_scrypt_work_factor_capped() {
+        let l = encode(&sample(false), Some(&pw("correct horse")), true).unwrap();
+        // El tope no puede quedar por debajo de lo que genera la app.
+        const { assert!(WORK_FACTOR <= MAX_WORK_FACTOR) };
+        // Un enlace que exige más trabajo del tope se rechaza sin calcular scrypt.
+        let t = with_work_factor(l.link.expose_secret(), MAX_WORK_FACTOR + 1);
+        let start = std::time::Instant::now();
+        assert!(decode(&parse(&t).unwrap(), Some(&pw("correct horse"))).is_err());
+        assert!(start.elapsed() < std::time::Duration::from_secs(2));
+        // El mismo enlace sin tocar se abre.
+        assert!(decode(&parse(l.link.expose_secret()).unwrap(), Some(&pw("correct horse"))).is_ok());
     }
 
     #[test]

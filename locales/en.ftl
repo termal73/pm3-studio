@@ -987,6 +987,7 @@ sh-pv-label = Label
 sh-pv-file = File
 sh-pv-keys = Key file
 sh-pv-keys-tip = The keys are added to your user key dictionary.
+sh-err-keys = The link would add { $n } keys to your dictionary; at most { $max } are allowed per link.
 sh-yes = Yes
 sh-no = No
 sh-err-read = Couldn't read the dump: { $err }

@@ -284,9 +284,24 @@ fn write_zip<W: Write>(w: W, paths: &Paths, index: &Library, include_keys: bool,
     Ok(m)
 }
 
+/// Factor de trabajo scrypt (N = 2^n) de las copias nuevas: fijo (1 GiB),
+/// para que se abran en cualquier equipo sin pasar de [`MAX_WORK_FACTOR`].
+const WORK_FACTOR: u8 = 20;
+/// Tope al abrir. Las copias anteriores usaban el calibrado de age (~1 s en el
+/// equipo que las creó: 18-20 en equipos normales, 21 en los muy rápidos); un
+/// fichero que pida más (hasta 2^24 aceptaba age, 16 GiB) se rechaza.
+const MAX_WORK_FACTOR: u8 = 21;
+
 fn work_factor() -> Option<u8> {
-    // Las pruebas usan un factor bajo para ir rápido; la app, el calibrado de age (~1 s).
-    cfg!(test).then_some(10)
+    // Las pruebas usan un factor bajo para ir rápido.
+    Some(if cfg!(test) { 10 } else { WORK_FACTOR })
+}
+
+/// Identidad age por contraseña, con el factor de trabajo acotado.
+fn identity(pw: &str) -> age::scrypt::Identity {
+    let mut id = age::scrypt::Identity::new(age::secrecy::SecretString::from(pw.to_string()));
+    id.set_max_work_factor(MAX_WORK_FACTOR);
+    id
 }
 
 /// Destinatario age por contraseña (scrypt).
@@ -313,7 +328,7 @@ pub(crate) fn encrypt_bytes(data: &[u8], pw: &str) -> Result<Vec<u8>, Error> {
 #[cfg(test)]
 pub(crate) fn decrypt_bytes(data: &[u8], pw: &str) -> Result<Vec<u8>, Error> {
     let dec = age::Decryptor::new(data).map_err(|_| Error::Corrupt)?;
-    let id = age::scrypt::Identity::new(age::secrecy::SecretString::from(pw.to_string()));
+    let id = identity(pw);
     let mut r = dec.decrypt(std::iter::once(&id as &dyn age::Identity)).map_err(|e| match e {
         age::DecryptError::DecryptionFailed | age::DecryptError::NoMatchingKeys => Error::WrongPassword,
         _ => Error::Corrupt,
@@ -448,7 +463,7 @@ fn open(p: &Path, password: Option<&str>, work: &Path) -> Result<Opened, Error> 
     if !dec.is_scrypt() {
         return Err(Error::NotBackup);
     }
-    let id = age::scrypt::Identity::new(age::secrecy::SecretString::from(pw.to_string()));
+    let id = identity(pw);
     let mut r = dec.decrypt(std::iter::once(&id as &dyn age::Identity)).map_err(|e| match e {
         age::DecryptError::DecryptionFailed | age::DecryptError::NoMatchingKeys => Error::WrongPassword,
         _ => Error::Corrupt,
@@ -987,6 +1002,22 @@ mod tests {
         assert_eq!(left, vec!["fotos.zip", "pm3-studio-backup-2026-01-03-0000-10.zip", "pm3-studio-backup-2026-01-03-0000-2.zip", "pm3-studio-backup-2026-01-04-0000.zip", "pm3-studio-backup-notes.txt"]);
         assert_eq!(retention(&d, 0).unwrap(), 2, "keep 0 se trata como 1");
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn sec_backup_scrypt_work_factor_capped() {
+        const { assert!(WORK_FACTOR <= MAX_WORK_FACTOR) };
+        let enc = encrypt_bytes(b"hola", "pw").unwrap();
+        assert_eq!(decrypt_bytes(&enc, "pw").unwrap(), b"hola");
+        // Cabecera que exige 2^(tope+1): se rechaza sin calcular scrypt.
+        let at = enc.windows(10).position(|w| w == b"-> scrypt ").unwrap();
+        let end = at + enc[at..].iter().position(|&b| b == b'\n').unwrap();
+        let sp = at + enc[at..end].iter().rposition(|&b| b == b' ').unwrap();
+        let mut bad = enc.clone();
+        bad.splice(sp + 1..end, (MAX_WORK_FACTOR + 1).to_string().into_bytes());
+        let start = std::time::Instant::now();
+        assert!(decrypt_bytes(&bad, "pw").is_err());
+        assert!(start.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]

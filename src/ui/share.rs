@@ -17,6 +17,8 @@ use zeroize::Zeroize;
 const MIN_PW: usize = 8;
 /// Módulos de margen alrededor del QR (lo que pide la norma).
 const QUIET: usize = 4;
+/// Claves que un solo enlace puede añadir al diccionario de usuario.
+const MAX_KEYS: usize = 2000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Prot {
@@ -52,6 +54,10 @@ pub struct ShareUi {
     /// Si el enlace ya trae la clave dentro.
     has_key: bool,
     got: Option<Shared>,
+    /// Tipo detectado en los bytes descifrados (no el que dice el enlace).
+    got_kind: Option<lib::Kind>,
+    /// Claves que la importación añadiría al diccionario.
+    got_keys: usize,
     busy: Option<Receiver<Job>>,
 }
 
@@ -107,6 +113,8 @@ pub fn open_import(app: &mut App, text: Option<String>) {
 
 fn reparse(s: &mut ShareUi) {
     s.got = None;
+    s.got_kind = None;
+    s.got_keys = 0;
     s.error = None;
     if s.text.trim().is_empty() {
         s.parsed = None;
@@ -185,7 +193,7 @@ fn poll(app: &mut App) {
     app.dumps.share.busy = None;
     match job {
         Job::Encoded(Ok(l)) => set_link(app, l),
-        Job::Decoded(Ok(x)) => app.dumps.share.got = Some(x),
+        Job::Decoded(Ok(x)) => set_got(&mut app.dumps.share, x),
         Job::Encoded(Err(e)) | Job::Decoded(Err(e)) => app.dumps.share.error = Some(err_text(&e)),
     }
 }
@@ -341,10 +349,44 @@ fn share_dialog(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-/// Nombre del tipo solo si es uno conocido (el texto viene del enlace).
-fn kind_text(k: &str) -> String {
-    const KNOWN: [&str; 7] = ["kind-mfc", "kind-t55", "kind-keys", "hf-kind-dump", "kind-other", "trace-kind", "tr-kind"];
-    if KNOWN.contains(&k) { tr!(k) } else { k.to_string() }
+/// Tipo según el contenido, en el mismo orden que `library::inspect`: el
+/// `kind` del enlace lo escribe quien comparte y no se muestra.
+fn detected_kind(data: &[u8], name: &str) -> Option<lib::Kind> {
+    let name = name.to_lowercase();
+    if name.starts_with("lf-t55xx") || name.contains("t55") {
+        return Some(lib::Kind::T55xx);
+    }
+    if name.ends_with(".trace") {
+        return Some(lib::Kind::Trace);
+    }
+    if crate::transit::library_card(data).is_some() {
+        return Some(lib::Kind::Transit);
+    }
+    if crate::hf::inspect_dump(data, &name).is_some() {
+        return Some(lib::Kind::HfDump);
+    }
+    match crate::export::import_bytes(data, &name) {
+        Ok(crate::export::Imported::Mfc(..)) => Some(lib::Kind::MifareClassic),
+        Ok(crate::export::Imported::Keys(_)) => Some(lib::Kind::Keys),
+        Ok(crate::export::Imported::Unsupported(_)) => Some(lib::Kind::Other),
+        Err(_) => None,
+    }
+}
+
+/// Claves que acabarían en el diccionario de usuario (volcado y fichero de claves).
+fn keys_added(x: &Shared) -> usize {
+    let n = |d: &[u8], name: &str| match crate::export::import_bytes(d, name) {
+        Ok(crate::export::Imported::Keys(k)) => k.len(),
+        _ => 0,
+    };
+    n(&x.data, &x.meta.name) + x.meta.key_name.as_deref().zip(x.key.as_deref()).map_or(0, |(name, k)| n(k, name))
+}
+
+fn set_got(s: &mut ShareUi, x: Shared) {
+    s.got_kind = detected_kind(&x.data, &x.meta.name);
+    s.got_keys = keys_added(&x);
+    s.error = (s.got_keys > MAX_KEYS).then(|| tr!("sh-err-keys", n = s.got_keys, max = MAX_KEYS));
+    s.got = Some(x);
 }
 
 fn import_dialog(app: &mut App, ctx: &egui::Context) {
@@ -376,7 +418,7 @@ fn import_dialog(app: &mut App, ctx: &egui::Context) {
                         ui.add(egui::Label::new(if mono { RichText::new(v).monospace() } else { RichText::new(v) }).truncate());
                         ui.end_row();
                     };
-                    row(ui, tr!("sh-pv-kind"), kind_text(&m.kind), false);
+                    row(ui, tr!("sh-pv-kind"), s.got_kind.map_or_else(|| "—".into(), |k| tr!(k.key())), false);
                     row(ui, tr!("col-uid"), m.uid.clone().unwrap_or_else(|| "—".into()), true);
                     row(ui, tr!("sh-pv-label"), if m.label.is_empty() { "—".into() } else { m.label.clone() }, false);
                     row(ui, tr!("sh-pv-file"), m.name.clone(), true);
@@ -421,7 +463,7 @@ fn import_dialog(app: &mut App, ctx: &egui::Context) {
             if busy {
                 w::spinner_label(ui, &t, &tr!("sh-opening"));
             } else if s.got.is_some() {
-                run = w::primary(ui, &t, &format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("import")), true).clicked();
+                run = w::primary(ui, &t, &format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("import")), s.got_keys <= MAX_KEYS).clicked();
             } else {
                 let ok = matches!(s.parsed, Some(Ok(m)) if (m == Mode::Key && s.has_key) || !s.secret.is_empty());
                 unlock |= w::primary(ui, &t, &tr!("sh-open"), ok).clicked();
@@ -445,8 +487,19 @@ fn staging_dir() -> PathBuf {
     crate::platform::data_dir().join(format!(".share-{:x}-{:x}", std::process::id(), n))
 }
 
+/// Crea la carpeta de paso, solo para este usuario (0700 en Unix). Falla si ya
+/// existe: nunca se reutiliza (ni luego se borra) una carpeta que no es nuestra.
+fn create_staging(dir: &Path) -> std::io::Result<()> {
+    #[allow(unused_mut)] // el modo solo se fija en Unix
+    let mut b = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    b.create(dir)
+}
+
+/// Escribe los ficheros en la carpeta recién creada; nunca sigue ni pisa nada
+/// que ya esté ahí (0600 en Unix).
 fn write_staged(dir: &Path, x: &Shared) -> std::io::Result<Vec<PathBuf>> {
-    std::fs::create_dir(dir)?;
     let mut out = Vec::new();
     let files = std::iter::once((&x.meta.name, &x.data)).chain(x.meta.key_name.as_ref().zip(x.key.as_ref()));
     for (name, bytes) in files {
@@ -458,15 +511,27 @@ fn write_staged(dir: &Path, x: &Shared) -> std::io::Result<Vec<PathBuf>> {
         if p.parent() != Some(dir) {
             return Err(std::io::Error::other("name"));
         }
-        std::fs::write(&p, bytes)?;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        std::io::Write::write_all(&mut o.open(&p)?, bytes)?;
         out.push(p);
     }
     Ok(out)
 }
 
 fn import_now(app: &mut App) {
+    if app.dumps.share.got_keys > MAX_KEYS {
+        return;
+    }
     let Some(x) = app.dumps.share.got.take() else { return };
     let dir = staging_dir();
+    if let Err(e) = create_staging(&dir) {
+        app.dumps.share.error = Some(tr!("sh-err-write", err = e.to_string()));
+        app.dumps.share.got = Some(x);
+        return;
+    }
     let res = write_staged(&dir, &x);
     match res {
         Ok(paths) => {
@@ -482,6 +547,7 @@ fn import_now(app: &mut App) {
         }
         Err(e) => app.dumps.share.error = Some(tr!("sh-err-write", err = e.to_string())),
     }
+    // Solo la carpeta que acabamos de crear.
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -509,8 +575,75 @@ pub fn e2e_state(app: &mut App, state: &str) {
         "sh-import" => {
             open_import(app, Some(l.link.expose_secret().to_string()));
             let s = &mut app.dumps.share;
-            s.got = sh::parse(&s.text).and_then(|p| sh::decode(&p, None)).ok();
+            if let Ok(x) = sh::parse(&s.text).and_then(|p| sh::decode(&p, None)) {
+                set_got(s, x);
+            }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shared(name: &str, data: Vec<u8>) -> Shared {
+        Shared { meta: sh::Meta { kind: "kind-mfc".into(), name: name.into(), ..Default::default() }, data, key: None }
+    }
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("pm3s-share-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn sec_share_staging_never_reuses_existing_dir() {
+        let base = tmp("stage");
+        std::fs::create_dir_all(&base).unwrap();
+        let dir = base.join("st");
+        // Una carpeta que ya existe no se reutiliza (y por tanto no se borra).
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("ajeno.txt"), b"x").unwrap();
+        assert!(create_staging(&dir).is_err());
+        assert!(dir.join("ajeno.txt").exists());
+        // Un fichero ya presente con el mismo nombre no se pisa.
+        std::fs::write(dir.join("a.bin"), b"previo").unwrap();
+        assert!(write_staged(&dir, &shared("a.bin", vec![1; 64])).is_err());
+        assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), b"previo");
+        let fresh = base.join("nueva");
+        create_staging(&fresh).unwrap();
+        let out = write_staged(&fresh, &shared("b.bin", vec![2; 64])).unwrap();
+        assert_eq!(std::fs::read(&out[0]).unwrap(), vec![2; 64]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o777, 0o700);
+            assert_eq!(std::fs::metadata(&out[0]).unwrap().permissions().mode() & 0o777, 0o600);
+            // Un enlace simbólico plantado con el nombre del fichero no se sigue.
+            let outside = base.join("fuera.bin");
+            std::fs::write(&outside, b"fuera").unwrap();
+            std::os::unix::fs::symlink(&outside, fresh.join("c.bin")).unwrap();
+            assert!(write_staged(&fresh, &shared("c.bin", vec![3; 64])).is_err());
+            assert_eq!(std::fs::read(&outside).unwrap(), b"fuera");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sec_share_import_kind_and_key_cap() {
+        // El tipo sale del contenido, no del `kind` que trae el enlace.
+        let dic = |n: usize| (0..n).map(|i| format!("{i:012X}\n")).collect::<String>().into_bytes();
+        let x = shared("claves.dic", dic(10));
+        assert_eq!(detected_kind(&x.data, &x.meta.name), Some(lib::Kind::Keys));
+        assert_eq!(keys_added(&x), 10);
+        // Muchas claves: se cuentan y la importación se bloquea.
+        let mut ui = ShareUi::default();
+        set_got(&mut ui, shared("claves.dic", dic(MAX_KEYS + 1)));
+        assert_eq!(ui.got_keys, MAX_KEYS + 1);
+        assert!(ui.error.is_some());
+        let mut ui = ShareUi::default();
+        set_got(&mut ui, shared("claves.dic", dic(MAX_KEYS)));
+        assert!(ui.error.is_none());
     }
 }

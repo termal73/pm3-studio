@@ -987,6 +987,7 @@ sh-pv-label = Etiqueta
 sh-pv-file = Fichero
 sh-pv-keys = Fichero de claves
 sh-pv-keys-tip = Las claves se añaden a tu diccionario de claves de usuario.
+sh-err-keys = El enlace añadiría { $n } claves a tu diccionario; como máximo se admiten { $max } por enlace.
 sh-yes = Sí
 sh-no = No
 sh-err-read = No se pudo leer el volcado: { $err }
