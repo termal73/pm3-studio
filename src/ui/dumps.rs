@@ -116,6 +116,12 @@ fn cmp_summary(d: &crate::diff::Diff) -> Vec<String> {
     if let Some((a, b)) = &s.uid {
         out.push(tr!("cmp-uid", a = a.as_str(), b = b.as_str()));
     }
+    if !s.unknown_a.is_empty() {
+        out.push(tr!("cmp-unknown-a", list = list(&s.unknown_a)));
+    }
+    if !s.unknown_b.is_empty() {
+        out.push(tr!("cmp-unknown-b", list = list(&s.unknown_b)));
+    }
     if !s.key_sectors.is_empty() {
         out.push(tr!("cmp-keys", list = list(&s.key_sectors)));
     }

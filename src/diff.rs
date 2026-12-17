@@ -37,6 +37,10 @@ pub struct Summary {
     pub values: Vec<(usize, Option<i32>, Option<i32>)>,
     pub data_blocks: usize,
     pub size_differs: bool,
+    /// Sectores donde A (o B) no tiene datos (`--`: claves desconocidas o sin
+    /// leer) y el otro sí. No cuentan como cambios de claves, permisos o datos.
+    pub unknown_a: Vec<usize>,
+    pub unknown_b: Vec<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -90,13 +94,22 @@ pub fn mfc(a: &Dump, b: &Dump) -> Diff {
         } else {
             Role::Data
         };
-        if !ch.is_empty() {
+        // Un byte desconocido en un lado y conocido en el otro no es un cambio:
+        // es falta de datos (se resalta igual, pero el resumen lo dice aparte).
+        let known = |v: &[Option<u8>], j: usize| v.get(j).copied().flatten().is_some();
+        for (side, mine, other) in [(&mut d.summary.unknown_a, &x, &y), (&mut d.summary.unknown_b, &y, &x)] {
+            if ch.iter().any(|&j| !known(mine, j) && known(other, j)) && side.last() != Some(&s) {
+                side.push(s);
+            }
+        }
+        let real: Vec<usize> = ch.iter().copied().filter(|&j| known(&x, j) && known(&y, j)).collect();
+        if !real.is_empty() {
             match role {
                 Role::Trailer => {
-                    if ch.iter().any(|&j| !(6..10).contains(&j)) {
+                    if real.iter().any(|&j| !(6..10).contains(&j)) {
                         d.summary.key_sectors.push(s);
                     }
-                    if ch.iter().any(|&j| (6..10).contains(&j)) {
+                    if real.iter().any(|&j| (6..10).contains(&j)) {
                         d.summary.access_sectors.push(s);
                     }
                 }
@@ -201,6 +214,33 @@ mod tests {
         assert_eq!(d.summary.data_blocks, 1);
         assert_eq!(d.changes(), vec![0, 9, 13, 23, 27]);
         assert_eq!(d.rows[0].changed, vec![0, 1, 2, 3]);
+    }
+
+    /// Un sector sin datos en B (claves desconocidas, `--`) no se resume como
+    /// cambio de claves ni de permisos, sino como falta de datos.
+    #[test]
+    fn unknown_is_not_a_change() {
+        let a = crate::mock::mock_dump();
+        let mut b = a.clone();
+        for blk in [56usize, 57, 58, 59, 60, 61, 62, 63] {
+            b.unknown[blk] = [true; 16];
+        }
+        // Y un cambio real en el sector 2 para comprobar que no se mezclan.
+        b.blocks[11][0] ^= 0xFF;
+        let d = mfc(&a, &b);
+        assert_eq!(d.summary.unknown_b, vec![14, 15]);
+        assert!(d.summary.unknown_a.is_empty());
+        assert_eq!(d.summary.key_sectors, vec![2]);
+        assert!(d.summary.access_sectors.is_empty());
+        assert_eq!(d.summary.data_blocks, 0);
+        // Las filas siguen marcadas para verlas al navegar.
+        assert!(d.changes().contains(&63));
+        // Al revés, la falta de datos es de A.
+        let r = mfc(&b, &a);
+        assert_eq!(r.summary.unknown_a, vec![14, 15]);
+        // Desconocido en los dos lados: ni cambio ni falta.
+        let e = mfc(&b, &b);
+        assert!(e.summary.unknown_a.is_empty() && e.summary.unknown_b.is_empty() && e.changes().is_empty());
     }
 
     fn hex_s(b: &[u8]) -> String {

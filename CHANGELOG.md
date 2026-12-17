@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Statistics** in the library: totals (dumps, 13.56 MHz, 125 kHz, favourites, tags), a bar chart by card type and dumps saved per month over the last 12 months.
 - **Activity**: month calendar (week starts on Monday in Spanish) with a dot on days with dumps, a last-year heatmap, and a timeline with day headers and filter chips (saved, imported, renamed, moved, duplicated, deleted, restored, exported, sent to Flipper). Click a day to filter. The log lives in the library index, stores only names and times (never keys or card data) and is capped at 2000 events.
 
+### Changed
+
+- Learn: the "Connect the Proxmark" and "Identify a card" lessons now start from Home, and identifying uses its Identify button (LF and HF in one go).
+
+### Fixed
+
+- Compare: a sector with no data on one side (`--`, unknown keys) is reported as "No data in B for sectors 14, 15 (unknown keys)" instead of as changed keys or permissions.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added
