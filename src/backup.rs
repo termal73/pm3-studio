@@ -180,9 +180,14 @@ pub fn safe_rel(name: &str) -> Result<PathBuf, Error> {
         if part.is_empty() || part == "." || part == ".." || part.ends_with('.') || part.ends_with(' ') || part.chars().any(|c| c.is_control() || "<>\"|?*".contains(c)) {
             return Err(bad());
         }
-        // Nombres de dispositivo de Windows (`CON`, `NUL.json`, `COM1.bin`...).
-        let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
-        if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit()) {
+        // Nombres de dispositivo de Windows (`CON`, `NUL.json`, `COM1.bin`, `COM¹`,
+        // `CON .json`...): Windows ignora los espacios finales de la raíz del nombre.
+        let stem = part.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
+        let port = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT")).is_some_and(|n| {
+            let mut c = n.chars();
+            c.next().is_some_and(|d| d.is_ascii_digit() || matches!(d, '¹' | '²' | '³')) && c.next().is_none()
+        });
+        if port || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || is_short_alias(part) {
             return Err(bad());
         }
         out.push(part);
@@ -191,6 +196,15 @@ pub fn safe_rel(name: &str) -> Result<PathBuf, Error> {
         return Err(bad());
     }
     Ok(out)
+}
+
+/// ¿Parece un nombre corto 8.3 de Windows (`PROGRA~1`, `ABCDEF~12.TXT`)? Puede
+/// apuntar a otro fichero o carpeta del mismo directorio.
+fn is_short_alias(part: &str) -> bool {
+    let (base, ext) = part.split_once('.').unwrap_or((part, ""));
+    let Some((head, num)) = base.split_once('~') else { return false };
+    let head_len = head.chars().count();
+    (1..=6).contains(&head_len) && !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit()) && ext.chars().count() <= 3 && !ext.contains('.')
 }
 
 /// Todos los ficheros del árbol de volcados (sin la papelera de espera ni ocultos).
@@ -345,15 +359,18 @@ pub fn create(dest_dir: &Path, paths: &Paths, index: &Library, o: &Options, now:
     clean_parts(dest_dir, now);
     let ext = if o.password.is_some() { "zip.age" } else { "zip" };
     let stem = archive_stem(now, crate::platform::utc_offset());
+    let part_of = |d: &Path| d.with_extension(format!("{}.part", d.extension().and_then(|e| e.to_str()).unwrap_or("")));
     let mut dest = dest_dir.join(format!("{stem}.{ext}"));
     let mut n = 2;
-    while dest.exists() {
+    while dest.exists() || part_of(&dest).exists() {
         dest = dest_dir.join(format!("{stem}-{n}.{ext}"));
         n += 1;
     }
-    let part = dest.with_extension(format!("{}.part", dest.extension().and_then(|e| e.to_str()).unwrap_or("")));
+    let part = part_of(&dest);
+    // Nuevo y privado (0600 en Unix): nunca reutiliza ni sigue un fichero ya existente.
+    let f = tempfile_private(&part)?;
     let res = (|| {
-        let f = std::io::BufWriter::new(std::fs::File::create(&part)?);
+        let f = std::io::BufWriter::new(f);
         let m = match o.password {
             Some(pw) => {
                 let r = recipient(pw);
@@ -476,7 +493,7 @@ fn open(p: &Path, password: Option<&str>, work: &Path) -> Result<Opened, Error> 
             let _ = std::fs::remove_file(e.path());
         }
     }
-    let tmp = work.join(format!(".restore-{}.zip", std::process::id()));
+    let tmp = work.join(format!(".restore-{}.zip", unique_suffix()));
     let res = (|| {
         let mut f = tempfile_private(&tmp)?;
         let n = std::io::copy(&mut (&mut r).take(MAX_TOTAL_BYTES + 1), &mut f).map_err(|_| Error::Corrupt)?;
@@ -501,9 +518,17 @@ fn open(p: &Path, password: Option<&str>, work: &Path) -> Result<Opened, Error> 
     }
 }
 
+/// Sufijo único para temporales: proceso, reloj y contador (no adivinable de antemano).
+fn unique_suffix() -> String {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    format!("{}-{nanos:x}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Crea un fichero nuevo (falla si ya existe, también si es un enlace), 0600 en Unix.
 fn tempfile_private(p: &Path) -> std::io::Result<std::fs::File> {
     let mut o = std::fs::OpenOptions::new();
-    o.read(true).write(true).create(true).truncate(true);
+    o.read(true).write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
     o.open(p)
@@ -555,6 +580,10 @@ fn verify(o: &mut Opened) -> Result<(Manifest, Vec<Item>), Error> {
         let (name, data) = read_entry(z, i)?;
         if name.ends_with('/') {
             safe_rel(name.trim_end_matches('/'))?;
+            // Una carpeta no lleva datos: si los lleva, se saltaría los topes de tamaño.
+            if !data.is_empty() {
+                return Err(Error::Hash(name));
+            }
             continue;
         }
         let rel = safe_rel(&name)?;
@@ -574,13 +603,40 @@ fn verify(o: &mut Opened) -> Result<(Manifest, Vec<Item>), Error> {
     if let Some(miss) = m.files.iter().find(|f| !seen.contains(&f.path.to_lowercase())) {
         return Err(Error::Hash(miss.path.clone()));
     }
+    // Un fichero que es a la vez carpeta de otro (`dumps/a` y `dumps/a/b.json`)
+    // no se puede escribir: fallaría a mitad de restaurar.
+    for it in &items {
+        let mut prefix = it.name.as_str();
+        while let Some((parent, _)) = prefix.rsplit_once('/') {
+            if seen.contains(&parent.to_lowercase()) {
+                return Err(Error::UnsafePath(it.name.clone()));
+            }
+            prefix = parent;
+        }
+    }
     Ok((m, items))
 }
 
 /// Abre y comprueba la copia sin escribir nada (salvo el temporal descifrado, que se borra).
 pub fn preview(p: &Path, password: Option<&str>, work: &Path) -> Result<Preview, Error> {
     let mut o = open(p, password, work)?;
-    let (manifest, items) = verify(&mut o)?;
+    let (mut manifest, items) = verify(&mut o)?;
+    // Los recuentos del manifiesto no están firmados: se recalculan con lo comprobado.
+    let (mut dumps, mut siblings, mut keys) = (0, 0, 0);
+    let mut folders = std::collections::HashSet::new();
+    for it in &items {
+        if let Some(rel) = it.name.strip_prefix(DUMPS) {
+            if is_dump(Path::new(rel)) { dumps += 1 } else { siblings += 1 }
+            let mut p = rel;
+            while let Some((parent, _)) = p.rsplit_once('/') {
+                folders.insert(parent.to_lowercase());
+                p = parent;
+            }
+        } else if it.name.starts_with(KEYS) && let Some(i) = o.zip.index_for_name(&it.name) {
+            keys += serde_json::from_slice::<Vec<crate::keystore::KeyEntry>>(&read_entry(&mut o.zip, i)?.1).map(|v| v.len()).unwrap_or(0);
+        }
+    }
+    (manifest.dumps, manifest.siblings, manifest.folders, manifest.keys) = (dumps, siblings, folders.len(), keys);
     Ok(Preview { encrypted: o.encrypted, has_keys: items.iter().any(|i| i.name.starts_with(KEYS)), manifest })
 }
 
@@ -598,6 +654,8 @@ pub struct Outcome {
     pub skipped: usize,
     pub keys: usize,
     pub safety: Option<PathBuf>,
+    /// Carpeta de volcados anterior, apartada entera al reemplazar.
+    pub previous: Option<PathBuf>,
 }
 
 fn load_index(p: &Path) -> Library {
@@ -608,6 +666,33 @@ fn load_index(p: &Path) -> Library {
 
 fn is_dump(p: &Path) -> bool {
     !lib::is_companion(p) && lib::EXTS.iter().any(|x| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(x)))
+}
+
+/// ¿Queda `p` dentro de `root` (ya canónica)? Se resuelve el antepasado existente
+/// más profundo, para que un enlace en cualquier nivel no saque la escritura fuera.
+fn within(root: &Path, p: &Path) -> bool {
+    let mut a = p;
+    while a.symlink_metadata().is_err() {
+        match a.parent() {
+            Some(up) => a = up,
+            None => return false,
+        }
+    }
+    a.canonicalize().is_ok_and(|c| c.starts_with(root))
+}
+
+/// Crea la carpeta (y la deja en 0700 en Unix): copias con la biblioteca en claro.
+fn private_dir(d: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(d)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if d.symlink_metadata()?.file_type().is_symlink() {
+            return Err(std::io::Error::other("safety folder is a symlink"));
+        }
+        std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 /// Restaura la copia `p`. Todo se comprueba antes de tocar la biblioteca.
@@ -622,15 +707,39 @@ pub fn restore(p: &Path, password: Option<&str>, mode: Mode, paths: &Paths, now:
     let mut cur = load_index(&paths.index());
     if mode == Mode::Replace {
         let cur_idx = cur.clone();
-        let (safe, _) = create(&paths.data.join(SAFETY_DIR), paths, &cur_idx, &Options { include_keys: true, password: None }, now)?;
-        let _ = retention(&paths.data.join(SAFETY_DIR), 3);
+        let safety_dir = paths.data.join(SAFETY_DIR);
+        private_dir(&safety_dir)?;
+        let (safe, sm) = create(&safety_dir, paths, &cur_idx, &Options { include_keys: true, password: None }, now)?;
+        let _ = retention(&safety_dir, 3);
         out.safety = Some(safe);
-        for e in std::fs::read_dir(&paths.dumps)?.flatten() {
-            if e.file_name().to_string_lossy().starts_with('.') {
-                continue;
+        // La copia previa no lo recoge todo (ocultos, nombres no UTF-8, demasiada
+        // profundidad, tope de ficheros): la carpeta actual se aparta entera, sin borrar.
+        let mut old = safety_dir.join(format!("dumps-{now}"));
+        let mut n = 2;
+        while old.symlink_metadata().is_ok() {
+            old = safety_dir.join(format!("dumps-{now}-{n}"));
+            n += 1;
+        }
+        if std::fs::rename(&paths.dumps, &old).is_ok() {
+            std::fs::create_dir_all(&paths.dumps)?;
+            // Lo oculto de la raíz (papelera de espera...) es de la app: vuelve a su sitio.
+            for e in std::fs::read_dir(&old)?.flatten() {
+                if e.file_name().to_string_lossy().starts_with('.') {
+                    let _ = std::fs::rename(e.path(), paths.dumps.join(e.file_name()));
+                }
             }
-            let ft = e.file_type()?;
-            if ft.is_dir() { std::fs::remove_dir_all(e.path())? } else { std::fs::remove_file(e.path())? }
+            out.previous = Some(old);
+        } else if sm.truncated {
+            // Sin poder apartarla y con una copia previa incompleta, no se borra nada.
+            return Err(Error::Io(std::io::Error::other("library could not be set aside")));
+        } else {
+            for e in std::fs::read_dir(&paths.dumps)?.flatten() {
+                if e.file_name().to_string_lossy().starts_with('.') {
+                    continue;
+                }
+                let ft = e.file_type()?;
+                if ft.is_dir() { std::fs::remove_dir_all(e.path())? } else { std::fs::remove_file(e.path())? }
+            }
         }
         if items.iter().any(|i| i.name.starts_with(KEYS)) {
             for e in std::fs::read_dir(paths.keys()).into_iter().flatten().flatten() {
@@ -650,6 +759,8 @@ pub fn restore(p: &Path, password: Option<&str>, mode: Mode, paths: &Paths, now:
         cur.log.sort_by_key(|e| e.ts);
     }
     let mut store = crate::keystore::Store::load_from(&paths.keys());
+    std::fs::create_dir_all(&paths.dumps)?;
+    let root = paths.dumps.canonicalize()?;
     for it in &items {
         let Some(i) = o.zip.index_for_name(&it.name) else { continue };
         let (_, data) = read_entry(&mut o.zip, i)?;
@@ -665,11 +776,11 @@ pub fn restore(p: &Path, password: Option<&str>, mode: Mode, paths: &Paths, now:
         }
         let Ok(rel) = it.rel.strip_prefix("dumps") else { continue };
         let mut target = paths.dumps.join(rel);
-        // Las rutas ya están validadas; esto cubre carpetas existentes que sean enlaces fuera de la raíz.
-        if let Some(parent) = target.parent().filter(|p| p.exists())
-            && !(parent.canonicalize().ok()).zip(paths.dumps.canonicalize().ok()).is_some_and(|(a, b)| a.starts_with(b))
-        {
-            return Err(Error::UnsafePath(it.name.clone()));
+        // Las rutas ya están validadas; esto cubre carpetas existentes (a cualquier
+        // nivel) que sean enlaces fuera de la raíz, y un enlace con el nombre final.
+        let unsafe_path = || Error::UnsafePath(it.name.clone());
+        if !target.parent().is_some_and(|p| within(&root, p)) || target.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(unsafe_path());
         }
         let dump = is_dump(&target);
         if dump && lib::find_same(&cur.entries, &data).is_some() {
@@ -687,6 +798,10 @@ pub fn restore(p: &Path, password: Option<&str>, mode: Mode, paths: &Paths, now:
         }
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
+            // Otra vez tras crear las carpetas: nada se ha colado entre medias.
+            if !parent.canonicalize().is_ok_and(|p| p.starts_with(&root)) {
+                return Err(unsafe_path());
+            }
         }
         std::fs::write(&target, &data)?;
         if dump {
@@ -859,9 +974,135 @@ mod tests {
     #[test]
     fn safe_paths() {
         assert!(safe_rel("dumps/Oficina/a.json").is_ok());
-        for bad in ["../x", "dumps/../../x", "/etc/passwd", "C:/Windows/x", "dumps\\..\\x", "dumps//a", "dumps/./a", "", "dumps/con.", "a\0b", "dumps/CON.json", "dumps/nul", "dumps/com1.bin", "dumps/a?.bin", "dumps/a|b"] {
+        for bad in ["../x", "dumps/../../x", "/etc/passwd", "C:/Windows/x", "dumps\\..\\x", "dumps//a", "dumps/./a", "", "dumps/con.", "a\0b", "dumps/CON.json", "dumps/nul", "dumps/com1.bin", "dumps/a?.bin", "dumps/a|b", "dumps/COM¹.bin", "dumps/lpt².txt", "dumps/com³", "dumps/CON .json", "dumps/nul  .bin", "dumps/PROGRA~1", "dumps/abcdef~12.txt", "dumps/Ab~1.j", "x~3/a.json"] {
             assert!(matches!(safe_rel(bad), Err(Error::UnsafePath(_))), "{bad}");
         }
+        for ok in ["dumps/COM10.bin", "dumps/console.json", "dumps/a~b.json", "dumps/abcdefg~1.txt", "dumps/x~1.json", "dumps/~1.bin", "dumps/a~.bin"] {
+            assert!(safe_rel(ok).is_ok(), "{ok}");
+        }
+    }
+
+    /// Copia `arc` en `out` añadiendo entradas que también figuran en el manifiesto.
+    fn inject(arc: &Path, out: &Path, extra: &[(&str, &[u8])]) {
+        let sums: Vec<FileSum> = extra.iter().filter(|(n, _)| !n.ends_with('/')).map(|(n, b)| FileSum { path: n.to_string(), size: b.len() as u64, sha256: hex(&Sha256::digest(b)) }).collect();
+        rewrite(arc, out, |n, b| {
+            if n == MANIFEST {
+                let mut m: Manifest = serde_json::from_slice(&b).unwrap();
+                m.files.extend(sums.iter().cloned());
+                Some((n.into(), serde_json::to_vec(&m).unwrap()))
+            } else {
+                Some((n.into(), b))
+            }
+        }, extra);
+    }
+
+    #[test]
+    fn sec_replace_rejects_file_dir_prefix_conflict() {
+        let (base, paths, l) = setup("prefix");
+        let (arc, _) = create(&base.join("out"), &paths, &l, &Options { include_keys: false, password: None }, 5).unwrap();
+        let evil = base.join("evil.zip");
+        inject(&arc, &evil, &[("dumps/z", b"x"), ("dumps/z/b.json", b"y")]);
+        assert!(matches!(preview(&evil, None, &base), Err(Error::UnsafePath(n)) if n == "dumps/z/b.json"));
+        // También con otra capitalización (sistemas que no distinguen mayúsculas).
+        inject(&arc, &evil, &[("dumps/Q", b"x"), ("dumps/q/b.json", b"y")]);
+        assert!(matches!(restore(&evil, None, Mode::Replace, &paths, 6), Err(Error::UnsafePath(_))));
+        assert!(paths.dumps.join("a.json").exists() && !paths.data.join(SAFETY_DIR).exists());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn sec_replace_preserves_unbacked_files() {
+        let (base, paths, l) = setup("unbacked");
+        let (arc, _) = create(&base.join("out"), &paths, &l, &Options { include_keys: false, password: None }, 5).unwrap();
+        let deep = paths.dumps.join("1/2/3/4/5");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("deep.json"), dump(4)).unwrap();
+        std::fs::create_dir_all(paths.dumps.join("sub")).unwrap();
+        std::fs::write(paths.dumps.join("sub/.hidden"), b"oculto").unwrap();
+        std::fs::create_dir_all(paths.dumps.join(".trash-pending")).unwrap();
+        std::fs::write(paths.dumps.join(".trash-pending/x.bin"), b"t").unwrap();
+        let o = restore(&arc, None, Mode::Replace, &paths, 6).unwrap();
+        let prev = o.previous.expect("carpeta anterior apartada");
+        assert!(prev.starts_with(paths.data.join(SAFETY_DIR)));
+        assert_eq!(std::fs::read(prev.join("1/2/3/4/5/deep.json")).unwrap(), dump(4));
+        assert_eq!(std::fs::read(prev.join("sub/.hidden")).unwrap(), b"oculto");
+        assert!(!paths.dumps.join("1").exists() && !paths.dumps.join("sub").exists());
+        assert!(paths.dumps.join(".trash-pending/x.bin").exists(), "lo oculto de la raíz sigue en su sitio");
+        assert_eq!(std::fs::read(paths.dumps.join("a.json")).unwrap(), dump(1));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn sec_dir_entry_with_data_rejected() {
+        let (base, paths, l) = setup("direntry");
+        let (arc, _) = create(&base.join("out"), &paths, &l, &Options { include_keys: false, password: None }, 5).unwrap();
+        let evil = base.join("evil.zip");
+        inject(&arc, &evil, &[("dumps/d/", &[0u8; 4096])]);
+        assert!(matches!(preview(&evil, None, &base), Err(Error::Hash(n)) if n == "dumps/d/"));
+        // Una carpeta vacía sigue siendo válida.
+        inject(&arc, &evil, &[("dumps/d/", b"")]);
+        assert!(preview(&evil, None, &base).is_ok());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn sec_preview_counts_from_entries() {
+        let (base, paths, l) = setup("counts");
+        let (arc, m) = create(&base.join("out"), &paths, &l, &Options { include_keys: true, password: None }, 5).unwrap();
+        let liar = base.join("liar.zip");
+        rewrite(&arc, &liar, |n, b| {
+            if n == MANIFEST {
+                let mut m: Manifest = serde_json::from_slice(&b).unwrap();
+                (m.dumps, m.siblings, m.folders, m.keys) = (999, 77, 55, 12345);
+                Some((n.into(), serde_json::to_vec(&m).unwrap()))
+            } else {
+                Some((n.into(), b))
+            }
+        }, &[]);
+        let pv = preview(&liar, None, &base).unwrap();
+        assert_eq!((pv.manifest.dumps, pv.manifest.siblings, pv.manifest.folders, pv.manifest.keys), (m.dumps, m.siblings, m.folders, m.keys));
+        assert_eq!((m.dumps, m.siblings, m.folders, m.keys), (2, 1, 1, 1));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sec_restore_ancestor_symlink() {
+        let (base, paths, l) = setup("ancestor");
+        std::fs::create_dir_all(paths.dumps.join("link/sub")).unwrap();
+        std::fs::write(paths.dumps.join("link/sub/x.json"), dump(5)).unwrap();
+        let (arc, _) = create(&base.join("out"), &paths, &l, &Options { include_keys: false, password: None }, 5).unwrap();
+        std::fs::remove_dir_all(paths.dumps.join("link")).unwrap();
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, paths.dumps.join("link")).unwrap();
+        assert!(matches!(restore(&arc, None, Mode::Merge, &paths, 6), Err(Error::UnsafePath(_))));
+        assert!(!outside.join("sub").exists(), "nada escrito fuera de la biblioteca");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sec_backup_file_perms() {
+        use std::os::unix::fs::PermissionsExt;
+        let (base, paths, l) = setup("perms");
+        let (arc, _) = create(&base.join("out"), &paths, &l, &Options { include_keys: true, password: None }, 5).unwrap();
+        assert_eq!(std::fs::metadata(&arc).unwrap().permissions().mode() & 0o777, 0o600);
+        let o = restore(&arc, None, Mode::Replace, &paths, 6).unwrap();
+        assert_eq!(std::fs::metadata(paths.data.join(SAFETY_DIR)).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(std::fs::metadata(o.safety.unwrap()).unwrap().permissions().mode() & 0o777, 0o600);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn sec_tempfile_private_never_reuses() {
+        let d = tmp("tempfile");
+        let p = d.join("x.part");
+        std::fs::write(&p, b"ajeno").unwrap();
+        assert!(tempfile_private(&p).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), b"ajeno", "no se trunca un fichero existente");
+        assert_ne!(unique_suffix(), unique_suffix());
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
