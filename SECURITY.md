@@ -189,3 +189,47 @@ itself, for that). Anyone with write access to the share or WebDAV folder can
 change what the other computers download; sync protects the integrity of the
 transfer (TLS) and the local file system, not the trustworthiness of the
 share's other users.
+
+## Compartir por enlace (share by link)
+
+A dump can be shared as a `pm3studio://import?d=<payload>[#k=<key>]` link (plus
+a QR code when it fits). There is no server: everything travels inside the
+link.
+
+- **Format.** `payload` is base64url (no padding) of a 5-byte header (`P3S`,
+  format version 1, mode) followed by an `age` ciphertext of the
+  deflate-compressed content: a small JSON with metadata (card type, UID,
+  label, original file name, sizes), the dump bytes and, only if ticked, the
+  key file bytes.
+- **Encryption.** Either a random X25519 key generated per link, or a
+  passphrase (age scrypt). With "key inside the link" (the default) the key
+  follows `#k=`, so **the link alone gives full access to the dump**: anyone
+  holding it can clone the card. "Link and key separately" hands out the key
+  on its own so it can travel over a different channel; "password" needs the
+  passphrase typed in.
+- **Not quantum-safe.** age's post-quantum (ML-KEM hybrid) recipients are far
+  too large to fit in a link, so X25519 was chosen on purpose. Treat shared
+  links as protected against today's attackers only.
+- **Keys excluded by default.** The key file (`-key.bin`) is only included
+  when the "Include key file" box is ticked; imported keys go to the user key
+  dictionary.
+- **Strict parsing.** Links over 8 KB are rejected before decoding, the
+  decompressed content is capped at 256 KB (compression bombs), the metadata
+  is capped and validated, and file names must be plain names with a library
+  extension (no paths, `..`, reserved or control characters). Imported files
+  are written to a private staging folder under the app data folder, go
+  through the normal import (validation, de-duplication, caps) and the
+  staging folder is always removed afterwards.
+- **Persistence.** Links stay wherever they were pasted: chat histories,
+  e-mail, the clipboard, QR photos. Revoking a link is not possible; share
+  over private channels and prefer a password or a separate key for anything
+  sensitive.
+- **Nothing logged.** Links, keys and payloads are never written to logs or
+  the activity log; the activity log only records "Shared" and the dump name.
+  Link, key and password strings are wiped from memory when the dialog closes.
+- **URL scheme is opt-in.** Settings → "pm3studio:// links" registers the
+  scheme for the current user only (`HKCU\Software\Classes\pm3studio` on
+  Windows, `~/.local/share/applications/pm3-studio-link.desktop` on Linux) and
+  can remove it again. A link passed on the command line is validated with the
+  same strict parser and only pre-fills the import dialog; nothing is imported
+  without the user pressing Import.
