@@ -804,6 +804,7 @@ bk-create-go = Choose folder and create
 bk-working = Creating backup…
 bk-checking = Checking backup…
 bk-created = Backup created: { $name }
+bk-truncated = Warning: the library has more than { $n } files and the backup does not include all of them. Split or remove dumps you no longer need.
 bk-restore-title = Restore backup
 bk-restore-locked = This backup is encrypted. Enter its password to see what it contains.
 bk-unlock = Open backup

@@ -29,6 +29,10 @@ pub const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
 pub const SAFETY_DIR: &str = "backups-safety";
 const KEYRING_SERVICE: &str = "pm3-studio";
 const KEYRING_USER: &str = "auto-backup";
+/// Tope de ficheros del árbol de volcados que entran en una copia.
+pub const MAX_FILES: usize = MAX_ENTRIES / 2;
+/// Un `.part` sin tocar desde hace este tiempo es resto de un cierre brusco.
+const STALE_PART_SECS: u64 = 15 * 60;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FileSum {
@@ -48,6 +52,9 @@ pub struct Manifest {
     pub folders: usize,
     pub keys: usize,
     pub files: Vec<FileSum>,
+    /// La copia se cortó en `MAX_FILES` ficheros: faltan volcados.
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 /// Lo que se ve antes de restaurar.
@@ -187,9 +194,15 @@ pub fn safe_rel(name: &str) -> Result<PathBuf, Error> {
 }
 
 /// Todos los ficheros del árbol de volcados (sin la papelera de espera ni ocultos).
-fn walk(root: &Path) -> (Vec<PathBuf>, usize) {
+/// El `bool` dice si se llegó al tope de `MAX_FILES` y quedaron ficheros fuera.
+pub(crate) fn walk(root: &Path) -> (Vec<PathBuf>, usize, bool) {
+    walk_capped(root, MAX_FILES)
+}
+
+fn walk_capped(root: &Path, cap: usize) -> (Vec<PathBuf>, usize, bool) {
     let mut files = Vec::new();
     let mut folders = 0;
+    let mut truncated = false;
     let mut stack = vec![(root.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
@@ -204,13 +217,17 @@ fn walk(root: &Path) -> (Vec<PathBuf>, usize) {
             if ft.is_dir() && depth < lib::MAX_DEPTH {
                 folders += 1;
                 stack.push((e.path(), depth + 1));
-            } else if ft.is_file() && files.len() < MAX_ENTRIES / 2 {
-                files.push(e.path());
+            } else if ft.is_file() {
+                if files.len() < cap {
+                    files.push(e.path());
+                } else {
+                    truncated = true;
+                }
             }
         }
     }
     files.sort();
-    (files, folders)
+    (files, folders, truncated)
 }
 
 /// Índice con rutas relativas a la carpeta de volcados (portable entre equipos).
@@ -235,8 +252,9 @@ fn write_zip<W: Write>(w: W, paths: &Paths, index: &Library, include_keys: bool,
         m.files.push(FileSum { path: name, size: data.len() as u64, sha256: hex(&Sha256::digest(data)) });
         Ok(())
     };
-    let (files, folders) = walk(&paths.dumps);
+    let (files, folders, truncated) = walk(&paths.dumps);
     m.folders = folders;
+    m.truncated = truncated;
     for p in &files {
         let Some(rel) = rel_name(p, &paths.dumps) else { continue };
         let data = std::fs::read(p)?;
@@ -275,6 +293,7 @@ fn work_factor() -> Option<u8> {
 /// terminar: nunca queda un archivo a medias con el nombre final.
 pub fn create(dest_dir: &Path, paths: &Paths, index: &Library, o: &Options, now: u64) -> Result<(PathBuf, Manifest), Error> {
     std::fs::create_dir_all(dest_dir)?;
+    clean_parts(dest_dir, now);
     let ext = if o.password.is_some() { "zip.age" } else { "zip" };
     let stem = archive_stem(now, crate::platform::utc_offset());
     let mut dest = dest_dir.join(format!("{stem}.{ext}"));
@@ -312,6 +331,28 @@ pub fn create(dest_dir: &Path, paths: &Paths, index: &Library, o: &Options, now:
         let _ = std::fs::remove_file(&part);
     }
     res.map(|m| (dest, m))
+}
+
+/// ¿Es un `.part` de una copia de esta app (`pm3-studio-backup-….zip[.age].part`)?
+pub fn is_own_part(name: &str) -> bool {
+    name.strip_suffix(".part").is_some_and(is_own_archive)
+}
+
+/// Borra los `.part` propios abandonados en `dir` (cierre brusco a media copia).
+/// Solo nombres de `is_own_part` y sin escribir desde hace `STALE_PART_SECS`,
+/// para no tocar una copia que otro hilo esté escribiendo. Devuelve cuántos borró.
+pub fn clean_parts(dir: &Path, now: u64) -> usize {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    let mut n = 0;
+    for e in rd.flatten() {
+        let Some(name) = e.file_name().to_str().map(str::to_string) else { continue };
+        let Ok(m) = e.metadata() else { continue };
+        let age = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| now.saturating_sub(d.as_secs()));
+        if is_own_part(&name) && m.is_file() && age >= STALE_PART_SECS && std::fs::remove_file(e.path()).is_ok() {
+            n += 1;
+        }
+    }
+    n
 }
 
 /// Borra las copias propias más antiguas de `dir` y deja las `keep` más recientes.
@@ -657,15 +698,15 @@ impl Prefs {
 
 /// Copia automática: crea, aplica la retención y devuelve la ruta. Si pide
 /// cifrado y no hay contraseña guardada, no hace nada (`NeedPassword`).
-pub fn run_auto(p: &Prefs, paths: &Paths, index: &Library, now: u64) -> Result<PathBuf, Error> {
+pub fn run_auto(p: &Prefs, paths: &Paths, index: &Library, now: u64) -> Result<(PathBuf, Manifest), Error> {
     let dir = p.dir.clone().ok_or(Error::NotBackup)?;
     if !dir.is_dir() {
         return Err(Error::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "backup folder unreachable")));
     }
     let pw = if p.encrypt { Some(age::secrecy::SecretString::from(keyring_get().ok_or(Error::NeedPassword)?)) } else { None };
-    let (dest, _) = create(&dir, paths, index, &Options { include_keys: p.include_keys, password: pw.as_ref().map(age::secrecy::ExposeSecret::expose_secret) }, now)?;
+    let out = create(&dir, paths, index, &Options { include_keys: p.include_keys, password: pw.as_ref().map(age::secrecy::ExposeSecret::expose_secret) }, now)?;
     retention(&dir, p.keep as usize)?;
-    Ok(dest)
+    Ok(out)
 }
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -877,6 +918,32 @@ mod tests {
     }
 
     #[test]
+    fn stale_parts_and_truncation() {
+        let d = tmp("parts");
+        let own = "pm3-studio-backup-2026-12-15-1930.zip.part";
+        for n in [own, "pm3-studio-backup-2026-12-15-1930-2.zip.age.part", "otro.zip.part", "pm3-studio-backup-x.zip.part", "pm3-studio-backup-2026-12-15-1930.zip"] {
+            std::fs::write(d.join(n), b"x").unwrap();
+        }
+        assert!(is_own_part(own) && !is_own_part("otro.zip.part") && !is_own_part("pm3-studio-backup-2026-12-15-1930.zip"));
+        let now = crate::builds::now_secs();
+        // Recién escritos: podrían ser de una copia en curso.
+        assert_eq!(clean_parts(&d, now), 0);
+        assert_eq!(clean_parts(&d, now + STALE_PART_SECS + 5), 2);
+        let mut left: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        left.sort();
+        assert_eq!(left, ["otro.zip.part", "pm3-studio-backup-2026-12-15-1930.zip", "pm3-studio-backup-x.zip.part"]);
+        let t = d.join("tree");
+        std::fs::create_dir_all(&t).unwrap();
+        for i in 0..5 {
+            std::fs::write(t.join(format!("{i}.bin")), b"x").unwrap();
+        }
+        assert!(!walk_capped(&t, 5).2);
+        let (files, _, cut) = walk_capped(&t, 4);
+        assert!(cut && files.len() == 4);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn retention_keeps_newest_own_only() {
         let d = tmp("retention");
         let names = ["pm3-studio-backup-2026-01-01-0000.zip", "pm3-studio-backup-2026-01-02-0000.zip.age", "pm3-studio-backup-2026-01-03-0000.zip", "pm3-studio-backup-2026-01-03-0000-2.zip", "pm3-studio-backup-2026-01-03-0000-10.zip", "pm3-studio-backup-2026-01-04-0000.zip", "fotos.zip", "pm3-studio-backup-notes.txt"];
@@ -949,7 +1016,8 @@ mod tests {
         assert!(matches!(run_auto(&p, &paths, &l, 1), Err(Error::Io(_))));
         std::fs::create_dir_all(base.join("nas")).unwrap();
         p.dir = Some(base.join("nas"));
-        let got = run_auto(&p, &paths, &l, 1).unwrap();
+        let (got, m) = run_auto(&p, &paths, &l, 1).unwrap();
+        assert!(!m.truncated);
         assert!(got.exists() && is_own_archive(got.file_name().unwrap().to_str().unwrap()));
         let _ = std::fs::remove_dir_all(base);
     }

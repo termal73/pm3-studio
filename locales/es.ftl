@@ -804,6 +804,7 @@ bk-create-go = Elegir carpeta y crear
 bk-working = Creando la copia…
 bk-checking = Comprobando la copia…
 bk-created = Copia creada: { $name }
+bk-truncated = Atención: la biblioteca supera { $n } ficheros y la copia no los incluye todos. Reparte los volcados o borra los que sobren.
 bk-restore-title = Restaurar copia de seguridad
 bk-restore-locked = Esta copia está cifrada. Escribe su contraseña para ver qué contiene.
 bk-unlock = Abrir copia

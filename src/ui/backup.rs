@@ -22,10 +22,11 @@ pub enum Dlg {
 }
 
 pub enum Job {
-    Created(Result<PathBuf, bk::Error>),
+    /// Ruta y si la copia se cortó en el tope de ficheros.
+    Created(Result<(PathBuf, bool), bk::Error>),
     Previewed(PathBuf, Result<Preview, bk::Error>),
     Restored(Result<bk::Outcome, bk::Error>),
-    Auto(Result<PathBuf, bk::Error>),
+    Auto(Result<bool, bk::Error>),
 }
 
 #[derive(Default)]
@@ -402,7 +403,7 @@ fn poll(app: &mut App) {
         let o_keys = b.include_keys;
         let pw = b.encrypt.then(|| SecretString::from(std::mem::take(&mut b.pw)));
         b.clear_pw();
-        b.busy = Some(spawn(move || Job::Created(bk::create(&d, &paths, &index, &bk::Options { include_keys: o_keys, password: pw.as_ref().map(|s| s.expose_secret()) }, crate::builds::now_secs()).map(|x| x.0))));
+        b.busy = Some(spawn(move || Job::Created(bk::create(&d, &paths, &index, &bk::Options { include_keys: o_keys, password: pw.as_ref().map(|s| s.expose_secret()) }, crate::builds::now_secs()).map(|(p, m)| (p, m.truncated)))));
     }
     if let Some(d) = crate::filedlg::take_keyed("bk-auto-dir").and_then(|v| v.into_iter().next()) {
         app.settings.backup.dir = Some(d);
@@ -431,10 +432,14 @@ fn poll(app: &mut App) {
 
 fn handle(app: &mut App, job: Job) {
     match job {
-        Job::Created(Ok(p)) => {
+        Job::Created(Ok((p, truncated))) => {
             app.dumps.bk.close();
             let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            app.toast(tr!("bk-created", name = name), ToastKind::Ok);
+            if truncated {
+                app.toast(format!("{}\n{}", tr!("bk-created", name = name), tr!("bk-truncated", n = bk::MAX_FILES)), ToastKind::Error);
+            } else {
+                app.toast(tr!("bk-created", name = name), ToastKind::Ok);
+            }
         }
         Job::Previewed(p, Ok(pv)) if app.dumps.bk.src.as_ref() == Some(&p) => app.dumps.bk.preview = Some(pv),
         Job::Previewed(..) => {
@@ -452,9 +457,9 @@ fn handle(app: &mut App, job: Job) {
         }
         Job::Created(Err(e)) | Job::Restored(Err(e)) => app.dumps.bk.error = Some(err_text(&e)),
         Job::Auto(r) => match r {
-            Ok(_) => {
+            Ok(truncated) => {
                 app.settings.backup.last = crate::builds::now_secs();
-                app.dumps.bk.auto_warn = None;
+                app.dumps.bk.auto_warn = truncated.then(|| tr!("bk-truncated", n = bk::MAX_FILES));
                 app.settings.save();
             }
             Err(e) => app.dumps.bk.auto_warn = Some(auto_err(&e)),
@@ -495,7 +500,7 @@ pub fn tick(app: &mut App) {
     if p.due(now) && now >= app.dumps.bk.next_try {
         app.dumps.bk.next_try = now + 3600;
         let (paths, index) = paths_and_index(app);
-        app.dumps.bk.auto = Some(spawn(move || Job::Auto(bk::run_auto(&p, &paths, &index, now))));
+        app.dumps.bk.auto = Some(spawn(move || Job::Auto(bk::run_auto(&p, &paths, &index, now).map(|(_, m)| m.truncated))));
     }
 }
 
@@ -507,7 +512,7 @@ pub fn on_exit(app: &mut App) {
     }
     let (paths, index) = paths_and_index(app);
     let now = crate::builds::now_secs();
-    let rx = spawn(move || Job::Auto(bk::run_auto(&p, &paths, &index, now)));
+    let rx = spawn(move || Job::Auto(bk::run_auto(&p, &paths, &index, now).map(|(_, m)| m.truncated)));
     if let Ok(Job::Auto(Ok(_))) = rx.recv_timeout(std::time::Duration::from_secs(20)) {
         app.settings.backup.last = now;
     }
@@ -526,7 +531,7 @@ pub fn e2e_state(app: &mut App, state: &str) {
             b.pw2 = "contraseña-larg".into(); // i18n-ok: dato de ejemplo
         }
         "bk-restore" => {
-            let m = bk::Manifest { format: bk::FORMAT.into(), version: bk::FORMAT_VERSION, app_version: env!("CARGO_PKG_VERSION").into(), created: crate::builds::now_secs() - 2 * 86400, dumps: 7, siblings: 3, folders: 2, keys: 14, files: vec![Default::default(); 11] };
+            let m = bk::Manifest { format: bk::FORMAT.into(), version: bk::FORMAT_VERSION, app_version: env!("CARGO_PKG_VERSION").into(), created: crate::builds::now_secs() - 2 * 86400, dumps: 7, siblings: 3, folders: 2, keys: 14, files: vec![Default::default(); 11], truncated: false };
             b.dlg = Some(Dlg::Restore);
             b.src = Some(PathBuf::from("pm3-studio-backup-2026-12-15-1930.zip.age")); // i18n-ok: nombre de fichero
             b.src_encrypted = true;
