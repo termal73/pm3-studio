@@ -135,6 +135,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(12.0);
         crate::theme::card(ui, &t, |ui| {
             ui.set_width(ui.available_width());
+            w::subheading(ui, &t, &tr!("sy-section"));
+            super::sync::settings_card(app, ui);
+        });
+        ui.add_space(12.0);
+        crate::theme::card(ui, &t, |ui| {
+            ui.set_width(ui.available_width());
             w::subheading(ui, &t, &tr!("data-folder"));
             ui.label(RichText::new(crate::platform::shown(&crate::platform::data_dir().to_string_lossy())).monospace().small());
             if ui.button(format!("{}  {}", ic::FOLDER_OPEN, tr!("open-folder"))).clicked() {

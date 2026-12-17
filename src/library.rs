@@ -59,6 +59,10 @@ pub struct Entry {
     /// Huella del contenido (FNV-1a 64) con el tamaño y la fecha con que se calculó.
     #[serde(default)]
     pub hash: Option<(u64, u64, u64)>,
+    /// Última edición de nombre, notas o favorito (segundos UNIX; 0 = desconocida).
+    /// La sincronización lo usa para decidir qué cambio gana.
+    #[serde(default)]
+    pub edited: u64,
 }
 
 /// Versión del índice: 0 = sin campo (formato 0.1.0), 1 = favoritos, etiquetas, origen y huella.
@@ -102,6 +106,7 @@ pub fn inspect(path: &Path) -> Option<Entry> {
         source: Source::Proxmark,
         size,
         hash: None,
+        edited: 0,
     };
     if name.starts_with("lf-t55xx") || name.contains("t55") {
         return Some(mk(Kind::T55xx, None, "T55xx".into()));
@@ -860,6 +865,7 @@ mod tests {
             source: Source::Proxmark,
             size: 1024,
             hash: None,
+            edited: 0,
         }
     }
 

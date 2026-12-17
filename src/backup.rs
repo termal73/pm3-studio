@@ -163,7 +163,7 @@ pub fn is_own_archive(name: &str) -> bool {
 }
 
 /// Ruta interna `a/b/c` de un fichero bajo `root`, o `None` si no se puede representar.
-fn rel_name(p: &Path, root: &Path) -> Option<String> {
+pub(crate) fn rel_name(p: &Path, root: &Path) -> Option<String> {
     let rel = p.strip_prefix(root).ok()?;
     let parts: Vec<&str> = rel.components().map(|c| if let Component::Normal(s) = c { s.to_str() } else { None }).collect::<Option<_>>()?;
     (!parts.is_empty()).then(|| parts.join("/"))
@@ -231,7 +231,7 @@ fn walk_capped(root: &Path, cap: usize) -> (Vec<PathBuf>, usize, bool) {
 }
 
 /// Índice con rutas relativas a la carpeta de volcados (portable entre equipos).
-fn portable_index(index: &Library, root: &Path) -> Library {
+pub(crate) fn portable_index(index: &Library, root: &Path) -> Library {
     let mut l = index.clone();
     l.entries = l.entries.into_iter().filter_map(|mut e| {
         e.path = PathBuf::from(rel_name(&e.path, root)?);

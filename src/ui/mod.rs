@@ -1,6 +1,7 @@
 //! Aplicación: estado, ventana sin marco, navegación y diálogos comunes.
 
 mod backup;
+mod sync;
 mod chrome;
 mod commands;
 mod console;
@@ -205,6 +206,7 @@ pub struct App {
     pub lf: lf::LfState,
     pub hf: hf::HfState,
     pub dumps: dumps::DumpsState,
+    pub sync: sync::SyncUi,
     pub sim: simulate::SimState,
     pub cmds: commands::ExplorerState,
     pub palette: commands::PaletteState,
@@ -278,6 +280,7 @@ impl App {
             lf: lf::LfState::default(),
             hf: hf::HfState::default(),
             dumps: dumps::DumpsState::new(),
+            sync: Default::default(),
             sim: simulate::SimState::default(),
             cmds: commands::ExplorerState::default(),
             palette: commands::PaletteState::default(),
@@ -766,6 +769,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         dumps::finalize_pending(self);
+        sync::on_exit(self);
         backup::on_exit(self);
         self.settings.save();
         self.session = None;

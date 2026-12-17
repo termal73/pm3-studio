@@ -859,3 +859,87 @@ bk-err-version = Backup made with a newer PM3 Studio (format { $v }). Please upd
 bk-err-path = Path not allowed inside the backup: { $file }. Nothing was changed.
 bk-err-hash = Content doesn't match the manifest: { $file }. Nothing was changed.
 bk-err-big = The backup exceeds the size or file-count limits.
+
+## Sync
+sy-conflict-word = conflict
+sy-menu = Sync
+sy-section = NAS sync
+sy-now = Sync now
+sy-configure = Configure…
+sy-working = Syncing…
+sy-never = Never synced
+sy-off = Off
+sy-not-configured = No target configured
+sy-last-min = Synced { $n } min ago
+sy-last-h = Synced { $n } h ago
+sy-last-d = Synced { $n } { $n ->
+    [one] day
+   *[other] days
+} ago
+sy-title = Sync with a NAS
+sy-body = Keeps the library the same on several computers through a shared folder (SMB) or a WebDAV server, such as a Synology's.
+sy-on = Turn on sync
+sy-where = Target
+sy-kind-folder = Folder or SMB share
+sy-folder-hint = \\server\share\pm3-studio
+sy-folder-tip = A network folder (\\server\share\…) or a mounted path. dumps/ and library.json are created inside.
+sy-url = URL
+sy-user = User
+sy-pw-ready = Password available
+sy-remember = Remember the password in the system credential store
+sy-remember-tip = Otherwise it's asked once per session and automatic sync waits until you type it.
+sy-pw-first = Type the password first.
+sy-http-warn = http:// is not encrypted: the password and the dumps travel in clear over the network.
+sy-http-allow = I understand the risk, allow http:// on this network
+sy-url-bad = Invalid URL: use https://server[:port]/folder, without user or parameters.
+sy-test = Test connection
+sy-testing = Testing…
+sy-test-ok = Connection OK: can read and write.
+sy-when = When
+sy-on-start = When the app opens
+sy-on-close = When the app closes
+sy-every = Every
+sy-every-unit = minutes (0 = manual only)
+sy-safety = Nothing is deleted for good: what you delete on one computer goes to the other's trash (and to .pm3-trash on the NAS). If a dump changes on both, both are kept.
+sy-preview-title = Review before syncing
+sy-preview-first = This is the first sync with this target. Here's what will happen:
+sy-preview-deletes = There are more deletions than usual. Here's what will happen:
+sy-pv-up = To upload
+sy-pv-down = To download
+sy-pv-conflicts = Conflicts
+sy-pv-deletes = To trash
+sy-pv-verify = To check (same size)
+sy-pv-trash = Deletions go to the trash and can be recovered.
+sy-summary = { $up } to upload, { $down } to download, { $conflicts } { $conflicts ->
+    [one] conflict
+   *[other] conflicts
+}, { $deletes } { $deletes ->
+    [one] deletion
+   *[other] deletions
+}
+sy-go = Sync
+sy-done = Synced. { $summary }
+sy-needs-review = Automatic sync is waiting for your confirmation ({ $summary }). Use "Sync now".
+sy-failed = { $n } { $n ->
+    [one] file
+   *[other] files
+} could not be synced ({ $file }: { $err }). Will retry.
+sy-truncated = The library has more than { $n } files: not everything is synced.
+sy-conflicts = { $n } { $n ->
+    [one] conflict
+   *[other] conflicts
+}
+sy-conflicts-tip = Changed on both sides: the other computer's version was kept separately.
+sy-conflicts-clear = Hide the list
+sy-open = Open
+sy-compare = Compare
+sy-err-io = Can't reach the target: { $err }
+sy-err-net = Can't connect to the server ({ $err }).
+sy-err-auth = Wrong user or password, or no permission on that folder.
+sy-err-http = The server answered with an error ({ $code }).
+sy-err-bad = The server sent an invalid response.
+sy-err-path = Unsafe file name, ignored: { $file }
+sy-err-big = Too big: { $file }
+sy-err-config = The target is not configured yet.
+sy-err-needpass = The WebDAV server password is missing. Type it in Configure.
+sy-err-case = another file with the same name in different case

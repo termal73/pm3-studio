@@ -133,3 +133,59 @@ store (Windows Credential Manager / Linux Secret Service via `keyring`) only if
 the user opts in; otherwise the backup is skipped with a warning. The password
 is never logged or written to the settings file, and in memory it is kept in a
 zeroizing `SecretString` once handed to the worker thread.
+
+## Sincronización (NAS sync)
+
+Sync (Dumps → Sync) is off by default and fully user-configured: the code has
+no built-in hosts, addresses or user names. Targets are a folder (SMB share or
+mounted path) or a WebDAV server. The target holds `dumps/…`, `library.json`
+(index with relative paths) and `.pm3-trash/`.
+
+**Transport and credentials.** WebDAV uses `ureq` with rustls and the Mozilla
+root store: certificates are always verified (there is no "ignore certificate
+errors" switch; a self-signed NAS needs a real certificate, e.g. Let's
+Encrypt). `https://` is required; `http://` is accepted only after the user
+ticks an explicit warning. Redirects are not followed, so credentials are never
+re-sent to another host. URLs with user info, queries or fragments are
+rejected. The password is kept in memory for the session as a zeroizing
+`SecretString` (the Basic `Authorization` header too) and is stored in the OS
+credential store (`keyring`, one entry per target) only if the user opts in;
+it never goes to the settings file or to error messages (network errors only
+report the error kind, never the URL or headers).
+
+**Untrusted remote input.** Everything the target returns is untrusted.
+PROPFIND bodies are capped at 8 MiB and parsed by a small purpose-built reader
+that rejects any `<!DOCTYPE>`/`<!ENTITY>` (no DTD, no external or recursive
+entities), nesting deeper than 64 levels and unbalanced tags; only numeric and
+the five predefined entities are decoded, and NUL is refused. `href`s on
+another host or outside the configured base path are ignored. Every remote
+name must pass the same validator as backup restore (relative, no `..`, no
+drive letters, backslashes, control characters or Windows device names); names
+starting with `.` (temporaries, trash) are skipped. Caps: 10 000 files,
+2 000 folders, the same folder depth as the library, 64 MiB per file (enforced on bytes read, not on the
+declared `Content-Length`). The remote index is sanitised (paths validated,
+labels/notes/tags/UIDs truncated, entry and activity counts capped). Remote
+names that differ only in case are skipped and reported, so they cannot
+overwrite each other on a case-insensitive disk.
+
+**Local writes and deletes.** Local paths are confined to the dumps folder
+after resolving links (an existing folder that resolves outside is refused);
+symlinks are never followed when listing. Every write, local or remote, goes to
+a hidden temporary next to the target and is then renamed (WebDAV: PUT to a
+temporary name, then MOVE), so a cut connection never leaves a half-written
+dump. Sync never hard-deletes user data: a file deleted on one side goes to the
+OS trash on this computer, or to `.pm3-trash/<date>/` on the target. The only
+`DELETE` requests are for the app's own temporary and connection-test files.
+A file changed on both sides is kept twice (the remote version as
+"name (conflict YYYY-MM-DD)", siblings renamed together). The first sync with a
+target, and any automatic sync that would delete more than 5 files, only shows
+a preview and waits for confirmation. Per-target state
+(`sync-state-<id>.json` in the data folder) holds paths, sizes, dates and
+SHA-256 hashes, never file contents or credentials.
+
+**Not covered.** Files on the NAS are stored in clear (at-rest encryption on
+the NAS is deferred; use the encrypted backups, or encryption on the NAS
+itself, for that). Anyone with write access to the share or WebDAV folder can
+change what the other computers download; sync protects the integrity of the
+transfer (TLS) and the local file system, not the trustworthiness of the
+share's other users.

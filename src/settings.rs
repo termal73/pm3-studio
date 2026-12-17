@@ -36,6 +36,7 @@ pub struct Settings {
     pub flipper_write: bool,
     /// Copias de seguridad automáticas de la biblioteca.
     pub backup: crate::backup::Prefs,
+    pub sync: crate::sync::Prefs,
 }
 
 impl Default for Settings {
@@ -61,6 +62,7 @@ impl Default for Settings {
             flipper_write: false,
             library: Default::default(),
             backup: Default::default(),
+            sync: Default::default(),
         }
     }
 }

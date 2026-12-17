@@ -859,3 +859,87 @@ bk-err-version = Copia hecha con una versión más nueva de PM3 Studio (formato 
 bk-err-path = Ruta no permitida dentro de la copia: { $file }. No se ha cambiado nada.
 bk-err-hash = El contenido no coincide con el manifiesto: { $file }. No se ha cambiado nada.
 bk-err-big = La copia supera los límites de tamaño o de número de ficheros.
+
+## Sincronización
+sy-conflict-word = conflicto
+sy-menu = Sincronizar
+sy-section = Sincronización con un NAS
+sy-now = Sincronizar ahora
+sy-configure = Configurar…
+sy-working = Sincronizando…
+sy-never = Nunca sincronizado
+sy-off = Desactivada
+sy-not-configured = Sin destino configurado
+sy-last-min = Sincronizado hace { $n } min
+sy-last-h = Sincronizado hace { $n } h
+sy-last-d = Sincronizado hace { $n } { $n ->
+    [one] día
+   *[other] días
+}
+sy-title = Sincronizar con un NAS
+sy-body = Mantiene la biblioteca igual en varios equipos a través de una carpeta compartida (SMB) o un servidor WebDAV, como el de un Synology.
+sy-on = Activar la sincronización
+sy-where = Destino
+sy-kind-folder = Carpeta o recurso SMB
+sy-folder-hint = \\servidor\recurso\pm3-studio
+sy-folder-tip = Una carpeta de red (\\servidor\recurso\…) o una ruta montada. Se crea dumps/ y library.json dentro.
+sy-url = URL
+sy-user = Usuario
+sy-pw-ready = Contraseña disponible
+sy-remember = Recordar la contraseña en el almacén del sistema
+sy-remember-tip = Si no, se pide en cada sesión y la sincronización automática espera hasta que la escribas.
+sy-pw-first = Escribe primero la contraseña.
+sy-http-warn = http:// no va cifrado: la contraseña y los volcados viajan en claro por la red.
+sy-http-allow = Entiendo el riesgo, permitir http:// en esta red
+sy-url-bad = URL no válida: usa https://servidor[:puerto]/carpeta, sin usuario ni parámetros.
+sy-test = Probar conexión
+sy-testing = Probando…
+sy-test-ok = Conexión correcta: se puede leer y escribir.
+sy-when = Cuándo
+sy-on-start = Al abrir la app
+sy-on-close = Al cerrar la app
+sy-every = Cada
+sy-every-unit = minutos (0 = solo a mano)
+sy-safety = Nada se borra del todo: lo borrado en un equipo va a la papelera del otro (y a .pm3-trash en el NAS). Si un volcado cambia en los dos, se guardan los dos.
+sy-preview-title = Revisa antes de sincronizar
+sy-preview-first = Es la primera sincronización con este destino. Esto es lo que va a pasar:
+sy-preview-deletes = Hay más borrados de lo normal. Esto es lo que va a pasar:
+sy-pv-up = Se subirán
+sy-pv-down = Se bajarán
+sy-pv-conflicts = Conflictos
+sy-pv-deletes = A la papelera
+sy-pv-verify = Por comprobar (mismo tamaño)
+sy-pv-trash = Los borrados van a la papelera; se pueden recuperar.
+sy-summary = Se subirán { $up }, se bajarán { $down }, { $conflicts } { $conflicts ->
+    [one] conflicto
+   *[other] conflictos
+}, { $deletes } { $deletes ->
+    [one] borrado
+   *[other] borrados
+}
+sy-go = Sincronizar
+sy-done = Sincronizado. { $summary }
+sy-needs-review = La sincronización automática espera tu confirmación ({ $summary }). Usa «Sincronizar ahora».
+sy-failed = { $n } { $n ->
+    [one] fichero no se pudo
+   *[other] ficheros no se pudieron
+} sincronizar ({ $file }: { $err }). Se reintentará.
+sy-truncated = La biblioteca supera { $n } ficheros: no todo se sincroniza.
+sy-conflicts = { $n } { $n ->
+    [one] conflicto
+   *[other] conflictos
+}
+sy-conflicts-tip = Cambiados en los dos lados: la versión del otro equipo se guardó aparte.
+sy-conflicts-clear = Ocultar la lista
+sy-open = Abrir
+sy-compare = Comparar
+sy-err-io = No se puede acceder al destino: { $err }
+sy-err-net = No se puede conectar con el servidor ({ $err }).
+sy-err-auth = Usuario o contraseña incorrectos, o sin permiso en esa carpeta.
+sy-err-http = El servidor respondió con un error ({ $code }).
+sy-err-bad = El servidor envió una respuesta no válida.
+sy-err-path = Nombre de fichero no seguro, ignorado: { $file }
+sy-err-big = Demasiado grande: { $file }
+sy-err-config = Falta configurar el destino.
+sy-err-needpass = Falta la contraseña del servidor WebDAV. Escríbela en Configurar.
+sy-err-case = otro fichero con el mismo nombre en distinta mayúscula

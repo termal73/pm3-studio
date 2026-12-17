@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **NAS sync** (off by default): two-way sync of the dumps tree and the library index with a folder (SMB share such as `\\nas\share\pm3-studio`, or a mounted path) or a WebDAV server (e.g. Synology WebDAV Server), HTTPS by default. "Sync now" in the library toolbar plus optional sync on start, on close and every N minutes, in the background. Per-target state decides who changed what: a change on one side is copied, a deletion goes to the other side's trash (`.pm3-trash` on the NAS), and a dump changed on both sides keeps both, the remote one as "name (conflict YYYY-MM-DD)", listed with Open and Compare. Labels, notes and favourites merge last-writer-wins, tags and activity merge as a union. Preview ("5 to upload, 2 to download, 1 conflict, 0 deletions") before the first sync and when an automatic sync would delete more than 5 files. WebDAV password only in the OS credential store on request.
 - **Library backups**: "Create backup" writes one `pm3-studio-backup-YYYY-MM-DD-HHMM.zip` with the dumps tree, companion files, the library index (labels, tags, favourites, activity) and, only if ticked, the key store, plus a manifest with a SHA-256 per file. Optional password encryption with `age` (`.zip.age`, opens with `age -d`). "Restore backup" previews the contents, verifies every hash and rejects unsafe paths, then merges (identical dumps skipped) or replaces (current library saved first). Automatic backups (off by default) to any folder or network share on close and/or every N days, keeping the last N; encrypted ones only with the password saved in the OS credential store on request.
 - **Home**: task-oriented start page ("Place a card on the Proxmark") with one Identify button that searches 125 kHz and then 13.56 MHz, shows each card found and its next steps (Read, Clone, Emulate, Save) leading to the right panel, plus quick picks for favourite or recent dumps. The app now opens here.
 - **Compare two dumps**: select two in the library and press Compare; changed bytes are highlighted side by side, with a plain summary (UID, keys and permissions per sector, value blocks before and after, data blocks), "only changes", N/P and F7/Shift+F7 to jump, swap, and TXT/CSV export. Non-MIFARE files are compared byte by byte.
@@ -17,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Backups: leftover `.part` files from an interrupted backup are cleaned up before the next one, and a backup that hits the 10,000-file cap now says so (toast and automatic-backup status) instead of stopping silently.
 - Learn: the "Connect the Proxmark" and "Identify a card" lessons now start from Home, and identifying uses its Identify button (LF and HF in one go).
 
 ### Fixed
