@@ -353,6 +353,7 @@ pub fn qr(link: &str) -> Option<(usize, Vec<bool>)> {
 }
 
 /// Registro del esquema en Windows: (subclave bajo HKCU, nombre, valor).
+#[cfg_attr(not(windows), allow(dead_code))] // solo Windows (y pruebas)
 pub fn registry_entries(exe: &str) -> Vec<(String, String, String)> {
     let base = format!(r"Software\Classes\{SCHEME}");
     vec![

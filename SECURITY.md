@@ -56,7 +56,7 @@ trace files, 7z archives, the update cache file, and card responses.
 
 | Risk | Mitigation (code) |
 |---|---|
-| Command injection into the client session | Central validation of every line sent to stdin: `session::check_line` (rejects control characters, and `;` in spawn mode) and `session::quote_path` / `path_is_safe` (rejects `"`, `;`, control chars). Form values go through `commands::value_is_safe`. `init_commands` skips an unsafe dump directory. |
+| Command injection into the client session | Central validation of every line sent to stdin: `session::check_line` (rejects control characters, and `;` in spawn mode) and `session::quote_path` / `path_is_safe` (rejects `"`, `;`, control chars). Form values go through `commands::value_is_safe` (which also rejects `;`, so form values and card pre-fills cannot split a command in persistent mode). `init_commands` skips an unsafe dump directory. |
 | Root shell injection (Linux) | `linux_setup::shell_quote` for user, group and paths; permission rules are installed by a single `pkexec` call from one script; inline rules elsewhere. |
 | Unvalidated build SHA | Hex-only `linux_setup::valid_sha` (7-40 chars) before use in scripts, paths or URLs; mock SHAs are ASCII-alphanumeric only and `source_dir_for` truncates by character. |
 | Poisoned update cache | `BuildRef::is_valid` re-validates the cached name before it is used in any path or URL. |
@@ -65,8 +65,8 @@ trace files, 7z archives, the update cache file, and card responses.
 | Malformed or hostile files | Index bounds on block/page/sector numbers in the Flipper, MCT and JSON parsers; non-ASCII safe slicing; `sec_fuzz_parsers_no_panic` fuzz test over all parsers. |
 | Secrets at rest | Keystore written with mode 0600 and directory 0700 on Unix (`keystore::write_private`). On Windows the keystore relies on the per-user profile ACL. |
 | Secrets in history/logs | `settings::history_persistable` never persists lines with key/password options (including `--key=..`, `-kHEX`, `--oldkey`, `--newkey`, `-pHEX`), 12/32-hex key or trailer data, writes using `-d/--data`, or card numbers (`hf::mask::redact`). PAN data is masked in the UI and logs. |
-| Memory safety | Safe Rust throughout; `unsafe` is limited to 3 Win32 FFI calls in `src/sysinfo.rs` (reviewed). |
-| Dependencies | `cargo audit`: 0 vulnerabilities, 3 "unmaintained" warnings (`zbus_names`, `zvariant`, `zvariant_derive`; RUSTSEC-2026-0370/0371/0372), transitive Linux D-Bus dependencies of `rfd` / `accesskit`. |
+| Memory safety | Safe Rust throughout; `unsafe` is limited to Win32 FFI calls, all reviewed: 3 in `src/sysinfo.rs`, `GetTimeZoneInformation`, `SHFileOperationW` and the `Reg*` calls in `src/platform.rs`, and `ShellExecuteW` (printing) in `src/report.rs`. |
+| Dependencies | `cargo audit` (2026-12-17, 600 crates): 0 vulnerabilities, 7 "unmaintained" warnings: `zbus_names` (3.0.0, 4.3.5), `zvariant` and `zvariant_derive` (4.2.0, 5.15.1) (RUSTSEC-2026-0370/0371/0372), transitive Linux D-Bus dependencies of `rfd` / `accesskit`, and `basic-toml` 0.1.10 (RUSTSEC-2026-0374), used at compile time by `age`'s i18n proc-macros (`i18n-embed-fl`). No fixed upgrade is available for any of them. |
 
 Regression tests are named `sec_*` and run with `cargo test sec_`.
 
@@ -84,8 +84,9 @@ Regression tests are named `sec_*` and run with `cargo test sec_`.
 - Linux `pkexec` tests only check script construction; they never run a real
   privileged shell.
 - A backup restore in "Replace" mode that fails half-way (disk full, file
-  locked) leaves a partial library; the safety backup taken just before is
-  the way back.
+  locked) leaves a partial library; the previous dumps folder, moved aside
+  to `backups-safety/dumps-<timestamp>` (plus the safety zip), is the way
+  back. Moved-aside folders are never deleted automatically.
 - Plaintext dumps exist briefly in a temporary file during an encrypted
   restore, in the same data folder that already holds them in clear.
 - 7z traversal protection is verified by test against the library's behavior
@@ -117,14 +118,25 @@ corruption, not a deliberate rewrite of the manifest.
 **Restore hardening.** Nothing is written until the whole archive has been
 decrypted, authenticated and every entry checked against the manifest. Entry
 names must be relative, without `..`, drive letters, backslashes, control
-characters or Windows device names (`CON`, `NUL`, `COM1`...), and may only be
+characters, Windows device names (`CON`, `NUL`, `COM1`, `COM¹`, `CON .json`...)
+or 8.3 short-name aliases (`PROGRA~1`), must not be both a file and the parent
+of another entry, and may only be
 under `dumps/`, `keys/` or `library.json`. Caps: 20 000 entries, 64 MiB per
 entry (enforced on bytes read, not on the declared size), 1 GiB in total.
-Existing folders that resolve outside the dumps folder are refused. "Replace"
-first saves the current library (keys included) to `backups-safety/` in the
-data folder. Encrypted archives are decrypted in streaming to a private
-temporary file in the data folder that is always deleted (also leftovers from
-a crash on the next restore).
+Directory entries must be empty. The deepest existing ancestor of every target
+is resolved before folders are created and the parent again afterwards; a path
+that resolves outside the dumps folder (or a symlink at the file name) is
+refused. "Replace" first saves the current library (keys included) to
+`backups-safety/` in the data folder, then *moves* the current dumps folder to
+`backups-safety/dumps-<timestamp>` instead of deleting it (if the move fails
+and the safety zip was truncated, the restore stops before deleting anything).
+The preview counts come from the verified entries, not from the manifest.
+Encrypted archives are decrypted in streaming to a private temporary file
+(unique name, never reused) in the data folder that is always deleted (also
+leftovers from a crash on the next restore). On Unix backup files are created
+0600 and `backups-safety/` is 0700. New encrypted backups use a fixed scrypt
+work factor of 20; opening accepts at most 21 (2 GiB), so a hostile file
+cannot demand many GiB of memory.
 
 **Automatic backups** are off by default and run in a background thread.
 Retention only deletes files named `pm3-studio-backup-YYYY-MM-DD-HHMM[-n].zip[.age]`.
@@ -171,8 +183,10 @@ overwrite each other on a case-insensitive disk.
 **Local writes and deletes.** Local paths are confined to the dumps folder
 after resolving links (an existing folder that resolves outside is refused);
 symlinks are never followed when listing. Every write, local or remote, goes to
-a hidden temporary next to the target and is then renamed (WebDAV: PUT to a
-temporary name, then MOVE), so a cut connection never leaves a half-written
+a hidden temporary with a unique name next to the target, created with
+`create_new` (an existing file or planted symlink is never followed or
+truncated), and is then renamed (WebDAV: PUT to a temporary name, then MOVE;
+only the expected HTTP status codes count as success, a 3xx is an error), so a cut connection never leaves a half-written
 dump. Sync never hard-deletes user data: a file deleted on one side goes to the
 OS trash on this computer, or to `.pm3-trash/<date>/` on the target. The only
 `DELETE` requests are for the app's own temporary and connection-test files.
@@ -202,7 +216,7 @@ link.
   label, original file name, sizes), the dump bytes and, only if ticked, the
   key file bytes.
 - **Encryption.** Either a random X25519 key generated per link, or a
-  passphrase (age scrypt). With "key inside the link" (the default) the key
+  passphrase (age scrypt, fixed work factor 18; opening accepts at most 20). With "key inside the link" (the default) the key
   follows `#k=`, so **the link alone gives full access to the dump**: anyone
   holding it can clone the card. "Link and key separately" hands out the key
   on its own so it can travel over a different channel; "password" needs the
@@ -216,10 +230,13 @@ link.
 - **Strict parsing.** Links over 8 KB are rejected before decoding, the
   decompressed content is capped at 256 KB (compression bombs), the metadata
   is capped and validated, and file names must be plain names with a library
-  extension (no paths, `..`, reserved or control characters). Imported files
-  are written to a private staging folder under the app data folder, go
-  through the normal import (validation, de-duplication, caps) and the
-  staging folder is always removed afterwards.
+  extension (no paths, `..`, reserved or control characters, no Windows
+  device names such as `CON.bin`). Imported files are written to a private
+  staging folder under the app data folder (a fresh folder the app created
+  itself, 0700, files created new with 0600 on Unix), go through the normal
+  import (validation, de-duplication, caps) and the staging folder is always
+  removed afterwards. The import preview shows the content type detected from
+  the decrypted bytes, and a single link may add at most 2000 keys.
 - **Persistence.** Links stay wherever they were pasted: chat histories,
   e-mail, the clipboard, QR photos. Revoking a link is not possible; share
   over private channels and prefer a password or a separate key for anything
@@ -233,3 +250,65 @@ link.
   can remove it again. A link passed on the command line is validated with the
   same strict parser and only pre-fills the import dialog; nothing is imported
   without the user pressing Import.
+
+## Auditoría v0.3.0 (2026-12-17)
+
+Source review of v0.3.0 before release. Every fixed item has a `sec_*`
+regression test (Unix-only tests are `#[cfg(unix)]` and were also run on Linux).
+
+| Severity | Area | Finding | Status |
+|---|---|---|---|
+| Medium | Reports | Print PDF written to a shared fixed temp folder, following symlinks, default permissions | Fixed: private `print/` folder in the data folder (0700, file `create_new` 0600 on Unix) — `sec_print_dir_private` |
+| Medium | Reports | Raw-bytes fallback ignored "keys hidden" (`.dic`, Flipper NTAG `.nfc`, `.picopass`, MFU `.bin`) | Fixed: NTAG/MFU routed to the page report (PWD/PACK masked), other raw bytes masked — `sec_report_raw_fallback_masks_keys` |
+| Medium | Backups | "Replace" deleted the dumps folder after an incomplete safety backup | Fixed: folder moved to `backups-safety/dumps-<ts>`; file/folder prefix conflicts rejected — `sec_replace_rejects_file_dir_prefix_conflict`, `sec_replace_preserves_unbacked_files` |
+| Medium | Backups / Share | scrypt work factor of encrypted input not capped (multi-GiB scrypt) | Fixed: backups write 20 / accept ≤ 21, links write 18 / accept ≤ 20 — `sec_backup_scrypt_work_factor_capped`, `sec_share_scrypt_work_factor_capped` |
+| Medium | Share | Link file names could be Windows device names (`CON.bin`) | Fixed — `sec_share_rejects_device_names` |
+| Medium | Sync | Folder-target temporaries and test file created with `File::create` at predictable names (symlink follow) | Fixed: `create_new` + unique names — `sec_sync_tmp_existing_not_truncated`, `sec_sync_tmp_symlink_not_followed` |
+| Medium | Sync | `conflict_name` panicked on non-ASCII case folding (Kelvin sign) | Fixed — `sec_sync_conflict_name_non_ascii_suffix_no_panic` |
+| Low | Batch / Export | CSV formula defusing missed `\t`/`\r`/`\n` and leading spaces/NBSP | Fixed — `sec_batch_csv_defuses_tab_cr_lf`, `csv_quoting_and_injection` |
+| Low | Export | YAML strings did not escape C1 controls and U+FFFE/U+FFFF | Fixed — `sec_yaml_str_escapes_c1_and_noncharacters` |
+| Low | Backups / Sync | `safe_rel` missed `COM¹`-style names, `CON .json` and 8.3 aliases | Fixed — `safe_paths` |
+| Low | Backups | Restore resolved only the immediate parent (ancestor symlink) | Fixed — `sec_restore_ancestor_symlink` |
+| Low | Backups | Directory entries with data bypassed the size cap | Fixed — `sec_dir_entry_with_data_rejected` |
+| Low | Backups | Preview showed unverified manifest counts | Fixed — `sec_preview_counts_from_entries` |
+| Low | Backups | Backup file 0644 / folders 0755; predictable restore temp file | Fixed — `sec_backup_file_perms`, `sec_tempfile_private_never_reuses` |
+| Low | Library | Trash/rename siblings followed symlinks; `to_trash` resolved the full path | Fixed — `sec_siblings_skip_symlinks`, `sec_trash_path_does_not_follow_symlink`, `sec_trash_path_resolves_parent_only` |
+| Low | Library | Case-only rename could overwrite another file on case-sensitive file systems | Fixed — `sec_rename_case_only_does_not_overwrite_other_file` |
+| Low | Sync | WebDAV accepted 3xx/unexpected status codes as success | Fixed — `sec_webdav_requires_expected_status` |
+| Low | Sync | Truncated local scan (> 10 000 files) could download over / trash unscanned local files | Fixed — `sec_sync_truncated_scan_keeps_unscanned` |
+| Low | Sync | Remote activity log names/timestamps not sanitized | Fixed — `sec_sync_sanitize_remote_activity` |
+| Low | Sync UI | URL with `user:pass@` persisted; session password kept after target change | Fixed — `sec_sync_url_userinfo_not_persisted`, `sec_sync_target_change_forgets_session_password` |
+| Low | Share | Staging folder could reuse/remove a pre-existing folder; default permissions | Fixed — `sec_share_staging_never_reuses_existing_dir` |
+| Low | Flipper | CLI reply parsing desynced on content ending in the prompt / after oversize reads | Fixed — `sec_flipper_content_ending_in_prompt_keeps_sync`, `sec_flipper_resyncs_after_oversize_read` |
+| Low | HF | MFU pwdgen UID and NTAG 424 SUN key sent as typed instead of normalized hex | Fixed — `sec_pwdgen_sends_normalized_uid`, `sec_sun_key_is_normalized` |
+| Low | Dumps | Compare read files without a size cap | Fixed — `sec_read_capped_refuses_big_files` |
+| Low | Library | Library index saved non-atomically (two instances) | Fixed — `sec_library_save_is_atomic` |
+| Low | Startup | Non-UTF-8 command-line arguments panicked | Fixed (`args_os`, lossy); no test (process startup) |
+| Low | Commands | `;` accepted in form values (persistent mode splits on `;`) | Fixed — `sec_value_is_safe_rejects_semicolon` |
+| Low | Diff | Diff CSV cells not defused (`--` cells) | Fixed — `sec_diff_csv_defuses_missing_cells`. Trailer keys stay in the diff export: that flow has no "show keys" choice (accepted) |
+| Low | Share | Import preview trusted the link's claimed kind; no key cap | Fixed (link imports only, 2000 keys) — `sec_share_import_kind_and_key_cap` |
+
+### Accepted risks (v0.3.0)
+
+- Sync folds names with `to_lowercase`; NTFS case aliases beyond that (e.g.
+  `ς`/`σ`) are not detected.
+- Sync re-list stamp race: another writer's change between our PUT and the
+  re-list may be recorded as already synced.
+- SMB/NFS folder targets: a symlink swapped in between the check and the read
+  (TOCTOU) is not prevented (no `O_NOFOLLOW` on reads).
+- Planted future-dated backup names on a shared NAS can push real backups out
+  of retention.
+- `SecretString` reallocation and egui text buffers may keep unzeroized copies
+  of passwords.
+- The proxmark3 client splits lines on `;` in persistent mode: form values are
+  covered by `value_is_safe`; the raw console stays operator-controlled by design.
+- Share links created by older versions on a machine whose scrypt calibration
+  exceeded 20 (and backups above 21) no longer open; they show the
+  "damaged link" / wrong-password error.
+- Folders moved aside by "Replace" (`backups-safety/dumps-<ts>`) are not
+  cleaned up automatically.
+- With keys hidden, raw-byte reports of unrecognized files show all bytes
+  masked (no key layout is known for them).
+- Diff exports include trailer keys in full (no "show keys" choice in that flow).
+- The 2000-key cap applies to share-link imports only, not to regular file
+  imports.
