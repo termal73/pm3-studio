@@ -37,6 +37,9 @@ pub fn next_stage(stage: Stage, lf_searching: bool, hf_searching: bool, busy: bo
 pub fn tick(app: &mut App) {
     let Some(next) = next_stage(app.home.stage, app.lf.searching, app.hf.searching, app.busy()) else { return };
     app.home.stage = next;
+    if next == Stage::Done {
+        app.tut_event(crate::tutorial::Event::HomeIdentified);
+    }
     if next == Stage::Hf {
         if app.connected() {
             app.hf.searching = true;
@@ -94,7 +97,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let label = format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("home-identify"));
         let b = egui::Button::new(RichText::new(label).size(18.0).strong().color(t.on_accent)).fill(t.accent).min_size(egui::vec2(280.0, 52.0)).corner_radius(t.small_radius());
         let why = if !app.connected() { tr!("hf-need-device") } else { tr!("hf-busy") };
-        if ui.add_enabled(can, b).on_hover_text("lf search + hf search").on_disabled_hover_text(why).clicked() {
+        let r = ui.add_enabled(can, b).on_hover_text("lf search + hf search").on_disabled_hover_text(why);
+        if app.tut_click(crate::tutorial::Target::HomeIdentify, r) {
             start(app);
         }
         ui.add_space(12.0);

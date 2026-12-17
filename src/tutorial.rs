@@ -40,15 +40,16 @@ impl LessonId {
         use Target as T;
         match self {
             LessonId::Intro => &[
+                Step { goal: E::Section(Section::Home), target: T::Nav(Section::Home), section: None, needs_device: false },
                 Step { goal: E::Section(Section::Device), target: T::Nav(Section::Device), section: None, needs_device: false },
                 Step { goal: E::VersionRead, target: T::Version, section: Some(Section::Device), needs_device: true },
                 Step { goal: E::TuneDone, target: T::Tune, section: Some(Section::Device), needs_device: true },
             ],
             LessonId::Identify => &[
+                Step { goal: E::Section(Section::Home), target: T::Nav(Section::Home), section: None, needs_device: false },
+                Step { goal: E::HomeIdentified, target: T::HomeIdentify, section: Some(Section::Home), needs_device: true },
                 Step { goal: E::Section(Section::Lf), target: T::Nav(Section::Lf), section: None, needs_device: false },
-                Step { goal: E::LfSearch, target: T::LfIdentify, section: Some(Section::Lf), needs_device: true },
                 Step { goal: E::Section(Section::Hf), target: T::Nav(Section::Hf), section: None, needs_device: false },
-                Step { goal: E::HfSearch, target: T::HfIdentify, section: Some(Section::Hf), needs_device: true },
             ],
             LessonId::Mifare => &[
                 Step { goal: E::MifareOpened, target: T::MifareFamily, section: Some(Section::Hf), needs_device: false },
@@ -85,6 +86,8 @@ pub enum Event {
     TuneDone,
     LfSearch,
     HfSearch,
+    /// Inicio terminó de buscar en LF y HF con el botón Identificar.
+    HomeIdentified,
     MifareOpened,
     Autopwn,
     SectorPicked,
@@ -101,6 +104,7 @@ pub enum Event {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
     Nav(Section),
+    HomeIdentify,
     Version,
     Tune,
     LfIdentify,
@@ -266,19 +270,28 @@ mod tests {
         let mut p = Progress::default();
         let mut t = Tutorial::default();
         t.start(LessonId::Identify);
-        assert!(!t.on_event(Event::HfSearch, &mut p), "un evento de otro paso no avanza");
-        assert!(!t.on_event(Event::Section(Section::Hf), &mut p));
+        assert!(!t.on_event(Event::HomeIdentified, &mut p), "un evento de otro paso no avanza");
+        assert!(!t.on_event(Event::Section(Section::Lf), &mut p));
         assert_eq!(t.step, 0);
+        // Empieza en Inicio y usa su botón Identificar.
+        assert!(t.on_event(Event::Section(Section::Home), &mut p));
+        assert_eq!(t.current().map(|s| s.target), Some(Target::HomeIdentify));
+        assert!(!t.on_event(Event::LfSearch, &mut p), "la búsqueda LF sola no completa Identificar");
+        assert!(t.on_event(Event::HomeIdentified, &mut p));
         assert!(t.on_event(Event::Section(Section::Lf), &mut p));
-        assert!(t.on_event(Event::LfSearch, &mut p));
         assert!(t.on_event(Event::Section(Section::Hf), &mut p));
-        assert_eq!(t.current().map(|s| s.goal), Some(Event::HfSearch));
-        assert!(t.on_event(Event::HfSearch, &mut p));
         assert_eq!(t.finished, Some(LessonId::Identify));
         assert!(t.lesson.is_none());
         assert!(p.is_done(LessonId::Identify));
         // Terminada: ya no reacciona a nada.
-        assert!(!t.on_event(Event::HfSearch, &mut p));
+        assert!(!t.on_event(Event::Section(Section::Hf), &mut p));
+    }
+
+    #[test]
+    fn intro_and_identify_start_from_home() {
+        for l in [LessonId::Intro, LessonId::Identify] {
+            assert_eq!(l.steps()[0].goal, Event::Section(Section::Home), "{l:?}");
+        }
     }
 
     #[test]
