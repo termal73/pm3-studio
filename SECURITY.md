@@ -226,7 +226,7 @@ link.
   sensitive.
 - **Nothing logged.** Links, keys and payloads are never written to logs or
   the activity log; the activity log only records "Shared" and the dump name.
-  Link, key and password strings are wiped from memory when the dialog closes.
+  Link, key and password strings held by the app are wiped from memory when the dialog closes (best effort: egui text-edit buffers and the system clipboard may keep their own copies).
 - **URL scheme is opt-in.** Settings → "pm3studio:// links" registers the
   scheme for the current user only (`HKCU\Software\Classes\pm3studio` on
   Windows, `~/.local/share/applications/pm3-studio-link.desktop` on Linux) and
