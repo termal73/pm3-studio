@@ -67,6 +67,10 @@ pub struct DumpsState {
     pub report_keys: bool,
     /// Varios volcados en PDF: un solo fichero.
     pub pdf_one: bool,
+    /// Exportación de datos elegida (gana a `format` si está puesta).
+    pub data: Option<crate::datax::DFormat>,
+    /// JSON/XML/YAML: incluir la tabla de bloques.
+    pub data_blocks: bool,
     pub import_report: Vec<(String, String, bool)>,
     /// Recién importados (resaltados hasta la próxima importación).
     pub fresh: HashSet<PathBuf>,
@@ -280,6 +284,8 @@ impl DumpsState {
             export_dlg: None,
             report_keys: false,
             pdf_one: true,
+            data: None,
+            data_blocks: true,
             import_report: vec![],
             fresh: HashSet::new(),
             confirm_delete: None,
@@ -2137,6 +2143,9 @@ fn delete_dialog(app: &mut App, ctx: &egui::Context) {
 fn batch_export_poll(app: &mut App) {
     let Some(dirs) = crate::filedlg::take_keyed("dumps-batch") else { return };
     let Some(dir) = dirs.into_iter().next() else { return };
+    if let Some(df) = app.dumps.data {
+        return data_export(app, &dir, df);
+    }
     let f = app.dumps.format;
     if let Some(rf) = f.report() {
         return report_export(app, &dir, f, rf);
@@ -2197,6 +2206,30 @@ fn report_export(app: &mut App, dir: &Path, f: Format, rf: crate::report::RForma
     app.toast(tr!("lib-export-summary", ok = ok, copied = 0, failed = failed), if failed == 0 { ToastKind::Ok } else { ToastKind::Error });
 }
 
+/// Un único fichero de datos con la selección (listado y, si hace falta, bloques).
+fn data_export(app: &mut App, dir: &Path, df: crate::datax::DFormat) {
+    let keys = app.dumps.report_keys;
+    let blocks = df.needs_blocks(app.dumps.data_blocks);
+    let mut items = Vec::new();
+    let mut failed = 0;
+    for p in &app.dumps.sel {
+        let Some(e) = app.dumps.lib.entries.iter().find(|e| e.path == *p) else { continue };
+        match std::fs::read(&e.path) {
+            Ok(b) => items.push(crate::datax::item(e, &report_of(&b, e, keys), blocks)),
+            Err(_) => failed += 1,
+        }
+    }
+    let bytes = crate::datax::render(&items, df, keys, crate::i18n::lang());
+    let ok = match std::fs::write(lib::free_name(dir, &tr!("dx-file"), df.ext(), &|p| p.exists()), bytes) {
+        Ok(()) => items.len(),
+        Err(_) => {
+            failed += items.len();
+            0
+        }
+    };
+    app.toast(tr!("lib-export-summary", ok = ok, copied = 0, failed = failed), if failed == 0 { ToastKind::Ok } else { ToastKind::Error });
+}
+
 fn report_of(bytes: &[u8], e: &Entry, keys: bool) -> crate::report::Report {
     crate::report::from_bytes(bytes, &e.path.to_string_lossy(), Some(e), keys)
 }
@@ -2236,14 +2269,46 @@ fn export_dialog(app: &mut App, ctx: &egui::Context) {
         ui.label(RichText::new(format!("{}  ·  {}", tr!("exp-title"), tr!("lib-selected", n = ps.len()))).size(16.0).strong());
         ui.add_space(8.0);
         ui.label(RichText::new(tr!("exp-format")).small().color(t.muted));
-        egui::ComboBox::from_id_salt("exp-fmt").width(300.0).selected_text(format!(".{}  {}", app.dumps.format.ext(), tr!(app.dumps.format.key()))).show_ui(ui, |ui| {
-            for f in Format::ALL {
-                ui.selectable_value(&mut app.dumps.format, f, format!(".{}  {}", f.ext(), tr!(f.key()))).on_hover_text(tr!(&format!("{}-desc", f.key())));
+        let (ext, key) = match app.dumps.data {
+            Some(d) => (d.ext(), d.key()),
+            None => (app.dumps.format.ext(), app.dumps.format.key()),
+        };
+        egui::ComboBox::from_id_salt("exp-fmt").width(300.0).selected_text(format!(".{ext}  {}", tr!(key))).show_ui(ui, |ui| {
+            let head = |ui: &mut egui::Ui, k: &str| {
+                ui.label(RichText::new(tr!(k)).small().strong().color(t.muted));
+            };
+            head(ui, "exp-group-reports");
+            for f in Format::ALL.into_iter().filter(|f| f.report().is_some()) {
+                if ui.selectable_label(app.dumps.data.is_none() && app.dumps.format == f, format!(".{}  {}", f.ext(), tr!(f.key()))).on_hover_text(tr!(&format!("{}-desc", f.key()))).clicked() {
+                    (app.dumps.format, app.dumps.data) = (f, None);
+                }
+            }
+            ui.separator();
+            head(ui, "exp-group-data");
+            for d in crate::datax::DFormat::ALL {
+                if ui.selectable_label(app.dumps.data == Some(d), format!(".{}  {}", d.ext(), tr!(d.key()))).on_hover_text(tr!(&format!("{}-desc", d.key()))).clicked() {
+                    app.dumps.data = Some(d);
+                }
+            }
+            ui.separator();
+            head(ui, "exp-group-files");
+            for f in Format::ALL.into_iter().filter(|f| f.report().is_none()) {
+                if ui.selectable_label(app.dumps.data.is_none() && app.dumps.format == f, format!(".{}  {}", f.ext(), tr!(f.key()))).on_hover_text(tr!(&format!("{}-desc", f.key()))).clicked() {
+                    (app.dumps.format, app.dumps.data) = (f, None);
+                }
             }
         });
-        ui.label(RichText::new(tr!(&format!("{}-desc", app.dumps.format.key()))).small().color(t.muted));
+        ui.label(RichText::new(tr!(&format!("{key}-desc"))).small().color(t.muted));
         ui.add_space(6.0);
-        if app.dumps.format.report().is_some() {
+        if let Some(d) = app.dumps.data {
+            if d.optional_blocks() {
+                ui.checkbox(&mut app.dumps.data_blocks, tr!("exp-data-blocks"));
+            }
+            ui.checkbox(&mut app.dumps.report_keys, tr!("exp-keys"));
+            if app.dumps.report_keys {
+                ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("exp-keys-warn"))).small().color(t.warning));
+            }
+        } else if app.dumps.format.report().is_some() {
             ui.checkbox(&mut app.dumps.report_keys, tr!("exp-keys"));
             if app.dumps.report_keys {
                 ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("exp-keys-warn"))).small().color(t.warning));
@@ -2356,6 +2421,7 @@ pub fn e2e_state(app: &mut App, state: &str) {
             let v = visible(app);
             app.dumps.export_dlg = Some(v.iter().take(3).map(|&i| app.dumps.lib.entries[i].path.clone()).collect());
             app.dumps.format = Format::Pdf;
+            app.dumps.data = Some(crate::datax::DFormat::Json);
             app.dumps.report_keys = true;
         }
         "lib-delete" => app.dumps.confirm_delete = first(app).map(|p| vec![p]),

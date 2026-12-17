@@ -6,6 +6,7 @@ mod commands;
 mod device;
 mod export;
 mod report;
+mod datax;
 mod flasher;
 mod crash;
 mod filedlg;

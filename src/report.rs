@@ -294,7 +294,7 @@ fn finish(mut r: Report, e: Option<&Entry>) -> Report {
     r
 }
 
-fn source_key(s: crate::library::Source) -> &'static str {
+pub fn source_key(s: crate::library::Source) -> &'static str {
     match s {
         crate::library::Source::Proxmark => "lib-src-pm3",
         crate::library::Source::Flipper => "lib-src-flipper",
@@ -312,7 +312,7 @@ pub fn date(secs: u64) -> String {
 
 // ---------------------------------------------------------------- texto
 
-fn cell_hex(c: &Cell) -> String {
+pub fn cell_hex(c: &Cell) -> String {
     match c {
         Cell::Byte(b, _) => format!("{b:02X}"),
         Cell::Unknown => "??".into(),
@@ -321,7 +321,7 @@ fn cell_hex(c: &Cell) -> String {
 }
 
 /// ASCII imprimible (sin acento grave, para no romper el Markdown).
-fn cell_ascii(c: &Cell) -> char {
+pub fn cell_ascii(c: &Cell) -> char {
     match c {
         Cell::Byte(b, _) if (0x20..0x7F).contains(b) && *b != b'`' => *b as char,
         _ => '.',
