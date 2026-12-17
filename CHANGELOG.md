@@ -50,5 +50,6 @@ First public release.
 - Security hardening: central validation of commands sent to the client, bounded parsers and `SECURITY.md`.
 - Project documentation, issue templates, CI (Windows and Ubuntu 22.04) and a release workflow with `SHA256SUMS`.
 
-[Unreleased]: https://github.com/termal73/pm3-studio/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/termal73/pm3-studio/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/termal73/pm3-studio/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/termal73/pm3-studio/releases/tag/v0.1.0
