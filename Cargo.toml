@@ -32,6 +32,8 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 zeroize = "1" # ya lo trae age
 qrcode = { version = "0.14", default-features = false }
 pdf-writer = "0.16.0" # informes PDF (sin dependencias pesadas; la fuente se incrusta)
+rust_xlsxwriter = { version = "0.106", default-features = false } # exportación XLSX
+rusqlite = { version = "0.44", features = ["bundled"] } # exportación SQLite
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # En Linux winit necesita sus backends de ventana (las características por defecto van desactivadas arriba).

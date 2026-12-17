@@ -7,6 +7,7 @@ mod device;
 mod export;
 mod report;
 mod datax;
+mod zipx;
 mod flasher;
 mod crash;
 mod filedlg;

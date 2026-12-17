@@ -71,6 +71,14 @@ pub struct DumpsState {
     pub data: Option<crate::datax::DFormat>,
     /// JSON/XML/YAML: incluir la tabla de bloques.
     pub data_blocks: bool,
+    /// Archivos e informes: todo en un único `.zip`.
+    pub zip: bool,
+    /// En el zip de archivos: añadir también el informe de cada volcado.
+    pub zip_reports: bool,
+    /// Formato de esos informes (PDF o HTML).
+    pub zip_report_fmt: Format,
+    /// Contraseña opcional del zip (se borra tras exportar).
+    pub zip_pw: String,
     pub import_report: Vec<(String, String, bool)>,
     /// Recién importados (resaltados hasta la próxima importación).
     pub fresh: HashSet<PathBuf>,
@@ -286,6 +294,10 @@ impl DumpsState {
             pdf_one: true,
             data: None,
             data_blocks: true,
+            zip: false,
+            zip_reports: false,
+            zip_report_fmt: Format::Pdf,
+            zip_pw: String::new(),
             import_report: vec![],
             fresh: HashSet::new(),
             confirm_delete: None,
@@ -2147,6 +2159,9 @@ fn batch_export_poll(app: &mut App) {
         return data_export(app, &dir, df);
     }
     let f = app.dumps.format;
+    if app.dumps.zip {
+        return zip_export(app, &dir, f);
+    }
     if let Some(rf) = f.report() {
         return report_export(app, &dir, f, rf);
     }
@@ -2219,8 +2234,13 @@ fn data_export(app: &mut App, dir: &Path, df: crate::datax::DFormat) {
             Err(_) => failed += 1,
         }
     }
-    let bytes = crate::datax::render(&items, df, keys, crate::i18n::lang());
-    let ok = match std::fs::write(lib::free_name(dir, &tr!("dx-file"), df.ext(), &|p| p.exists()), bytes) {
+    let path = lib::free_name(dir, &tr!("dx-file"), df.ext(), &|p| p.exists());
+    let res = if df == crate::datax::DFormat::Sqlite {
+        crate::datax::write_sqlite(&items, &app.dumps.lib.log, &path)
+    } else {
+        crate::datax::render(&items, df, keys, crate::i18n::lang()).and_then(|b| std::fs::write(&path, b).map_err(|e| e.to_string()))
+    };
+    let ok = match res {
         Ok(()) => items.len(),
         Err(_) => {
             failed += items.len();
@@ -2228,6 +2248,53 @@ fn data_export(app: &mut App, dir: &Path, df: crate::datax::DFormat) {
         }
     };
     app.toast(tr!("lib-export-summary", ok = ok, copied = 0, failed = failed), if failed == 0 { ToastKind::Ok } else { ToastKind::Error });
+}
+
+/// La selección en un único `.zip` (o `.zip.age` con contraseña), con las
+/// carpetas de la biblioteca: cada volcado convertido como en la exportación
+/// por ficheros (o su informe) y, si se pidió, su informe al lado.
+fn zip_export(app: &mut App, dir: &Path, f: Format) {
+    use zeroize::Zeroize;
+    let root = root();
+    let keys = app.dumps.report_keys;
+    let extra = (app.dumps.zip_reports && f.report().is_none()).then_some(app.dumps.zip_report_fmt).and_then(|x| Some((x, x.report()?)));
+    let mut files = Vec::new();
+    let (mut ok, mut copied, mut failed) = (0, 0, 0);
+    for p in app.dumps.sel.clone() {
+        let Some(e) = app.dumps.lib.entries.iter().find(|e| e.path == p).cloned() else { continue };
+        let Ok(bytes) = std::fs::read(&e.path) else {
+            failed += 1;
+            continue;
+        };
+        let file = e.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let rel = crate::backup::rel_name(&e.path, &root).unwrap_or(file);
+        let (folder, name) = rel.rsplit_once('/').map(|(d, n)| (format!("{d}/"), n.to_string())).unwrap_or((String::new(), rel.clone()));
+        let stem = Path::new(&name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(name.clone());
+        if let Some(rf) = f.report() {
+            files.push((format!("{folder}{stem}.{}", f.ext()), crate::report::render(&[report_of(&bytes, &e, keys)], rf)));
+            ok += 1;
+        } else if let Ok(Imported::Mfc(d, _)) = export::import_bytes(&bytes, &e.path.to_string_lossy()) {
+            files.push((format!("{folder}{stem}{}.{}", f.file_suffix(), f.ext()), export::export(&d, f)));
+            ok += 1;
+        } else {
+            files.push((rel.clone(), bytes.clone()));
+            copied += 1;
+        }
+        if let Some((rf, rr)) = extra {
+            files.push((format!("{folder}{stem}.{}", rf.ext()), crate::report::render(&[report_of(&bytes, &e, keys)], rr)));
+        }
+    }
+    let pw = std::mem::take(&mut app.dumps.zip_pw);
+    let res = crate::zipx::build(&files).and_then(|z| if pw.is_empty() { Ok(z) } else { crate::zipx::encrypt(&z, &pw) });
+    let ext = if pw.is_empty() { "zip" } else { "zip.age" };
+    let mut pw = pw;
+    pw.zeroize();
+    let written = res.and_then(|b| std::fs::write(lib::free_name(dir, &tr!("zx-file"), ext, &|p| p.exists()), b).map_err(|e| e.to_string()));
+    if let Err(err) = written {
+        app.toast(tr!("zx-failed", err = err), ToastKind::Error);
+        return;
+    }
+    app.toast(tr!("lib-export-summary", ok = ok, copied = copied, failed = failed), if failed == 0 { ToastKind::Ok } else { ToastKind::Error });
 }
 
 fn report_of(bytes: &[u8], e: &Entry, keys: bool) -> crate::report::Report {
@@ -2313,7 +2380,7 @@ fn export_dialog(app: &mut App, ctx: &egui::Context) {
             if app.dumps.report_keys {
                 ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("exp-keys-warn"))).small().color(t.warning));
             }
-            if app.dumps.format == Format::Pdf && ps.len() > 1 {
+            if app.dumps.format == Format::Pdf && ps.len() > 1 && !app.dumps.zip {
                 ui.horizontal(|ui| {
                     ui.radio_value(&mut app.dumps.pdf_one, true, tr!("exp-pdf-one"));
                     ui.radio_value(&mut app.dumps.pdf_one, false, tr!("exp-pdf-each"));
@@ -2321,6 +2388,28 @@ fn export_dialog(app: &mut App, ctx: &egui::Context) {
             }
         } else if app.dumps.format == Format::Flipper {
             ui.label(RichText::new(tr!("export-no-flipper-note")).small().color(t.muted));
+        }
+        if app.dumps.data.is_none() {
+            ui.checkbox(&mut app.dumps.zip, tr!("zx-zip"));
+            if app.dumps.zip {
+                if app.dumps.format.report().is_none() {
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut app.dumps.zip_reports, tr!("zx-reports"));
+                        ui.add_enabled_ui(app.dumps.zip_reports, |ui| {
+                            ui.radio_value(&mut app.dumps.zip_report_fmt, Format::Pdf, "PDF");
+                            ui.radio_value(&mut app.dumps.zip_report_fmt, Format::Html, "HTML");
+                        });
+                    });
+                    if app.dumps.zip_reports {
+                        ui.checkbox(&mut app.dumps.report_keys, tr!("exp-keys"));
+                    }
+                }
+                ui.horizontal(|ui| {
+                    ui.label(tr!("zx-pw"));
+                    ui.add(egui::TextEdit::singleline(&mut app.dumps.zip_pw).password(true).desired_width(200.0));
+                });
+                ui.label(RichText::new(tr!("zx-pw-note")).small().color(t.muted));
+            }
         }
         ui.add_space(4.0);
         ui.label(RichText::new(tr!("exp-report-note")).small().color(t.muted));
@@ -2336,6 +2425,9 @@ fn export_dialog(app: &mut App, ctx: &egui::Context) {
     });
     let Some(go) = done else { return };
     app.dumps.export_dlg = None;
+    if !go {
+        zeroize::Zeroize::zeroize(&mut app.dumps.zip_pw);
+    }
     if go {
         app.dumps.sel = ps.into_iter().collect();
         app.dumps.export_ask = true;

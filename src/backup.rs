@@ -289,6 +289,40 @@ fn work_factor() -> Option<u8> {
     cfg!(test).then_some(10)
 }
 
+/// Destinatario age por contraseña (scrypt).
+fn recipient(pw: &str) -> age::scrypt::Recipient {
+    let mut r = age::scrypt::Recipient::new(age::secrecy::SecretString::from(pw.to_string()));
+    if let Some(wf) = work_factor() {
+        r.set_work_factor(wf);
+    }
+    r
+}
+
+/// Cifra en memoria con contraseña (mismo formato que las copias `.zip.age`).
+pub(crate) fn encrypt_bytes(data: &[u8], pw: &str) -> Result<Vec<u8>, Error> {
+    let r = recipient(pw);
+    let enc = age::Encryptor::with_recipients(std::iter::once(&r as &dyn age::Recipient)).map_err(|_| Error::Corrupt)?;
+    let mut out = Vec::new();
+    let mut w = enc.wrap_output(&mut out)?;
+    w.write_all(data)?;
+    w.finish()?;
+    Ok(out)
+}
+
+/// Descifra en memoria lo cifrado por [`encrypt_bytes`].
+#[cfg(test)]
+pub(crate) fn decrypt_bytes(data: &[u8], pw: &str) -> Result<Vec<u8>, Error> {
+    let dec = age::Decryptor::new(data).map_err(|_| Error::Corrupt)?;
+    let id = age::scrypt::Identity::new(age::secrecy::SecretString::from(pw.to_string()));
+    let mut r = dec.decrypt(std::iter::once(&id as &dyn age::Identity)).map_err(|e| match e {
+        age::DecryptError::DecryptionFailed | age::DecryptError::NoMatchingKeys => Error::WrongPassword,
+        _ => Error::Corrupt,
+    })?;
+    let mut out = Vec::new();
+    r.read_to_end(&mut out).map_err(|_| Error::Corrupt)?;
+    Ok(out)
+}
+
 /// Crea la copia en `dest_dir`. Escribe primero un `.part` y lo renombra al
 /// terminar: nunca queda un archivo a medias con el nombre final.
 pub fn create(dest_dir: &Path, paths: &Paths, index: &Library, o: &Options, now: u64) -> Result<(PathBuf, Manifest), Error> {
@@ -307,10 +341,7 @@ pub fn create(dest_dir: &Path, paths: &Paths, index: &Library, o: &Options, now:
         let f = std::io::BufWriter::new(std::fs::File::create(&part)?);
         let m = match o.password {
             Some(pw) => {
-                let mut r = age::scrypt::Recipient::new(age::secrecy::SecretString::from(pw.to_string()));
-                if let Some(wf) = work_factor() {
-                    r.set_work_factor(wf);
-                }
+                let r = recipient(pw);
                 let enc = age::Encryptor::with_recipients(std::iter::once(&r as &dyn age::Recipient)).map_err(|_| Error::Corrupt)?;
                 let mut sw = enc.wrap_output(f)?;
                 let m = write_zip(&mut sw, paths, index, o.include_keys, now)?;
