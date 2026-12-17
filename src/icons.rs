@@ -71,3 +71,4 @@ pub const SORT_ASC: &str = "\u{E444}";
 pub const SORT_DESC: &str = "\u{E446}";
 pub const ARROW_COUNTER_CLOCKWISE: &str = "\u{E038}";
 pub const SLIDERS_HORIZONTAL: &str = "\u{E434}";
+pub const HOUSE: &str = "\u{E2C2}";

@@ -710,7 +710,7 @@ fn fz_send_dialog(app: &mut App, ctx: &egui::Context) {
 }
 
 /// Abre un volcado en su editor; con `clone`, en la sección de clonar.
-fn open_in_editor(app: &mut App, p: &Path, clone: bool) {
+pub(crate) fn open_in_editor(app: &mut App, p: &Path, clone: bool) {
     let Some(i) = app.dumps.index_of(p) else { return };
     let e = app.dumps.lib.entries[i].clone();
     match e.kind {

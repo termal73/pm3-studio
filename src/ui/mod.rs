@@ -7,6 +7,7 @@ mod device;
 mod dumps;
 mod firmware;
 mod hf;
+mod home;
 mod learn;
 mod lf;
 mod settings;
@@ -39,6 +40,8 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Section {
+    /// Inicio orientado a tareas.
+    Home,
     Device,
     Lf,
     Hf,
@@ -55,7 +58,8 @@ pub enum Section {
 }
 
 impl Section {
-    pub const MAIN: [Section; 10] = [
+    pub const MAIN: [Section; 11] = [
+        Section::Home,
         Section::Device,
         Section::Lf,
         Section::Hf,
@@ -69,6 +73,7 @@ impl Section {
     ];
     pub fn key(self) -> &'static str {
         match self {
+            Section::Home => "nav-home",
             Section::Device => "nav-device",
             Section::Lf => "nav-lf",
             Section::Hf => "nav-hf",
@@ -86,6 +91,7 @@ impl Section {
     pub fn icon(self) -> &'static str {
         use crate::icons as i;
         match self {
+            Section::Home => i::HOUSE,
             Section::Device => i::CPU,
             Section::Lf => i::WAVE_SINE,
             Section::Hf => i::CONTACTLESS_PAYMENT,
@@ -225,6 +231,7 @@ pub struct App {
     /// Tutorial en curso y estado de la página Aprender.
     pub tut: crate::tutorial::Tutorial,
     pub learn: learn::LearnUi,
+    pub home: home::HomeState,
 }
 
 impl App {
@@ -259,7 +266,7 @@ impl App {
             ports: Vec::new(),
             port: None,
             last_scan: Instant::now() - Duration::from_secs(10),
-            section: Section::Device,
+            section: Section::Home,
             jobs: HashMap::new(),
             running: HashMap::new(),
             term: Terminal::new(),
@@ -294,6 +301,7 @@ impl App {
             dump_fill: HashMap::new(),
             tut: Default::default(),
             learn: Default::default(),
+            home: Default::default(),
             settings,
         };
         app.load_build_catalog();
@@ -713,6 +721,7 @@ impl eframe::App for App {
         self.card.update_from_lf(self.lf.search.as_ref());
         self.sync_recent_dump();
         self.tut_watch();
+        home::tick(self);
         if let Some(mut e) = self.e2e.take() {
             e.step(self, ctx);
             self.e2e = Some(e);
@@ -740,6 +749,7 @@ impl eframe::App for App {
                     Section::Setup => setup::show(self, ui),
                     Section::Trace => trace::show(self, ui),
                     Section::Learn => learn::show(self, ui),
+                    Section::Home => home::show(self, ui),
                 }
             });
         chrome::confirm_dialog(self, &ctx);

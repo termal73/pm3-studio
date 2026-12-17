@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Home**: task-oriented start page ("Place a card on the Proxmark") with one Identify button that searches 125 kHz and then 13.56 MHz, shows each card found and its next steps (Read, Clone, Emulate, Save) leading to the right panel, plus quick picks for favourite or recent dumps. The app now opens here.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added

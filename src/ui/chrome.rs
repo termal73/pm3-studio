@@ -202,10 +202,10 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             let mut sections: Vec<Section> = Section::MAIN.to_vec();
             if cfg!(not(windows)) {
-                sections.insert(8, Section::Setup);
+                sections.insert(9, Section::Setup);
             }
             for s in sections {
-                if s == Section::Firmware || s == Section::Dumps {
+                if s == Section::Firmware || s == Section::Dumps || s == Section::Device {
                     ui.add_space(10.0);
                 }
                 let dot = if s == Section::Firmware && update_badge {
@@ -497,6 +497,12 @@ impl E2e {
                 steps.push((Section::Learn, theme, lang, "learn-gl"));
             }
         }
+        // Inicio: identificación terminada con una tarjeta LF y otra HF.
+        for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
+            for lang in [LangPref::Es, LangPref::En] {
+                steps.push((Section::Home, theme, lang, "home-done"));
+            }
+        }
         // Biblioteca de volcados: vistas, búsqueda, selección y borrado.
         for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
             for lang in [LangPref::Es, LangPref::En] {
@@ -612,6 +618,13 @@ impl E2e {
                     app.learn.query = "clon".into();
                 }
                 s if s.starts_with("lib-") => super::dumps::e2e_state(app, s),
+                "home-done" => {
+                    app.lf.load_demo();
+                    let (out, _) = crate::mock::respond("hf search");
+                    let lines = crate::ansi::to_plain_lines(&out);
+                    app.hf.on_done(&super::Job::HfSearch, &lines);
+                    app.home.stage = super::home::Stage::Done;
+                }
                 "palette" => {
                     app.palette.open = true;
                     app.palette.query = "mf auto".into();
