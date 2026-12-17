@@ -72,6 +72,177 @@ pub struct DumpsState {
     /// Pedir la carpeta de exportación en el próximo fotograma.
     export_ask: bool,
     pub fz: Fz,
+    pub compare: Option<Cmp>,
+}
+
+/// Comparación abierta de dos volcados.
+pub struct Cmp {
+    pub a: PathBuf,
+    pub b: PathBuf,
+    pub diff: crate::diff::Diff,
+    pub cur: Option<usize>,
+    pub only_changes: bool,
+    scroll: bool,
+}
+
+/// Lee un volcado como MIFARE Classic si lo es (para el diff semántico).
+fn load_mfc(p: &Path) -> Option<crate::mifare::Dump> {
+    crate::mifare::Dump::load(p).ok().or_else(|| match export::import_bytes(&std::fs::read(p).ok()?, &p.to_string_lossy()) {
+        Ok(Imported::Mfc(d, _)) => Some(d),
+        _ => None,
+    })
+}
+
+pub fn open_compare(app: &mut App, a: PathBuf, b: PathBuf) {
+    let diff = match (load_mfc(&a), load_mfc(&b)) {
+        (Some(x), Some(y)) => crate::diff::mfc(&x, &y),
+        _ => crate::diff::raw(&std::fs::read(&a).unwrap_or_default(), &std::fs::read(&b).unwrap_or_default()),
+    };
+    let cur = diff.changes().first().copied();
+    app.dumps.compare = Some(Cmp { a, b, diff, cur, only_changes: true, scroll: true });
+}
+
+/// Resumen del diff en frases.
+fn cmp_summary(d: &crate::diff::Diff) -> Vec<String> {
+    let s = &d.summary;
+    let list = |v: &[usize]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ");
+    let mut out = Vec::new();
+    if d.changes().is_empty() {
+        out.push(tr!("cmp-same"));
+    }
+    if let Some((a, b)) = &s.uid {
+        out.push(tr!("cmp-uid", a = a.as_str(), b = b.as_str()));
+    }
+    if !s.key_sectors.is_empty() {
+        out.push(tr!("cmp-keys", list = list(&s.key_sectors)));
+    }
+    if !s.access_sectors.is_empty() {
+        out.push(tr!("cmp-access", list = list(&s.access_sectors)));
+    }
+    for (blk, a, b) in &s.values {
+        let f = |v: &Option<i32>| v.map(|x| x.to_string()).unwrap_or_else(|| "?".into());
+        out.push(tr!("cmp-value", block = *blk, a = f(a), b = f(b)));
+    }
+    if s.data_blocks > 0 {
+        out.push(tr!("cmp-data", n = s.data_blocks));
+    }
+    if s.size_differs {
+        out.push(tr!("cmp-size"));
+    }
+    out
+}
+
+/// Vista de comparación (sustituye a la lista mientras está abierta).
+fn compare_view(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.t.clone();
+    if let Some(ps) = crate::filedlg::take_keyed("cmp-txt").or_else(|| crate::filedlg::take_keyed("cmp-csv").map(|mut v| {
+        v.push(PathBuf::from("csv"));
+        v
+    })) && let (Some(p), Some(c)) = (ps.first(), &app.dumps.compare)
+    {
+        let csv = ps.len() > 1;
+        let name = |p: &Path| p.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+        let body = if csv { crate::diff::to_csv(&c.diff) } else { crate::diff::to_txt(&c.diff, &name(&c.a), &name(&c.b), &cmp_summary(&c.diff)) };
+        match std::fs::write(p, body) {
+            Ok(()) => app.toast(tr!("cmp-exported"), ToastKind::Ok),
+            Err(e) => app.toast(e.to_string(), ToastKind::Error),
+        }
+    }
+    let Some(c) = app.dumps.compare.as_mut() else { return };
+    let changes = c.diff.changes();
+    // n / p y F7 / Mayús+F7: siguiente y anterior cambio.
+    let (next, prev) = ui.input(|i| (i.key_pressed(egui::Key::N) || (i.key_pressed(egui::Key::F7) && !i.modifiers.shift), i.key_pressed(egui::Key::P) || (i.key_pressed(egui::Key::F7) && i.modifiers.shift)));
+    let focused = ui.ctx().memory(|m| m.focused().is_some());
+    if !focused && (next || prev) {
+        c.cur = crate::diff::step(&changes, c.cur, next);
+        c.scroll = true;
+    }
+    let name = |p: &Path| lib::sanitize(&p.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default());
+    let mut close = false;
+    let mut swap = false;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(tr!("cmp-title")).size(18.0).strong().color(t.text));
+        ui.label(RichText::new(format!("A  {}", name(&c.a))).color(blend(t.text, t.danger, 0.45)));
+        ui.label(RichText::new(ic::ARROWS_LEFT_RIGHT).color(t.muted));
+        ui.label(RichText::new(format!("B  {}", name(&c.b))).color(blend(t.text, t.success, 0.45)));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            close = ui.button(tr!("close")).clicked();
+            if ui.button(format!("{}  CSV", ic::EXPORT)).clicked() {
+                crate::filedlg::open_keyed(ui.ctx(), "cmp-csv", crate::filedlg::Pick::Save, rfd::FileDialog::new().set_file_name(format!("{}-vs-{}.csv", name(&c.a), name(&c.b))));
+            }
+            if ui.button(format!("{}  TXT", ic::EXPORT)).clicked() {
+                crate::filedlg::open_keyed(ui.ctx(), "cmp-txt", crate::filedlg::Pick::Save, rfd::FileDialog::new().set_file_name(format!("{}-vs-{}.txt", name(&c.a), name(&c.b))));
+            }
+            swap = ui.button(tr!("cmp-swap")).clicked();
+        });
+    });
+    ui.add_space(6.0);
+    for l in cmp_summary(&c.diff) {
+        ui.label(RichText::new(format!("•  {l}")).color(t.text));
+    }
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut c.only_changes, tr!("cmp-only"));
+        let pos = c.cur.and_then(|x| changes.iter().position(|y| *y == x)).map(|i| i + 1).unwrap_or(0);
+        ui.label(RichText::new(tr!("cmp-pos", n = pos, m = changes.len())).small().color(t.muted));
+        if ui.small_button(format!("{}  {}", ic::CARET_UP, tr!("cmp-prev"))).on_hover_text("P / Mayús+F7").clicked() { // i18n-ok: atajos
+            c.cur = crate::diff::step(&changes, c.cur, false);
+            c.scroll = true;
+        }
+        if ui.small_button(format!("{}  {}", ic::CARET_DOWN, tr!("cmp-next"))).on_hover_text("N / F7").clicked() { // i18n-ok: atajos
+            c.cur = crate::diff::step(&changes, c.cur, true);
+            c.scroll = true;
+        }
+    });
+    ui.add_space(6.0);
+    let scroll = std::mem::take(&mut c.scroll);
+    egui::ScrollArea::vertical().id_salt("cmp-rows").auto_shrink([false, false]).show(ui, |ui| {
+        for (i, r) in c.diff.rows.iter().enumerate() {
+            if c.only_changes && r.changed.is_empty() {
+                continue;
+            }
+            let here = c.cur == Some(i);
+            let fill = if here { t.accent_soft } else { egui::Color32::TRANSPARENT };
+            let resp = egui::Frame::new().fill(fill).corner_radius(t.small_radius()).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let idx = match r.sector {
+                        Some(s) => format!("{:03}  S{s:02}", r.index),
+                        None => format!("{:06X}", r.index * 16),
+                    };
+                    ui.label(RichText::new(idx).monospace().color(t.muted));
+                    let role = match r.role {
+                        crate::diff::Role::Uid => tr!("cmp-role-uid"),
+                        crate::diff::Role::Trailer => tr!("cmp-role-trailer"),
+                        crate::diff::Role::Value => tr!("cmp-role-value"),
+                        _ => String::new(),
+                    };
+                    if !role.is_empty() {
+                        ui.label(RichText::new(role).small().color(t.secondary));
+                    }
+                });
+                for (side, bytes, tint) in [("A", &r.a, t.danger), ("B", &r.b, t.success)] {
+                    let mut job = egui::text::LayoutJob::default();
+                    let f = |bg: bool| egui::TextFormat { font_id: egui::FontId::monospace(13.0), color: if bg { t.text } else { blend(t.muted, t.text, 0.5) }, background: if bg { blend(t.surface, tint, 0.35) } else { egui::Color32::TRANSPARENT }, ..Default::default() };
+                    job.append(&format!("{side}  "), 0.0, f(false));
+                    for (j, b) in bytes.iter().enumerate() {
+                        let s = b.map(|x| format!("{x:02X}")).unwrap_or_else(|| "--".into());
+                        job.append(&s, if j == 0 { 0.0 } else if j == 8 { 14.0 } else { 6.0 }, f(r.changed.contains(&j)));
+                    }
+                    ui.label(job);
+                }
+            });
+            if here && scroll {
+                resp.response.scroll_to_me(Some(egui::Align::Center));
+            }
+        }
+    });
+    if swap {
+        let (a, b) = (c.b.clone(), c.a.clone());
+        open_compare(app, a, b);
+    } else if close {
+        app.dumps.compare = None;
+    }
 }
 
 impl DumpsState {
@@ -101,6 +272,7 @@ impl DumpsState {
             previews: HashMap::new(),
             export_ask: false,
             fz: Fz::default(),
+            compare: None,
         }
     }
 
@@ -189,6 +361,7 @@ enum Act {
     Export(Vec<PathBuf>),
     SelectAll(Vec<PathBuf>),
     SendFlipper(PathBuf),
+    Compare(PathBuf, PathBuf),
 }
 
 pub fn import_paths(app: &mut App, paths: Vec<PathBuf>) {
@@ -477,6 +650,7 @@ fn apply(app: &mut App, act: Act, order: &[PathBuf]) {
             app.dumps.sel = ps.into_iter().collect();
             app.dumps.export_ask = true;
         }
+        Act::Compare(a, b) => open_compare(app, a, b),
         Act::SendFlipper(p) => match fz_payload(&p) {
             Some((target, data)) => app.dumps.fz.send = Some((target, data, false)),
             None => app.toast(tr!("fz-send-unsupported"), ToastKind::Info),
@@ -794,6 +968,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(6.0);
     }
     pending_bar(app, ui);
+    if app.dumps.compare.is_some() {
+        compare_view(app, ui);
+        for a in acts {
+            apply(app, a, &order);
+        }
+        return;
+    }
     keyboard(app, ui, &order, &mut acts);
     let wide = ui.available_width() > 980.0;
     // La tabla necesita el ancho; su vista previa es la vista rápida (Espacio).
@@ -953,6 +1134,9 @@ fn bulk_bar(app: &mut App, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
             });
             if ui.button(format!("{}  {}", ic::EXPORT, tr!("export-n", n = n))).on_hover_text(tr!("lib-export-tip")).clicked() {
                 acts.push(Act::Export(sel.clone()));
+            }
+            if n == 2 && ui.button(format!("{}  {}", ic::ARROWS_LEFT_RIGHT, tr!("cmp-button"))).on_hover_text(tr!("cmp-button-tip")).clicked() {
+                acts.push(Act::Compare(sel[0].clone(), sel[1].clone()));
             }
             ui.menu_button(format!("{}  {}", ic::FOLDER, tr!("lib-move-to")), |ui| {
                 let root = root();
@@ -1953,6 +2137,7 @@ pub fn e2e_state(app: &mut App, state: &str) {
     d.renaming = None;
     d.quick_look = false;
     d.import_report.clear();
+    d.compare = None;
     let p = &mut app.settings.library;
     *p = lib::Prefs::default();
     let first = |app: &App| visible(app).first().map(|&i| app.dumps.lib.entries[i].path.clone());
@@ -1976,6 +2161,12 @@ pub fn e2e_state(app: &mut App, state: &str) {
         }
         "lib-delete" => app.dumps.confirm_delete = first(app).map(|p| vec![p]),
         "lib-ql" => app.dumps.quick_look = true,
+        "lib-compare" => {
+            let find = |app: &App, uid: &str| app.dumps.lib.entries.iter().find(|e| e.uid.as_deref() == Some(uid)).map(|e| e.path.clone());
+            if let (Some(a), Some(b)) = (find(app, "3AF73501"), find(app, "04A1B29F")) {
+                open_compare(app, a, b);
+            }
+        }
         "lib-flipper" => {
             app.dumps.scope = Scope::Flipper;
             app.settings.flipper_write = true;

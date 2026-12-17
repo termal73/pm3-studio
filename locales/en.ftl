@@ -705,3 +705,27 @@ home-go-dumps = Dumps
 home-go-sim = Simulate
 home-go-device = Device status
 home-go-learn = Learn
+
+# Compare dumps
+cmp-button = Compare
+cmp-button-tip = Shows which bytes differ between the two dumps and what they mean.
+cmp-title = Compare
+cmp-swap = Swap A and B
+cmp-only = Only blocks that changed
+cmp-pos = Change { $n } of { $m }
+cmp-prev = Previous
+cmp-next = Next
+cmp-same = The two dumps are identical.
+cmp-uid = The UID changes: { $a } in A, { $b } in B.
+cmp-keys = Keys change in sectors { $list }.
+cmp-access = Permissions (access bits) change in sectors { $list }.
+cmp-value = Value block { $block }: { $a } in A, { $b } in B.
+cmp-data = { $n ->
+    [one] 1 data block changes.
+   *[other] { $n } data blocks change.
+}
+cmp-size = The dumps are not the same size.
+cmp-exported = Comparison exported.
+cmp-role-uid = UID and manufacturer
+cmp-role-trailer = Keys and permissions
+cmp-role-value = Value block

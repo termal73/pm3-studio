@@ -705,3 +705,27 @@ home-go-dumps = Volcados
 home-go-sim = Simular
 home-go-device = Estado del dispositivo
 home-go-learn = Aprender
+
+# Comparar volcados
+cmp-button = Comparar
+cmp-button-tip = Muestra qué bytes cambian entre los dos volcados y qué significan.
+cmp-title = Comparar
+cmp-swap = Intercambiar A y B
+cmp-only = Solo bloques con cambios
+cmp-pos = Cambio { $n } de { $m }
+cmp-prev = Anterior
+cmp-next = Siguiente
+cmp-same = Los dos volcados son iguales.
+cmp-uid = El UID cambia: { $a } en A, { $b } en B.
+cmp-keys = Cambian las claves de los sectores { $list }.
+cmp-access = Cambian los permisos (bits de acceso) de los sectores { $list }.
+cmp-value = Monedero del bloque { $block }: { $a } en A, { $b } en B.
+cmp-data = { $n ->
+    [one] Cambia 1 bloque de datos.
+   *[other] Cambian { $n } bloques de datos.
+}
+cmp-size = Los volcados no tienen el mismo tamaño.
+cmp-exported = Comparación exportada.
+cmp-role-uid = UID y fabricante
+cmp-role-trailer = Claves y permisos
+cmp-role-value = Monedero

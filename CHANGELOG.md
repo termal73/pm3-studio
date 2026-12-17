@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Home**: task-oriented start page ("Place a card on the Proxmark") with one Identify button that searches 125 kHz and then 13.56 MHz, shows each card found and its next steps (Read, Clone, Emulate, Save) leading to the right panel, plus quick picks for favourite or recent dumps. The app now opens here.
+- **Compare two dumps**: select two in the library and press Compare; changed bytes are highlighted side by side, with a plain summary (UID, keys and permissions per sector, value blocks before and after, data blocks), "only changes", N/P and F7/Shift+F7 to jump, swap, and TXT/CSV export. Non-MIFARE files are compared byte by byte.
 
 ## [0.2.0] - 2026-12-17
 
