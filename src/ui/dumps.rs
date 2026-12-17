@@ -24,6 +24,21 @@ pub enum Scope {
     Folder(PathBuf),
     Tag(String),
     Dups,
+    Flipper,
+}
+
+/// Flipper Zero conectado a la vez que el Proxmark3, con su propio hilo.
+#[derive(Default)]
+pub struct Fz {
+    conn: Option<crate::flipper::cli::Conn>,
+    pub name: Option<String>,
+    connecting: bool,
+    dir: String,
+    items: Vec<crate::flipper::cli::Item>,
+    busy: bool,
+    error: Option<String>,
+    /// Envío pendiente de confirmar: destino, datos y si ya se sabe que existe.
+    send: Option<(String, Vec<u8>, bool)>,
 }
 
 /// Borrado en espera: los ficheros están apartados y se pueden recuperar.
@@ -56,6 +71,7 @@ pub struct DumpsState {
     previews: HashMap<PathBuf, (u64, crate::preview::Preview)>,
     /// Pedir la carpeta de exportación en el próximo fotograma.
     export_ask: bool,
+    pub fz: Fz,
 }
 
 impl DumpsState {
@@ -84,6 +100,7 @@ impl DumpsState {
             focus_search: false,
             previews: HashMap::new(),
             export_ask: false,
+            fz: Fz::default(),
         }
     }
 
@@ -171,6 +188,7 @@ enum Act {
     Reveal(PathBuf),
     Export(Vec<PathBuf>),
     SelectAll(Vec<PathBuf>),
+    SendFlipper(PathBuf),
 }
 
 pub fn import_paths(app: &mut App, paths: Vec<PathBuf>) {
@@ -260,6 +278,7 @@ pub fn import_paths(app: &mut App, paths: Vec<PathBuf>) {
 
 /// Llamado en cada fotograma: el borrado en espera pasa a la papelera al caducar.
 pub fn tick(app: &mut App) {
+    fz_poll(app);
     if app.dumps.pending.as_ref().is_some_and(|p| p.until <= Instant::now()) {
         finalize_pending(app);
     }
@@ -458,6 +477,235 @@ fn apply(app: &mut App, act: Act, order: &[PathBuf]) {
             app.dumps.sel = ps.into_iter().collect();
             app.dumps.export_ask = true;
         }
+        Act::SendFlipper(p) => match fz_payload(&p) {
+            Some((target, data)) => app.dumps.fz.send = Some((target, data, false)),
+            None => app.toast(tr!("fz-send-unsupported"), ToastKind::Info),
+        },
+    }
+}
+
+/// Qué se envía al Flipper y adónde: MIFARE Classic en `.nfc`; `.nfc`,
+/// `.rfid` y `.picopass` tal cual, cada uno en su carpeta.
+fn fz_payload(p: &Path) -> Option<(String, Vec<u8>)> {
+    use crate::flipper::cli::{ROOTS, valid_name};
+    let bytes = std::fs::read(p).ok()?;
+    let stem = p.file_stem()?.to_string_lossy().to_string();
+    let stem = lib::sanitize(stem.strip_suffix("-dump").unwrap_or(&stem));
+    let ext = p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let (root, ext, data) = match ext.as_str() {
+        "nfc" => (ROOTS[0], "nfc", bytes),
+        "rfid" => (ROOTS[1], "rfid", bytes),
+        "picopass" => (ROOTS[2], "picopass", bytes),
+        _ => match export::import_bytes(&bytes, &p.to_string_lossy()) {
+            Ok(Imported::Mfc(d, _)) => (ROOTS[0], "nfc", export::export(&d, Format::Flipper)),
+            _ => return None,
+        },
+    };
+    let name = format!("{stem}.{ext}");
+    (valid_name(&name) && data.len() <= crate::flipper::cli::MAX_FILE).then(|| (format!("{root}/{name}"), data))
+}
+
+/// Respuestas del hilo del Flipper (cada fotograma, sin esperar).
+fn fz_poll(app: &mut App) {
+    use crate::flipper::cli::{Req, Resp};
+    let Some(c) = &app.dumps.fz.conn else { return };
+    let msgs: Vec<Resp> = c.rx.try_iter().collect();
+    for m in msgs {
+        let fz = &mut app.dumps.fz;
+        match m {
+            Resp::Connected(n) => {
+                fz.name = Some(n);
+                fz.connecting = false;
+                fz.error = None;
+                fz_list(fz, crate::flipper::cli::ROOTS[0].to_string());
+            }
+            Resp::Listed(d, v) => {
+                fz.dir = d;
+                fz.items = v;
+                fz.busy = false;
+            }
+            Resp::Read(p, bytes) => {
+                fz.busy = false;
+                let name = p.rsplit('/').next().unwrap_or_default().to_string();
+                // Copia temporal fuera de la biblioteca y entrada por la importación normal.
+                let tmp = crate::platform::data_dir().join("flipper-in");
+                let _ = std::fs::create_dir_all(&tmp);
+                let f = tmp.join(lib::sanitize(&name));
+                if std::fs::write(&f, &bytes).is_ok() {
+                    import_paths(app, vec![f.clone()]);
+                }
+                let _ = std::fs::remove_file(&f);
+                for e in app.dumps.lib.entries.iter_mut().filter(|e| app.dumps.fresh.contains(&e.path)) {
+                    e.source = lib::Source::Flipper;
+                }
+                app.dumps.lib.save();
+            }
+            Resp::Written(p) => {
+                fz.busy = false;
+                fz.send = None;
+                let dir = p.rsplit_once('/').map(|x| x.0.to_string()).unwrap_or_default();
+                if let Some(c) = &fz.conn {
+                    let _ = c.tx.send(Req::List(dir));
+                    fz.busy = true;
+                }
+                app.toast(tr!("fz-sent", name = p.rsplit('/').next().unwrap_or_default()), ToastKind::Ok);
+            }
+            Resp::Error(e) => {
+                fz.busy = false;
+                fz.connecting = false;
+                if e == "exists" && fz.send.is_some() {
+                    if let Some(s) = fz.send.as_mut() {
+                        s.2 = true;
+                    }
+                } else {
+                    fz.send = None;
+                    fz.error = Some(e);
+                }
+            }
+            Resp::Closed => {
+                *fz = Fz { error: fz.error.take(), ..Default::default() };
+            }
+        }
+    }
+}
+
+fn fz_list(fz: &mut Fz, dir: String) {
+    if let Some(c) = &fz.conn
+        && c.tx.send(crate::flipper::cli::Req::List(dir)).is_ok()
+    {
+        fz.busy = true;
+    }
+}
+
+/// Explorador del Flipper: carpetas de tarjetas, importar y estado.
+fn fz_panel(app: &mut App, ui: &mut egui::Ui) {
+    use crate::flipper::cli::{Conn, ROOTS, Req};
+    let t = app.t.clone();
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(tr!("fz-title")).size(16.0).strong().color(t.text));
+        if let Some(n) = &app.dumps.fz.name {
+            let txt = if n == "demo" { tr!("fz-connected-demo") } else { tr!("fz-connected", port = n.as_str()) };
+            ui.label(RichText::new(format!("●  {txt}")).small().color(t.success));
+        }
+    });
+    ui.label(RichText::new(tr!("fz-intro")).small().color(t.muted));
+    ui.add_space(8.0);
+    if let Some(e) = &app.dumps.fz.error {
+        ui.label(RichText::new(tr!("fz-error", err = e.as_str())).color(t.warning));
+        ui.add_space(4.0);
+    }
+    if app.dumps.fz.name.is_none() {
+        let demo = app.settings.backend == crate::session::Backend::Mock;
+        let ports = if demo { vec![] } else { crate::flipper::cli::scan() };
+        if !demo && ports.is_empty() {
+            w::empty(ui, &t, ic::USB, &tr!("fz-none"), &tr!("fz-none-hint"));
+            return;
+        }
+        let label = if demo { tr!("fz-connect-demo") } else { tr!("fz-connect", port = ports[0].as_str()) };
+        if w::primary(ui, &t, &label, !app.dumps.fz.connecting).clicked() {
+            app.dumps.fz.conn = Some(Conn::open(ports.into_iter().next()));
+            app.dumps.fz.connecting = true;
+            app.dumps.fz.error = None;
+        }
+        return;
+    }
+    let fz = &mut app.dumps.fz;
+    let mut go = None;
+    ui.horizontal(|ui| {
+        for (r, key) in ROOTS.iter().zip(["fz-nfc", "fz-lfrfid", "fz-picopass"]) {
+            if ui.selectable_label(fz.dir.starts_with(r), tr!(key)).clicked() {
+                go = Some(r.to_string());
+            }
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button(tr!("fz-disconnect")).clicked() {
+                *fz = Fz::default();
+            }
+            if fz.busy {
+                ui.spinner();
+            }
+        });
+    });
+    if fz.name.is_none() {
+        return;
+    }
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        if !ROOTS.contains(&fz.dir.as_str()) && ui.small_button(format!("{}  {}", ic::CARET_UP, tr!("fz-up"))).clicked() {
+            go = fz.dir.rsplit_once('/').map(|x| x.0.to_string());
+        }
+        ui.label(RichText::new(&fz.dir).monospace().small().color(t.muted));
+    });
+    ui.add_space(4.0);
+    let mut read = None;
+    if fz.items.is_empty() && !fz.busy {
+        ui.label(RichText::new(tr!("fz-empty")).color(t.muted));
+    }
+    egui::ScrollArea::vertical().id_salt("fz-list").auto_shrink([false, true]).max_height(420.0).show(ui, |ui| {
+        for it in fz.items.iter().filter(|i| !i.name.starts_with('.')) {
+            ui.horizontal(|ui| {
+                if it.dir {
+                    if ui.add(egui::Button::new(format!("{}  {}", ic::FOLDER, it.name)).frame(false)).clicked() {
+                        go = Some(format!("{}/{}", fz.dir, it.name));
+                    }
+                } else {
+                    ui.label(RichText::new(&it.name).color(t.text));
+                    ui.label(RichText::new(size_text(it.size)).small().color(t.muted));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add_enabled(!fz.busy, egui::Button::new(format!("{}  {}", ic::DOWNLOAD_SIMPLE, tr!("import")))).clicked() {
+                            read = Some(format!("{}/{}", fz.dir, it.name));
+                        }
+                    });
+                }
+            });
+        }
+    });
+    if let Some(d) = go {
+        fz_list(fz, d);
+    }
+    if let Some(p) = read
+        && let Some(c) = &fz.conn
+        && c.tx.send(Req::Read(p)).is_ok()
+    {
+        fz.busy = true;
+    }
+}
+
+/// Confirmación de envío al Flipper (y de reemplazo si el fichero ya existe).
+fn fz_send_dialog(app: &mut App, ctx: &egui::Context) {
+    use crate::flipper::cli::Req;
+    let Some((target, data, exists)) = app.dumps.fz.send.clone() else { return };
+    if app.dumps.fz.busy {
+        return;
+    }
+    let t = app.t.clone();
+    let mut done = None;
+    egui::Modal::new(egui::Id::unique("fz-send")).show(ctx, |ui| {
+        ui.set_width(460.0);
+        ui.label(RichText::new(if exists { tr!("fz-replace-title") } else { tr!("fz-send-title") }).size(16.0).strong());
+        ui.label(RichText::new(&target).monospace().color(t.text));
+        ui.label(RichText::new(if exists { tr!("fz-replace-body") } else { tr!("fz-send-body") }).color(t.muted));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let go = if exists { w::danger(ui, &t, &tr!("fz-replace-go"), true) } else { w::primary(ui, &t, &tr!("fz-send-go"), true) };
+            if go.clicked() {
+                done = Some(true);
+            }
+            if ui.button(tr!("cancel")).clicked() {
+                done = Some(false);
+            }
+        });
+    });
+    match done {
+        Some(true) => {
+            if let Some(c) = &app.dumps.fz.conn
+                && c.tx.send(Req::Write { path: target, data, overwrite: exists }).is_ok()
+            {
+                app.dumps.fz.busy = true;
+            }
+        }
+        Some(false) => app.dumps.fz.send = None,
+        None => {}
     }
 }
 
@@ -503,6 +751,7 @@ pub fn visible(app: &App) -> Vec<usize> {
                 Scope::Folder(f) => lib::folder_of(e, &root).starts_with(f),
                 Scope::Tag(t) => e.tags.iter().any(|x| x.eq_ignore_ascii_case(t)),
                 Scope::Dups => dup_set.contains(&i),
+                Scope::Flipper => false,
             };
             scope && lib::matches(e, &d.query)
         })
@@ -558,7 +807,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let main_w = ui.available_width() - preview_w - if preview_w > 0.0 { 16.0 } else { 0.0 };
         ui.vertical(|ui| {
             ui.set_width(main_w);
-            if rows.is_empty() {
+            if app.dumps.scope == Scope::Flipper {
+                fz_panel(app, ui);
+            } else if rows.is_empty() {
                 empty_state(app, ui);
             } else {
                 match app.settings.library.view {
@@ -580,6 +831,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     });
     quick_look(app, ui.ctx(), &mut acts);
     delete_dialog(app, ui.ctx());
+    fz_send_dialog(app, ui.ctx());
     for a in acts {
         apply(app, a, &order);
     }
@@ -856,6 +1108,8 @@ fn nav(app: &mut App, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
     let entries = &app.dumps.lib.entries;
     let favs = entries.iter().filter(|e| e.fav).count();
     let mut items: Vec<(Scope, String, String, usize)> = vec![(Scope::All, ic::ARCHIVE.into(), tr!("lib-all"), entries.len()), (Scope::Favs, ic::STAR.into(), tr!("lib-favs"), favs)];
+    let fz_files = app.dumps.fz.items.iter().filter(|i| !i.dir && !i.name.starts_with('.')).count();
+    items.push((Scope::Flipper, ic::USB.into(), tr!("fz-title"), fz_files));
     for (f, n) in lib::folder_counts(entries, &root) {
         let depth = f.components().count().saturating_sub(1);
         let label = f.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
@@ -1493,6 +1747,12 @@ fn preview_pane(app: &mut App, ui: &mut egui::Ui, acts: &mut Vec<Act>, big: bool
             if ui.button(format!("{}  {}", ic::EXPORT, tr!("lib-export-one"))).clicked() {
                 acts.push(Act::Export(vec![path.clone()]));
             }
+            if app.dumps.fz.name.is_some() {
+                let r = ui.add_enabled(app.settings.flipper_write && !app.dumps.fz.busy, egui::Button::new(format!("{}  {}", ic::USB, tr!("fz-send"))));
+                if r.on_disabled_hover_text(tr!("fz-send-off")).clicked() {
+                    acts.push(Act::SendFlipper(path.clone()));
+                }
+            }
             if ui.button(tr!("lib-rename")).clicked() {
                 acts.push(Act::StartRename(path.clone()));
             }
@@ -1716,6 +1976,24 @@ pub fn e2e_state(app: &mut App, state: &str) {
         }
         "lib-delete" => app.dumps.confirm_delete = first(app).map(|p| vec![p]),
         "lib-ql" => app.dumps.quick_look = true,
+        "lib-flipper" => {
+            app.dumps.scope = Scope::Flipper;
+            app.settings.flipper_write = true;
+            let c = crate::flipper::cli::Conn::open(None);
+            // Espera corta al Flipper simulado para que la captura salga con datos.
+            for _ in 0..2 {
+                if let Ok(m) = c.rx.recv_timeout(Duration::from_secs(2)) {
+                    if let crate::flipper::cli::Resp::Connected(n) = m {
+                        app.dumps.fz.name = Some(n);
+                        let _ = c.tx.send(crate::flipper::cli::Req::List(crate::flipper::cli::ROOTS[0].into()));
+                    } else if let crate::flipper::cli::Resp::Listed(d, v) = m {
+                        app.dumps.fz.dir = d;
+                        app.dumps.fz.items = v;
+                    }
+                }
+            }
+            app.dumps.fz.conn = Some(c);
+        }
         _ => {}
     }
     app.dumps.focus = first(app);

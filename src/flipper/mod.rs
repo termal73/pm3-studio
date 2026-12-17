@@ -8,6 +8,7 @@
 //! Este módulo no conoce los modelos de tarjeta: las conversiones a MIFARE,
 //! Ultralight… las hace cada paquete (las LF en `crate::lf`).
 
+pub mod cli;
 pub mod nfc;
 pub mod picopass;
 pub mod rfid;

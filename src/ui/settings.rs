@@ -121,6 +121,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.label(RichText::new(tr!("learn-show-help-explain")).small().color(t.muted));
         });
         ui.add_space(12.0);
+        // Flipper Zero: solo lectura salvo que se active aquí.
+        crate::theme::card(ui, &t, |ui| {
+            ui.set_width(ui.available_width());
+            w::subheading(ui, &t, &tr!("fz-title"));
+            if ui.checkbox(&mut app.settings.flipper_write, tr!("fz-allow-write")).changed() {
+                app.settings.save();
+            }
+            ui.label(RichText::new(tr!("fz-allow-write-explain")).small().color(t.muted));
+        });
+        ui.add_space(12.0);
         super::keystore::show(app, ui);
         ui.add_space(12.0);
         crate::theme::card(ui, &t, |ui| {

@@ -500,7 +500,7 @@ impl E2e {
         // Biblioteca de volcados: vistas, búsqueda, selección y borrado.
         for theme in [ThemePref::Dark, ThemePref::Light, ThemePref::Cyber] {
             for lang in [LangPref::Es, LangPref::En] {
-                for st in ["lib-list", "lib-compact", "lib-table", "lib-grid", "lib-search", "lib-folder", "lib-bulk", "lib-delete", "lib-ql"] {
+                for st in ["lib-list", "lib-compact", "lib-table", "lib-grid", "lib-search", "lib-folder", "lib-bulk", "lib-delete", "lib-ql", "lib-flipper"] {
                     steps.push((Section::Dumps, theme, lang, st));
                 }
             }

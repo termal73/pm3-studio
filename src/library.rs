@@ -235,7 +235,7 @@ pub fn fnv64(b: &[u8]) -> u64 {
     h
 }
 
-pub const EXTS: [&str; 8] = ["bin", "eml", "json", "nfc", "mct", "dic", "trace", "picopass"];
+pub const EXTS: [&str; 9] = ["bin", "eml", "json", "nfc", "mct", "dic", "trace", "picopass", "rfid"];
 /// Límites del recorrido de carpetas (biblioteca e importación).
 pub const MAX_DEPTH: usize = 4;
 pub const MAX_FILES: usize = 5000;

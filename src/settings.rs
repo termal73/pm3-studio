@@ -32,6 +32,8 @@ pub struct Settings {
     pub learn: crate::tutorial::Progress,
     /// Biblioteca de volcados: vista, orden, agrupación y columnas.
     pub library: crate::library::Prefs,
+    /// Permitir enviar volcados al Flipper Zero (por defecto, solo lectura).
+    pub flipper_write: bool,
 }
 
 impl Default for Settings {
@@ -54,6 +56,7 @@ impl Default for Settings {
             port_override_on: false,
             port_override: String::new(),
             learn: Default::default(),
+            flipper_write: false,
             library: Default::default(),
         }
     }
