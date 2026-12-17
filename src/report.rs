@@ -235,6 +235,19 @@ pub fn from_bytes(data: &[u8], name: &str, e: Option<&Entry>, keys: bool) -> Rep
     {
         return from_mfu(&d, e, keys);
     }
+    // Ultralight/NTAG de Flipper (.nfc) o binario de `hf mfu dump`: con un modelo
+    // reconocido, el informe de páginas oculta PWD/PACK y claves.
+    let mfu = match std::str::from_utf8(data) {
+        Ok(t) if t.trim_start().starts_with("Filetype: Flipper NFC device") => crate::hf::mfu::Dump::from_flipper(t).ok(),
+        _ if lname.ends_with(".bin") && lname.contains("mfu") => crate::hf::mfu::Dump::from_bin(data).ok(),
+        _ => None,
+    };
+    if let Some(d) = mfu
+        && d.model() != crate::hf::mfu::Model::Unknown
+        && d.model().layout().pages == d.pages.len()
+    {
+        return from_mfu(&d, e, keys);
+    }
     let pv = crate::preview::of_bytes(data, &lname);
     let card = if pv.title.is_empty() { e.map(|e| e.card.clone()).unwrap_or_default() } else { pv.title.clone() };
     let mut r = Report { card: card.clone(), keys_shown: keys, rows_title: tr!("rp-bytes"), ..Default::default() };
@@ -253,9 +266,15 @@ pub fn from_bytes(data: &[u8], name: &str, e: Option<&Entry>, keys: bool) -> Rep
         }
     } else {
         r.summary.push(tr!("rp-sum-raw", card = card.as_str(), bytes = data.len()));
-        // Bytes en bruto (sin tope de la vista previa, pero acotados).
+        // Bytes en bruto (sin tope de la vista previa, pero acotados). Sin saber
+        // dónde van las claves (.dic, .picopass, iCLASS…), con claves ocultas se
+        // ocultan todos: ni el hex ni el ASCII pueden filtrarlas.
         for (i, c) in data.chunks(16).take(4096).enumerate() {
-            r.rows.push(Row { addr: format!("{:04X}", i * 16), cells: c.iter().map(|b| Cell::Byte(*b, Kind::Data)).collect(), note: String::new() });
+            let cell = |b: &u8| if keys { Cell::Byte(*b, Kind::Data) } else { Cell::Masked(Kind::Data) };
+            r.rows.push(Row { addr: format!("{:04X}", i * 16), cells: c.iter().map(cell).collect(), note: String::new() });
+        }
+        if !keys {
+            r.summary.push(tr!("rp-sum-masked"));
         }
     }
     finish(r, e)
@@ -1033,6 +1052,34 @@ mod tests {
 
     fn all(r: &Report) -> Vec<String> {
         [RFormat::Txt, RFormat::Md, RFormat::Html].iter().map(|f| String::from_utf8(render(std::slice::from_ref(r), *f)).unwrap()).collect()
+    }
+
+    #[test]
+    fn sec_report_raw_fallback_masks_keys() {
+        let nfc = ntag().to_flipper();
+        let pico = "Filetype: Flipper picopass device\nVersion: 1\nCSN: 01 02 03 04 05 06 07 08\nBlock 3: 5B 7C 62 C1 11 2F 4E 77\n";
+        let cases: [(&[u8], &str, &[&str]); 3] = [
+            (b"A0A1A2A3A4A5\nB0B1B2B3B4B5\n", "keys.dic", &["A0A1A2A3A4A5", "A0 A1 A2", "B0B1B2B3B4B5"]),
+            (nfc.as_bytes(), "tag.nfc", &["12 34 56 78", "12345678", "4Vx"]),
+            (pico.as_bytes(), "card.picopass", &["5B 7C 62 C1", "5B7C62C1", "5B7C62"]),
+        ];
+        for (data, name, secrets) in cases {
+            let e = entry("x");
+            let r = from_bytes(data, name, Some(&e), false);
+            let it = crate::datax::item(&e, &r, true);
+            let mut outs = vec![to_txt(&r), to_md(&r), to_html(std::slice::from_ref(&r))];
+            for sep in [',', ';'] {
+                outs.push(String::from_utf8(crate::datax::csv_blocks(std::slice::from_ref(&it), sep)).unwrap());
+            }
+            for o in &outs {
+                for sec in secrets {
+                    assert!(!o.contains(sec), "{name}: filtra {sec}");
+                }
+            }
+        }
+        // Con claves visibles el volcado en bruto sigue mostrándose.
+        let r = from_bytes(b"A0A1A2A3A4A5\n", "keys.dic", None, true);
+        assert!(to_txt(&r).contains("41 30"));
     }
 
     #[test]

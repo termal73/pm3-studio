@@ -158,15 +158,16 @@ pub fn to_txt(d: &Diff, a_name: &str, b_name: &str, summary_lines: &[String]) ->
     s
 }
 
-/// CSV (una fila por bloque cambiado). Los campos son hex y números: nada que
-/// una hoja de cálculo pueda tomar por fórmula.
+/// CSV (una fila por bloque cambiado). Los campos pasan por `datax::csv_field`:
+/// las celdas `--` (sin dato) empiezan por `-` y se neutralizan.
 pub fn to_csv(d: &Diff) -> String {
     let mut s = String::from("index,sector,role,a,b,changed_bytes\n");
     for r in d.rows.iter().filter(|r| !r.changed.is_empty()) {
         let role = format!("{:?}", r.role).to_lowercase();
         let sec = r.sector.map(|x| x.to_string()).unwrap_or_default();
         let ch = r.changed.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(" ");
-        s.push_str(&format!("{},{sec},{role},{},{},{ch}\n", r.index, hex(&r.a), hex(&r.b)));
+        let f = |x: &str| crate::datax::csv_field(x, ',');
+        s.push_str(&format!("{},{sec},{role},{},{},{ch}\n", r.index, f(&hex(&r.a)), f(&hex(&r.b))));
     }
     s
 }
@@ -245,6 +246,13 @@ mod tests {
 
     fn hex_s(b: &[u8]) -> String {
         b.iter().map(|x| format!("{x:02X}")).collect()
+    }
+
+    #[test]
+    fn sec_diff_csv_defuses_missing_cells() {
+        let d = Diff { rows: vec![Row { index: 0, sector: None, role: Role::Raw, a: vec![None, Some(1)], b: vec![Some(2), Some(3)], changed: vec![0] }], ..Default::default() };
+        let c = to_csv(&d);
+        assert!(c.contains(",'-- 01,"), "{c}");
     }
 
     #[test]

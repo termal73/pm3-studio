@@ -83,9 +83,10 @@ impl Batch {
 }
 
 /// Comillas solo si hace falta. Un campo que empieza por `=`, `+`, `-` o `@`
-/// se prefija con `'` para que una hoja de cálculo no lo ejecute como fórmula.
+/// se prefija con `'` para que una hoja de cálculo no lo ejecute como fórmula
+/// (también si empieza por tabulador o salto de línea).
 pub fn csv_field(s: &str) -> String {
-    let s = if s.starts_with(['=', '+', '-', '@']) && !s.chars().skip(1).all(|c| c.is_ascii_digit() || c == '.') { format!("'{s}") } else { s.to_string() };
+    let s = if s.starts_with(['\t', '\r', '\n']) || s.starts_with(['=', '+', '-', '@']) && !s.chars().skip(1).all(|c| c.is_ascii_digit() || c == '.') { format!("'{s}") } else { s.to_string() };
     if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s }
 }
 
@@ -108,6 +109,14 @@ pub fn iso_time(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sec_batch_csv_defuses_tab_cr_lf() {
+        for p in ["\tx", "\rx", "\nx", "=1+1", "@a"] {
+            assert!(csv_field(p).trim_start_matches('"').starts_with('\''), "{p:?}");
+        }
+        assert_eq!(csv_field("0057169547"), "0057169547");
+    }
 
     #[test]
     fn rows_notes_and_csv() {

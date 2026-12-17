@@ -171,9 +171,10 @@ pub fn csv_sep(l: Lang) -> char {
     }
 }
 
-/// Neutraliza fórmulas (=, +, -, @, tabulador, CR) con un apóstrofo delante.
+/// Neutraliza fórmulas (=, +, -, @, tabulador, CR, LF) con un apóstrofo delante,
+/// también si van tras espacios en blanco (incluido NBSP).
 pub fn defuse(s: &str) -> String {
-    if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() }
+    if s.starts_with(['\t', '\r', '\n']) || s.trim_start().starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() }
 }
 
 /// Campo CSV según RFC 4180, ya neutralizado.
@@ -291,7 +292,7 @@ pub fn yaml_str(s: &str) -> String {
             '\n' => o += "\\n",
             '\r' => o += "\\r",
             '\t' => o += "\\t",
-            c if (c as u32) < 0x20 || c == '\u{7F}' || c == '\u{85}' || c == '\u{2028}' || c == '\u{2029}' || c == '\u{FEFF}' => o += &format!("\\u{:04X}", c as u32),
+            c if (c as u32) < 0x20 || ('\u{7F}'..='\u{9F}').contains(&c) || c == '\u{FFFE}' || c == '\u{FFFF}' || c == '\u{2028}' || c == '\u{2029}' || c == '\u{FEFF}' => o += &format!("\\u{:04X}", c as u32),
             c => o.push(c),
         }
     }
@@ -538,8 +539,22 @@ pub(crate) mod tests {
             assert!(csv_field(p, ',').trim_start_matches('"').starts_with('\''), "{p}");
         }
         assert_eq!(csv_field("ok", ','), "ok");
+        for p in [" =1+1", "\u{A0}@x", "\n=1", "  \t-1"] {
+            assert!(csv_field(p, ',').trim_start_matches('"').starts_with('\''), "{p:?}");
+        }
+        assert_eq!(csv_field("a =b", ','), "a =b");
         assert_eq!(csv_sep(Lang::Es), ';');
         assert_eq!(csv_sep(Lang::En), ',');
+    }
+
+    #[test]
+    fn sec_yaml_str_escapes_c1_and_noncharacters() {
+        for c in ['\u{80}', '\u{8D}', '\u{9F}', '\u{FFFE}', '\u{FFFF}'] {
+            let y = yaml_str(&format!("a{c}b"));
+            assert!(!y.contains(c), "{:X}", c as u32);
+            assert!(y.contains(&format!("\\u{:04X}", c as u32)));
+        }
+        assert_eq!(yaml_str("ñ"), "\"ñ\"");
     }
 
     #[test]
