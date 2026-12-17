@@ -123,22 +123,42 @@ fn local_path(root: &Path, rel: &str) -> Result<PathBuf, Error> {
     Ok(p)
 }
 
+/// Sufijo único para temporales: proceso, hora y contador (no se reutiliza
+/// un nombre que otro pudiera haber dejado preparado en el destino).
+pub(crate) fn tmp_suffix() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    format!("{}-{nanos:x}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed))
+}
+
+/// Crea un fichero nuevo; nunca abre uno que ya exista (ni sigue un enlace simbólico).
+fn create_new(p: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new().write(true).create_new(true).open(p)
+}
+
 /// Escribe en un temporal oculto junto al destino y renombra.
 fn write_atomic(p: &Path, data: &[u8]) -> std::io::Result<()> {
     let dir = p.parent().ok_or_else(|| std::io::Error::other("no parent"))?;
     std::fs::create_dir_all(dir)?;
     let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let tmp = dir.join(format!(".{name}.pm3sync-{}", std::process::id()));
+    write_via(&dir.join(format!(".{name}.pm3sync-{}", tmp_suffix())), p, data)
+}
+
+/// Escribe `data` en `tmp` (que debe no existir) y lo renombra a `p`.
+fn write_via(tmp: &Path, p: &Path, data: &[u8]) -> std::io::Result<()> {
+    // Si el temporal ya existe no es nuestro: ni se escribe ni se borra.
+    let f = create_new(tmp)?;
     let res = (|| {
         use std::io::Write;
-        let mut f = std::fs::File::create(&tmp)?;
+        let mut f = f;
         f.write_all(data)?;
         f.sync_all()?;
         drop(f);
-        std::fs::rename(&tmp, p)
+        std::fs::rename(tmp, p)
     })();
     if res.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(tmp);
     }
     res
 }
@@ -214,10 +234,12 @@ impl Remote for Folder {
     }
     fn test(&mut self) -> Result<(), Error> {
         self.list()?;
-        let p = self.root.join(".pm3-studio-test");
-        std::fs::write(&p, b"ok")?;
+        let p = self.root.join(format!(".pm3-studio-test-{}", tmp_suffix()));
+        let mut f = create_new(&p)?;
+        let res = std::io::Write::write_all(&mut f, b"ok");
+        drop(f);
         std::fs::remove_file(&p)?;
-        Ok(())
+        Ok(res?)
     }
 }
 
@@ -403,8 +425,10 @@ pub fn summarize(actions: &[Action], local: &BTreeMap<String, LocalFile>, remote
 pub fn conflict_name(rel: &str, date: &str, n: usize) -> String {
     let (dir, file) = rel.rsplit_once('/').map_or(("", rel), |(d, f)| (d, f));
     let (stem, ext) = file.rsplit_once('.').map_or((file, ""), |(s, e)| (s, e));
-    let lower = stem.to_lowercase();
-    let cut = ["-dump", "-key"].iter().find(|t| lower.ends_with(*t)).map_or(stem.len(), |t| stem.len() - t.len());
+    // Comparación byte a byte solo en ASCII: `to_lowercase` cambia longitudes
+    // (p. ej. «\u{212A}» → «k») y el corte caería dentro de un carácter.
+    let ends = |t: &str| stem.len() >= t.len() && stem.is_char_boundary(stem.len() - t.len()) && stem.as_bytes()[stem.len() - t.len()..].eq_ignore_ascii_case(t.as_bytes());
+    let cut = ["-dump", "-key"].iter().find(|t| ends(t)).map_or(stem.len(), |t| stem.len() - t.len());
     let word = crate::tr!("sy-conflict-word");
     let tag = if n > 1 { format!(" ({word} {date} {n})") } else { format!(" ({word} {date})") };
     let name = format!("{}{tag}{}{}{ext}", &stem[..cut], &stem[cut..], if ext.is_empty() { "" } else { "." });
@@ -538,7 +562,10 @@ pub fn run(remote: &mut dyn Remote, paths: &Paths, index: &Library, state_path: 
     for k in &clash {
         rmap.remove(k);
     }
-    let actions = plan(&local, &rmap, &state);
+    let mut actions = plan(&local, &rmap, &state);
+    if truncated {
+        drop_unscanned(&mut actions, &local, &paths.dumps);
+    }
     let summary = summarize(&actions, &local, &rmap);
     let mut rep = Report { summary, truncated, ..Default::default() };
     rep.failed.extend(clash.into_iter().map(|k| (k, crate::tr!("sy-err-case"))));
@@ -585,7 +612,7 @@ pub fn run(remote: &mut dyn Remote, paths: &Paths, index: &Library, state_path: 
     if remote_index.as_ref().is_some_and(|f| f.size <= MAX_FILE_BYTES) {
         rindex = serde_json::from_slice(&remote.get(INDEX)?).unwrap_or_default();
     }
-    sanitize_index(&mut rindex);
+    sanitize_index(&mut rindex, now);
     let mut lindex = bk::portable_index(index, root);
     for e in &mut lindex.entries {
         e.path = PathBuf::from(format!("{DUMPS}{}", e.path.to_string_lossy().replace('\\', "/")));
@@ -615,8 +642,19 @@ pub fn run(remote: &mut dyn Remote, paths: &Paths, index: &Library, state_path: 
     Ok(rep)
 }
 
+/// Con el árbol local truncado, lo que no se recorrió no se sabe si existe:
+/// no se borra allí ni se pisa aquí un fichero local que sí está.
+fn drop_unscanned(actions: &mut Vec<Action>, local: &BTreeMap<String, LocalFile>, root: &Path) {
+    actions.retain(|a| match a {
+        Action::Download(k) | Action::TrashRemote(k) if !local.contains_key(k) => {
+            !local_path(root, k.strip_prefix(DUMPS).unwrap_or(k)).is_ok_and(|p| p.symlink_metadata().is_ok())
+        }
+        _ => true,
+    });
+}
+
 /// El índice remoto es entrada no fiable: rutas validadas, textos recortados.
-fn sanitize_index(l: &mut Library) {
+fn sanitize_index(l: &mut Library, now: u64) {
     l.entries.retain(|e| {
         let p = e.path.to_string_lossy();
         p.starts_with(DUMPS) && bk::safe_rel(&p).is_ok()
@@ -638,6 +676,11 @@ fn sanitize_index(l: &mut Library) {
         e.tags.iter_mut().for_each(|t| clip(t, 64));
     }
     l.log.truncate(crate::activity::MAX_EVENTS);
+    // Sucesos con el mismo filtro que los locales y sin fechas del futuro.
+    for ev in &mut l.log {
+        ev.name = crate::activity::clean_name(&ev.name);
+        ev.ts = ev.ts.min(now.saturating_add(86400));
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -714,6 +757,8 @@ pub struct Prefs {
     pub enabled: bool,
     pub kind: Kind,
     pub folder: Option<PathBuf>,
+    /// Nunca se guarda con credenciales dentro (`usuario:contraseña@`).
+    #[serde(serialize_with = "ser_url")]
     pub url: String,
     pub user: String,
     /// Permite `http://` (sin cifrar) tras un aviso explícito.
@@ -726,6 +771,10 @@ pub struct Prefs {
     pub every_min: u32,
     /// Última sincronización correcta (segundos UNIX).
     pub last: u64,
+}
+
+fn ser_url<S: serde::Serializer>(url: &str, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&webdav::strip_userinfo(url))
 }
 
 impl Default for Prefs {

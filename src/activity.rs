@@ -50,9 +50,14 @@ pub struct Event {
     pub name: String,
 }
 
+/// Nombre de un suceso: sin caracteres de control y recortado.
+pub fn clean_name(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control()).take(80).collect()
+}
+
 /// Añade un suceso al registro, con tope y sin caracteres de control.
 pub fn push(log: &mut Vec<Event>, ts: u64, kind: Kind, name: &str) {
-    let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+    let name = clean_name(name);
     log.push(Event { ts, kind, name });
     if log.len() > MAX_EVENTS {
         let extra = log.len() - MAX_EVENTS;

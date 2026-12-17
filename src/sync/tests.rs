@@ -395,3 +395,137 @@ fn webdav_end_to_end_with_mock_server() {
     drop(s);
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn sec_sync_tmp_existing_not_truncated() {
+    let base = tmp("sec-tmp");
+    // Un temporal ya presente (de otro, o preparado) ni se pisa ni se borra.
+    let planted = base.join(".x.bin.pm3sync-planted");
+    std::fs::write(&planted, b"keep").unwrap();
+    assert!(write_via(&planted, &base.join("x.bin"), b"new").is_err());
+    assert_eq!(std::fs::read(&planted).unwrap(), b"keep");
+    assert!(!base.join("x.bin").exists());
+    // La escritura normal usa un nombre nuevo y no deja temporales.
+    write_atomic(&base.join("x.bin"), b"new").unwrap();
+    assert_eq!(std::fs::read(base.join("x.bin")).unwrap(), b"new");
+    let names: Vec<String> = std::fs::read_dir(&base).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    // La prueba de la carpeta no usa un nombre fijo que pueda estar preparado.
+    std::fs::write(base.join(".pm3-studio-test"), b"keep").unwrap();
+    Folder { root: base.clone() }.test().unwrap();
+    assert_eq!(std::fs::read(base.join(".pm3-studio-test")).unwrap(), b"keep");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[cfg(unix)]
+#[test]
+fn sec_sync_tmp_symlink_not_followed() {
+    let base = tmp("sec-symlink");
+    let outside = base.join("outside.txt");
+    std::fs::write(&outside, b"original").unwrap();
+    let share = base.join("share");
+    std::fs::create_dir_all(&share).unwrap();
+    let link = share.join(".x.bin.pm3sync-planted");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    assert!(write_via(&link, &share.join("x.bin"), b"evil").is_err());
+    assert_eq!(std::fs::read(&outside).unwrap(), b"original");
+    assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn sec_sync_conflict_name_non_ascii_suffix_no_panic() {
+    crate::i18n::set_lang(crate::i18n::Lang::Es);
+    // «\u{212A}» (signo Kelvin) se pasa a minúscula como «k»: no es el sufijo `-key`.
+    assert_eq!(conflict_name("dumps/X-\u{212A}ey.bin", "2026-12-17", 1), "dumps/X-\u{212A}ey (conflicto 2026-12-17).bin");
+    assert_eq!(conflict_name("dumps/\u{212A}", "2026-12-17", 1), "dumps/\u{212A} (conflicto 2026-12-17)");
+    assert_eq!(conflict_name("dumps/X-DUMP.bin", "2026-12-17", 1), "dumps/X (conflicto 2026-12-17)-DUMP.bin");
+}
+
+/// Servidor que responde siempre con `code` (loopback).
+fn fixed_status(code: u16) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let Ok(mut s) = conn else { continue };
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut len = 0usize;
+            loop {
+                let mut l = String::new();
+                if r.read_line(&mut l).unwrap_or(0) == 0 || l.trim().is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = l.split_once(':')
+                    && k.trim().eq_ignore_ascii_case("content-length")
+                {
+                    len = v.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0u8; len];
+            let _ = std::io::Read::read_exact(&mut r, &mut body);
+            let _ = write!(s, "HTTP/1.1 {code} X\r\nLocation: http://127.0.0.1:1/elsewhere\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+        }
+    });
+    format!("http://{addr}/dav")
+}
+
+#[test]
+fn sec_webdav_requires_expected_status() {
+    // Sin redirecciones, un 3xx no es un éxito.
+    let mut d = WebDav::new(&fixed_status(302), "ana", Some("pw".into()), true).unwrap();
+    assert!(matches!(d.get("x.bin"), Err(Error::Http(302))));
+    assert!(matches!(d.put("x.bin", b"x"), Err(Error::Http(302))));
+    assert!(matches!(d.put("dumps/x.bin", b"x"), Err(Error::Http(302))));
+    assert!(matches!(d.rename("a.bin", "b.bin"), Err(Error::Http(302))));
+    assert!(matches!(d.test(), Err(Error::Http(302))));
+    // 200 vale para GET y PUT, pero no para MOVE (201/204) ni MKCOL (201).
+    let mut d = WebDav::new(&fixed_status(200), "ana", Some("pw".into()), true).unwrap();
+    assert_eq!(d.get("x.bin").unwrap(), b"ok");
+    assert!(matches!(d.put("x.bin", b"x"), Err(Error::Http(200))));
+    assert!(matches!(d.put("dumps/x.bin", b"x"), Err(Error::Http(200))));
+}
+
+#[test]
+fn sec_sync_truncated_scan_keeps_unscanned() {
+    let base = tmp("sec-trunc");
+    std::fs::write(base.join("unscanned.bin"), b"local").unwrap();
+    let mut local = BTreeMap::new();
+    local.insert("dumps/scanned.bin".to_string(), lf("aa"));
+    let all = vec![
+        Action::Download("dumps/unscanned.bin".into()),
+        Action::TrashRemote("dumps/unscanned.bin".into()),
+        Action::Download("dumps/scanned.bin".into()),
+        Action::Download("dumps/new.bin".into()),
+        Action::TrashRemote("dumps/gone.bin".into()),
+        Action::Upload("dumps/scanned.bin".into()),
+    ];
+    let mut acts = all.clone();
+    drop_unscanned(&mut acts, &local, &base);
+    assert_eq!(acts, all[2..]);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn sec_sync_sanitize_remote_activity() {
+    let now = 1_800_000_000;
+    let mut l = Library::default();
+    l.log.push(crate::activity::Event { ts: u64::MAX, kind: crate::activity::Kind::Added, name: format!("\u{1b}[31mrojo\r\n{}", "x".repeat(500)) });
+    sanitize_index(&mut l, now);
+    let ev = &l.log[0];
+    assert!(!ev.name.chars().any(char::is_control), "{:?}", ev.name);
+    assert_eq!(ev.name.chars().count(), 80);
+    assert!(ev.name.starts_with("[31mrojo"));
+    assert!(ev.ts <= now + 86400);
+}
+
+#[test]
+fn sec_sync_url_userinfo_not_persisted() {
+    assert_eq!(webdav::strip_userinfo("https://ana:s3cr3t@nas:5006/dav"), "https://nas:5006/dav");
+    assert_eq!(webdav::strip_userinfo("https://a@b:c@nas/x@y"), "https://nas/x@y");
+    assert_eq!(webdav::strip_userinfo("https://nas/x@y"), "https://nas/x@y");
+    assert_eq!(webdav::strip_userinfo("nas"), "nas");
+    let p = Prefs { kind: Kind::WebDav, url: "https://ana:s3cr3t@nas/dav".into(), ..Default::default() };
+    let json = serde_json::to_string(&p).unwrap();
+    assert!(!json.contains("s3cr3t") && json.contains("https://nas/dav"), "{json}");
+}

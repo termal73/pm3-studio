@@ -44,6 +44,12 @@ impl SyncUi {
         self.pw.replace_range(.., &"\0".repeat(self.pw.len()));
         self.pw.clear();
     }
+    /// Destino nuevo: la contraseña de la sesión era para el anterior.
+    fn target_changed(&mut self) {
+        self.test = None;
+        self.session = None;
+        self.clear_pw();
+    }
 }
 
 fn err_text(e: &sy::Error) -> String {
@@ -302,7 +308,7 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context) {
     });
     if app.settings.sync.target_id() != id_before {
         // Destino nuevo: su estado empieza de cero (con vista previa) y el resultado de la prueba ya no vale.
-        app.sync.test = None;
+        app.sync.target_changed();
         app.settings.sync.last = 0;
         app.settings.sync.remember = app.settings.sync.remember && sy::keyring_get(&app.settings.sync.target_id()).is_some();
     }
@@ -514,7 +520,7 @@ pub fn settings_card(app: &mut App, ui: &mut egui::Ui) {
     let p = &app.settings.sync;
     let target = match p.kind {
         Kind::Folder => p.folder.as_ref().map(|d| crate::platform::shown(&d.display().to_string())),
-        Kind::WebDav => (!p.url.trim().is_empty()).then(|| p.url.trim().to_string()),
+        Kind::WebDav => (!p.url.trim().is_empty()).then(|| sy::webdav::strip_userinfo(p.url.trim())),
     };
     let status = if !p.enabled { tr!("sy-off") } else if !p.configured() { tr!("sy-not-configured") } else { last_text(p.last, crate::builds::now_secs()) };
     ui.label(RichText::new(tr!("sy-body")).small().color(t.muted));
@@ -574,5 +580,17 @@ pub fn e2e_state(app: &mut App, state: &str) {
             p.last = crate::builds::now_secs() - 180;
             s.conflicts = vec![("Portal-dump.bin".into(), "Portal (conflicto 2026-12-17)-dump.bin".into())]; // i18n-ok: nombres de ejemplo
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sec_sync_target_change_forgets_session_password() {
+        let mut s = SyncUi { pw: "s3cr3t".into(), session: Some(SecretString::from("s3cr3t")), test: Some(Ok(())), ..Default::default() };
+        s.target_changed();
+        assert!(s.session.is_none() && s.pw.is_empty() && s.test.is_none());
     }
 }

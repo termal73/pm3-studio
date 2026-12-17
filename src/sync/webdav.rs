@@ -15,6 +15,8 @@ pub const MAX_PROPFIND_BYTES: u64 = 8 * 1024 * 1024;
 /// Tope de carpetas recorridas.
 const MAX_DIRS: usize = 2000;
 const MAX_XML_DEPTH: usize = 64;
+/// Respuestas válidas a un PUT.
+const PUT_OK: &[u16] = &[200, 201, 204];
 
 /// URL troceada: `https://nas:5006/pm3/` → ("https", "nas:5006", "/pm3/").
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +50,16 @@ pub fn parse_url(url: &str, allow_http: bool) -> Result<Url, Error> {
         base.push('/');
     }
     Ok(Url { scheme, authority: authority.to_string(), base })
+}
+
+/// Quita `usuario:contraseña@` de la URL (no se guarda en los ajustes ni se muestra).
+pub fn strip_userinfo(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else { return url.to_string() };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    match rest[..end].rfind('@') {
+        Some(at) => format!("{scheme}://{}", &rest[at + 1..]),
+        None => url.to_string(),
+    }
 }
 
 pub(crate) fn pct_encode(s: &str) -> String {
@@ -246,6 +258,13 @@ impl WebDav {
         r.send_bytes(body).map_err(map_err)
     }
 
+    /// Como `send`, pero solo acepta los códigos `ok`: sin redirecciones, un
+    /// 3xx llega como respuesta normal y no significa que se hiciera nada.
+    fn send_ok(r: ureq::Request, body: &[u8], ok: &[u16]) -> Result<ureq::Response, Error> {
+        let resp = Self::send(r, body)?;
+        if ok.contains(&resp.status()) { Ok(resp) } else { Err(Error::Http(resp.status())) }
+    }
+
     fn propfind(&self, rel: &str, depth: &str) -> Result<Vec<Prop>, Error> {
         let r = self.req("PROPFIND", rel).set("Depth", depth).set("Content-Type", "application/xml; charset=utf-8");
         let resp = Self::send(r, PROPFIND_BODY.as_bytes())?;
@@ -288,7 +307,7 @@ impl WebDav {
             if self.made.contains(&acc) {
                 continue;
             }
-            match Self::send(self.req("MKCOL", &acc), &[]) {
+            match Self::send_ok(self.req("MKCOL", &acc), &[], &[201]) {
                 Ok(_) | Err(Error::Http(405)) => {}
                 Err(e) => return Err(e),
             }
@@ -299,7 +318,7 @@ impl WebDav {
 
     fn mv(&self, from: &str, to: &str, overwrite: bool) -> Result<(), Error> {
         let r = self.req("MOVE", from).set("Destination", &self.full(to)).set("Overwrite", if overwrite { "T" } else { "F" });
-        Self::send(r, &[]).map(|_| ())
+        Self::send_ok(r, &[], &[201, 204]).map(|_| ())
     }
 }
 
@@ -352,7 +371,7 @@ impl super::Remote for WebDav {
 
     fn get(&mut self, rel: &str) -> Result<Vec<u8>, Error> {
         check_rel(rel)?;
-        let resp = Self::send(self.req("GET", rel), &[])?;
+        let resp = Self::send_ok(self.req("GET", rel), &[], &[200])?;
         if resp.header("Content-Length").and_then(|v| v.parse::<u64>().ok()).is_some_and(|n| n > MAX_FILE_BYTES) {
             return Err(Error::TooBig(rel.to_string()));
         }
@@ -369,9 +388,9 @@ impl super::Remote for WebDav {
         self.mkcols(parent(rel))?;
         let name = rel.rsplit('/').next().unwrap_or(rel);
         let dir = parent(rel);
-        let tmp_name = format!(".{name}.pm3sync-{}", std::process::id());
+        let tmp_name = format!(".{name}.pm3sync-{}", super::tmp_suffix());
         let tmp = if dir.is_empty() { tmp_name } else { format!("{dir}/{tmp_name}") };
-        Self::send(self.req("PUT", &tmp).set("Content-Type", "application/octet-stream"), data)?;
+        Self::send_ok(self.req("PUT", &tmp).set("Content-Type", "application/octet-stream"), data, PUT_OK)?;
         if let Err(e) = self.mv(&tmp, rel, true) {
             let _ = Self::send(self.req("DELETE", &tmp), &[]);
             return Err(e);
@@ -395,8 +414,8 @@ impl super::Remote for WebDav {
 
     fn test(&mut self) -> Result<(), Error> {
         self.propfind("", "0")?;
-        let probe = ".pm3-studio-test";
-        Self::send(self.req("PUT", probe), b"ok")?;
-        Self::send(self.req("DELETE", probe), &[]).map(|_| ())
+        let probe = format!(".pm3-studio-test-{}", super::tmp_suffix());
+        Self::send_ok(self.req("PUT", &probe), b"ok", PUT_OK)?;
+        Self::send_ok(self.req("DELETE", &probe), &[], &[200, 202, 204]).map(|_| ())
     }
 }
