@@ -980,13 +980,18 @@ sy-pw-ready = Password available
 sy-remember = Remember the password in the system credential store
 sy-remember-tip = Otherwise it's asked once per session and automatic sync waits until you type it.
 sy-enc = Encrypt files on the NAS (age)
-sy-enc-tip = Dumps and the index are stored encrypted on the target; on this computer they stay in clear. A target that already had clear files is encrypted on the next sync (the originals go to .pm3-trash).
+sy-enc-tip = Dumps and the index are stored encrypted on the target; on this computer they stay in clear. A target that already had clear files is encrypted on the next sync and the clear originals are deleted. File names (with their folders) and their approximate size are still visible on the NAS.
 sy-enc-phrase = Passphrase (the same on every computer). It is only stored in the system credential store.
 sy-enc-saved = Passphrase saved in the system
 sy-enc-pass = Passphrase
 sy-enc-mismatch = The passphrases do not match.
 sy-enc-save = Save the passphrase in the system
 sy-enc-warn = Without the passphrase, what is on the NAS cannot be recovered. Keep it in your password manager too.
+sy-enc-migrated = { $n } { $n ->
+    [one] file
+   *[other] files
+} on the NAS were encrypted and the clear originals deleted. NAS snapshots or the network recycle bin may still keep old clear copies: check them.
+sy-notice-hide = Got it
 sy-pw-first = Type the password first.
 sy-http-warn = http:// is not encrypted: the password and the dumps travel in clear over the network.
 sy-http-allow = I understand the risk, allow http:// on this network
@@ -1047,6 +1052,8 @@ sy-err-badphrase = The passphrase does not open the encrypted files on the NAS. 
 sy-err-nokey = The NAS has encrypted files but their key (pm3-studio-key.age) is missing. Nothing was changed.
 sy-err-damaged = Could not decrypt (damaged or from another key): { $file }
 sy-err-remote-enc = The target is encrypted. Turn on "Encrypt files on the NAS" with the same passphrase (nothing was changed).
+sy-err-foreign = clear file on an encrypted target: not created by this computer, not downloaded or touched (check it on the NAS)
+sy-err-index = The NAS index (library.json) cannot be read (damaged or from a newer version of the app). It was not overwritten; update the app or check it.
 
 # Share by link
 sh-share = Share

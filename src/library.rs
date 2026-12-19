@@ -172,13 +172,26 @@ pub fn known_places(entries: &[Entry]) -> Vec<Location> {
 }
 
 /// Estado de trabajo de un volcado (columnas del tablero).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
 pub enum Status {
     #[default]
     Analyze,
     NeedKeys,
     Ready,
     Cloned,
+}
+
+/// Un estado que no se conoce (de una versión más nueva) se lee como el de
+/// por defecto: el índice (local o del NAS) se sigue leyendo en vez de fallar entero.
+impl<'de> Deserialize<'de> for Status {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(match String::deserialize(d)?.as_str() {
+            "NeedKeys" => Status::NeedKeys,
+            "Ready" => Status::Ready,
+            "Cloned" => Status::Cloned,
+            _ => Status::Analyze,
+        })
+    }
 }
 
 impl Status {

@@ -672,11 +672,13 @@ fn crypt_migrates_plain_remote_and_dedupes_on_plaintext() {
     let pv = sync(&a, &mut crypt_folder(&nas, "frase"), Mode::Preview);
     assert_eq!(pv.summary, Summary::default());
     assert_eq!(remote_files(&nas).len(), 3);
-    // La siguiente sincronización lo cifra todo; los originales van a la papelera.
+    // La siguiente sincronización lo cifra todo y borra los originales en claro
+    // (ni en la papelera del destino quedan).
     let r = sync(&a, &mut crypt_folder(&nas, "frase"), Mode::Auto);
     assert!(r.applied && r.failed.is_empty(), "{:?}", r.failed);
+    assert_eq!(r.migrated, 3);
     assert_eq!(remote_files(&nas), ["dumps/sub/X-dump.bin.age", "dumps/y.bin.age", "library.json.age", crypt::KEY_FILE]);
-    assert!(nas.join(REMOTE_TRASH).is_dir());
+    assert!(bk::walk(&nas).0.iter().all(|p| p.extension().is_some_and(|e| e == "age")), "nada en claro en el NAS");
     // Sin cambios locales: nada que subir ni conflictos (las huellas son del contenido en claro).
     let r = sync(&a, &mut crypt_folder(&nas, "frase"), Mode::Auto);
     assert_eq!((r.summary.up, r.summary.conflicts), (0, 0));
@@ -697,6 +699,93 @@ fn crypt_migrates_plain_remote_and_dedupes_on_plaintext() {
     assert!(r.failed.iter().any(|(f, _)| f == "dumps/y.bin"), "{:?}", r.failed);
     assert_eq!(std::fs::read(b.paths.dumps.join("y.bin")).unwrap(), b"y");
     assert!(nas.join("dumps/z.bin.age").exists());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn sec_crypt_rejects_plain_injected_after_key() {
+    crate::i18n::set_lang(crate::i18n::Lang::Es);
+    let base = tmp("crypt-inject");
+    let nas = base.join("nas");
+    std::fs::create_dir_all(&nas).unwrap();
+    let a = machine(&base, "a");
+    std::fs::write(a.paths.dumps.join("mio-dump.bin"), [5u8; 1024]).unwrap();
+    assert!(sync(&a, &mut Folder { root: nas.clone() }, Mode::Confirmed(0)).applied);
+    // Otro equipo activa el cifrado antes y deja la clave; luego alguien con
+    // escritura en el NAS (sin la frase) mete un volcado en claro.
+    crypt_folder(&nas, "frase").put("dumps/otro.bin", b"de B").unwrap();
+    std::fs::write(nas.join("dumps/falso.bin"), b"forjado").unwrap();
+    // A termina su migración (sus ficheros en claro los conoce) y rechaza el ajeno.
+    let r = sync(&a, &mut crypt_folder(&nas, "frase"), Mode::Confirmed(0));
+    assert!(r.applied, "{r:?}");
+    assert!(r.failed.iter().any(|(f, e)| f == "dumps/falso.bin" && e.contains("claro")), "{:?}", r.failed);
+    assert!(!a.paths.dumps.join("falso.bin").exists(), "lo forjado no baja");
+    assert_eq!(std::fs::read(a.paths.dumps.join("mio-dump.bin")).unwrap(), [5u8; 1024], "lo propio no se aparta");
+    assert_eq!(std::fs::read(a.paths.dumps.join("otro.bin")).unwrap(), b"de B");
+    assert!(nas.join("dumps/mio-dump.bin.age").exists() && !nas.join("dumps/mio-dump.bin").exists());
+    assert_eq!(std::fs::read(nas.join("dumps/falso.bin")).unwrap(), b"forjado", "no se toca");
+    // Un índice en claro junto al cifrado no se lee nunca: se borra.
+    std::fs::write(nas.join(INDEX), b"{\"entries\":[]}").unwrap();
+    let r = sync(&a, &mut crypt_folder(&nas, "frase"), Mode::Confirmed(0));
+    assert!(r.applied && !nas.join(INDEX).exists(), "{r:?}");
+    assert!(r.index.unwrap().entries.iter().any(|e| e.path.ends_with("mio-dump.bin")));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn sec_crypt_key_race_never_overwrites() {
+    let base = tmp("crypt-race");
+    let nas = base.join("nas");
+    std::fs::create_dir_all(&nas).unwrap();
+    // Los dos ven el destino sin clave; B la crea primero.
+    let (mut ca, mut cb) = (crypt_folder(&nas, "frase"), crypt_folder(&nas, "frase"));
+    ca.list().unwrap();
+    cb.list().unwrap();
+    cb.put("dumps/b.bin", b"B").unwrap();
+    let key = std::fs::read(nas.join(crypt::KEY_FILE)).unwrap();
+    ca.put("dumps/a.bin", b"A").unwrap();
+    assert_eq!(std::fs::read(nas.join(crypt::KEY_FILE)).unwrap(), key, "la clave de B no se pisa");
+    let mut c = crypt_folder(&nas, "frase");
+    c.list().unwrap();
+    assert_eq!((c.get("dumps/a.bin").unwrap(), c.get("dumps/b.bin").unwrap()), (b"A".to_vec(), b"B".to_vec()));
+    assert!(!Folder { root: nas.clone() }.put_new(crypt::KEY_FILE, b"x").unwrap());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn sec_crypt_upload_over_cap_rejected() {
+    let base = tmp("crypt-cap");
+    let mut c = crypt_folder(&base, "frase");
+    c.list().unwrap();
+    let r = c.put("dumps/big.bin", &vec![0u8; MAX_FILE_BYTES as usize]);
+    assert!(matches!(r, Err(Error::TooBig(_))), "{r:?}");
+    assert!(!base.join("dumps/big.bin.age").exists());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn sec_sync_unreadable_remote_index_not_overwritten() {
+    let base = tmp("bad-index");
+    let nas = base.join("nas");
+    std::fs::create_dir_all(&nas).unwrap();
+    let a = machine(&base, "a");
+    std::fs::write(a.paths.dumps.join("x-dump.bin"), [7u8; 1024]).unwrap();
+    assert!(sync(&a, &mut Folder { root: nas.clone() }, Mode::Confirmed(0)).applied);
+    // Un estado de una versión más nueva se lee (como el de por defecto).
+    let idx = std::fs::read_to_string(nas.join(INDEX)).unwrap();
+    let newer = idx.replace("\"Analyze\"", "\"Archived\"");
+    assert_ne!(idx, newer);
+    std::fs::write(nas.join(INDEX), &newer).unwrap();
+    std::fs::write(a.paths.dumps.join("y.bin"), b"y").unwrap();
+    let r = sync(&a, &mut Folder { root: nas.clone() }, Mode::Confirmed(0));
+    assert!(r.applied && r.index.unwrap().entries.len() == 1);
+    // Ilegible: error, y el índice remoto se queda como estaba.
+    std::fs::write(nas.join(INDEX), b"{ roto").unwrap();
+    let mut lib = Library::default();
+    lib.refresh(&a.paths.dumps);
+    let r = run(&mut Folder { root: nas.clone() }, &a.paths, &lib, &a.state, &a.trash, Mode::Confirmed(0), 1_800_000_000);
+    assert!(matches!(r, Err(Error::BadIndex)), "{r:?}");
+    assert_eq!(std::fs::read(nas.join(INDEX)).unwrap(), b"{ roto");
     let _ = std::fs::remove_dir_all(&base);
 }
 

@@ -61,6 +61,8 @@ pub enum Error {
     CryptDamaged(String),
     /// Cifrado desactivado y el destino está cifrado.
     RemoteEncrypted,
+    /// El índice del destino no se puede leer (dañado o de una versión más nueva).
+    BadIndex,
 }
 
 impl Error {
@@ -80,6 +82,7 @@ impl Error {
             Error::CryptKeyMissing => "sy-err-nokey",
             Error::CryptDamaged(_) => "sy-err-damaged",
             Error::RemoteEncrypted => "sy-err-remote-enc",
+            Error::BadIndex => "sy-err-index",
         }
     }
 }
@@ -116,9 +119,26 @@ pub trait Remote {
     fn encrypted(&self) -> bool {
         false
     }
-    /// Destino cifrado con ficheros en claro de antes: los cifra y aparta el
-    /// original a la papelera. Solo se llama cuando la sincronización se aplica.
-    fn migrate(&mut self, _stamp: &str) -> Result<usize, Error> {
+    /// Borra un fichero (sin papelera). Solo para originales en claro ya
+    /// cifrados y para limpiar una subida que no llegó a compartirse.
+    fn delete(&mut self, rel: &str) -> Result<(), Error> {
+        Err(Error::UnsafePath(rel.to_string()))
+    }
+    /// Crea `rel` solo si no existe. `Ok(false)`: ya existía (no se toca).
+    fn put_new(&mut self, rel: &str, _data: &[u8]) -> Result<bool, Error> {
+        Err(Error::UnsafePath(rel.to_string()))
+    }
+    /// Ficheros en claro que se conocen del último sincronizado (ruta, tamaño,
+    /// sello): con el destino ya cifrado, son los únicos en claro que se aceptan.
+    fn trust_plain(&mut self, _known: BTreeSet<(String, u64, String)>) {}
+    /// Ficheros en claro rechazados en el último listado (destino ya cifrado).
+    fn foreign(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Destino cifrado con ficheros en claro de antes: los cifra, comprueba la
+    /// copia cifrada y borra el original. Solo se llama cuando la sincronización
+    /// se aplica. Devuelve cuántos originales en claro se borraron.
+    fn migrate(&mut self) -> Result<usize, Error> {
         Ok(0)
     }
 }
@@ -257,6 +277,25 @@ impl Remote for Folder {
         let b = self.root.join(REMOTE_TRASH).join(stamp).join(check_rel(rel)?);
         std::fs::create_dir_all(b.parent().unwrap_or(&self.root))?;
         Ok(std::fs::rename(a, b)?)
+    }
+    fn delete(&mut self, rel: &str) -> Result<(), Error> {
+        Ok(std::fs::remove_file(local_path(&self.root, rel)?)?)
+    }
+    fn put_new(&mut self, rel: &str, data: &[u8]) -> Result<bool, Error> {
+        let p = local_path(&self.root, rel)?;
+        std::fs::create_dir_all(p.parent().unwrap_or(&self.root))?;
+        let mut f = match create_new(&p) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
+            Err(e) => return Err(e.into()),
+        };
+        let res = std::io::Write::write_all(&mut f, data).and_then(|_| f.sync_all());
+        drop(f);
+        if let Err(e) = res {
+            let _ = std::fs::remove_file(&p);
+            return Err(e.into());
+        }
+        Ok(true)
     }
     fn test(&mut self) -> Result<(), Error> {
         self.list()?;
@@ -556,6 +595,8 @@ pub struct Report {
     pub truncated: bool,
     /// Ficheros que fallaron (el resto sí se sincronizó); se reintentan la próxima vez.
     pub failed: Vec<(String, String)>,
+    /// Originales en claro del destino que se cifraron y se borraron.
+    pub migrated: usize,
 }
 
 /// `AAAA-MM-DD` en hora local.
@@ -579,7 +620,11 @@ fn free_conflict(rel: &str, date: &str, taken: &dyn Fn(&str) -> bool) -> String 
 pub fn run(remote: &mut dyn Remote, paths: &Paths, index: &Library, state_path: &Path, trash: &Trash, mode: Mode, now: u64) -> Result<Report, Error> {
     let mut state = State::load(state_path);
     let (local, truncated) = scan_local(&paths.dumps, &state)?;
+    if remote.encrypted() {
+        remote.trust_plain(state.files.iter().map(|(k, f)| (k.clone(), f.size, f.stamp.clone())).collect());
+    }
     let listed = remote.list()?;
+    let foreign = remote.foreign();
     // Sin cifrado, un destino cifrado no se toca (se bajarían ficheros ilegibles).
     if !remote.encrypted() && listed.iter().any(|f| crypt::is_encrypted_name(&f.rel)) {
         return Err(Error::RemoteEncrypted);
@@ -607,6 +652,7 @@ pub fn run(remote: &mut dyn Remote, paths: &Paths, index: &Library, state_path: 
     }
     let mut rep = Report { summary, truncated, ..Default::default() };
     rep.failed.extend(clash.into_iter().map(|k| (k, crate::tr!("sy-err-case"))));
+    rep.failed.extend(foreign.into_iter().map(|k| (k, crate::tr!("sy-err-foreign"))));
     let first = state.files.is_empty() && state.last == 0;
     let confirm = match mode {
         Mode::Preview => true,
@@ -621,7 +667,7 @@ pub fn run(remote: &mut dyn Remote, paths: &Paths, index: &Library, state_path: 
     let stamp = format!("{day}-{now}");
     let root = &paths.dumps;
     let mut taken: BTreeSet<String> = local.keys().chain(rmap.keys()).cloned().collect();
-    remote.migrate(&stamp)?;
+    rep.migrated = remote.migrate()?;
     for a in &actions {
         let r = apply(a, remote, root, &local, &mut state, trash, &stamp, &day, &mut taken, &mut rep.conflicts);
         if let Err(e) = r {
@@ -649,7 +695,14 @@ pub fn run(remote: &mut dyn Remote, paths: &Paths, index: &Library, state_path: 
     // Índice.
     let mut rindex = Library::default();
     if remote_index.as_ref().is_some_and(|f| f.size <= MAX_FILE_BYTES) {
-        rindex = serde_json::from_slice(&remote.get(INDEX)?).unwrap_or_default();
+        // Ilegible (dañado o de una versión más nueva): no se pisa con uno vacío.
+        match serde_json::from_slice(&remote.get(INDEX)?) {
+            Ok(l) => rindex = l,
+            Err(_) => {
+                state.save(state_path)?;
+                return Err(Error::BadIndex);
+            }
+        }
     }
     sanitize_index(&mut rindex, now);
     let mut lindex = bk::portable_index(index, root);
@@ -861,7 +914,8 @@ impl Prefs {
         let pass = crypt::keyring_get(&self.target_id()).ok_or(Error::NeedPassphrase)?;
         Ok(Box::new(crypt::Crypt::new(inner, pass)))
     }
-    fn open_plain(&self, password: Option<&str>) -> Result<Box<dyn Remote + Send>, Error> {
+    /// Abre el destino sin cifrado (enlaces de DSM: quien descarga necesita el fichero en claro).
+    pub fn open_plain(&self, password: Option<&str>) -> Result<Box<dyn Remote + Send>, Error> {
         match self.kind {
             Kind::Folder => Ok(Box::new(Folder { root: self.folder.clone().ok_or(Error::NotConfigured)? })),
             Kind::WebDav => {

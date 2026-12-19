@@ -35,6 +35,8 @@ pub struct SyncUi {
     pub error: Option<String>,
     /// (original, copia en conflicto) relativas a la carpeta de volcados.
     pub conflicts: Vec<(String, String)>,
+    /// Aviso informativo hasta que se oculta (p. ej. tras cifrar un destino en claro).
+    pub notice: Option<String>,
     next_try: u64,
     started: bool,
     /// Contraseña de DSM mientras se escribe (va directa al almacén del sistema).
@@ -157,6 +159,13 @@ pub fn menu(app: &mut App, ui: &mut egui::Ui) {
         }
         if let Some(e) = &app.sync.error {
             ui.label(RichText::new(e).small().color(t.warning));
+        }
+        if let Some(n) = &app.sync.notice {
+            ui.add_space(4.0);
+            ui.label(RichText::new(format!("{}  {n}", ic::INFO)).small());
+            if ui.small_button(tr!("sy-notice-hide")).clicked() {
+                app.sync.notice = None;
+            }
         }
         if !app.sync.conflicts.is_empty() {
             ui.add_space(6.0);
@@ -581,6 +590,12 @@ fn handle(app: &mut App, job: Job) {
             app.settings.sync.last = crate::builds::now_secs();
             app.settings.save();
             app.sync.preview = None;
+            if rep.migrated > 0 {
+                // Una sola vez: solo la sincronización que cifra un destino en claro lo dice.
+                let n = tr!("sy-enc-migrated", n = rep.migrated);
+                app.toast(n.clone(), ToastKind::Info);
+                app.sync.notice = Some(n);
+            }
             for c in rep.conflicts {
                 if !app.sync.conflicts.contains(&c) {
                     app.sync.conflicts.push(c);

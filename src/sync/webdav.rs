@@ -412,6 +412,29 @@ impl super::Remote for WebDav {
         self.mv(rel, &to, false)
     }
 
+    fn delete(&mut self, rel: &str) -> Result<(), Error> {
+        check_rel(rel)?;
+        Self::send_ok(self.req("DELETE", rel), &[], &[200, 204]).map(|_| ())
+    }
+
+    fn put_new(&mut self, rel: &str, data: &[u8]) -> Result<bool, Error> {
+        check_rel(rel)?;
+        self.mkcols(parent(rel))?;
+        let name = rel.rsplit('/').next().unwrap_or(rel);
+        let dir = parent(rel);
+        let tmp_name = format!(".{name}.pm3sync-{}", super::tmp_suffix());
+        let tmp = if dir.is_empty() { tmp_name } else { format!("{dir}/{tmp_name}") };
+        Self::send_ok(self.req("PUT", &tmp).set("Content-Type", "application/octet-stream"), data, PUT_OK)?;
+        // MOVE sin pisar: 412 si otro equipo lo creó entre tanto.
+        match self.mv(&tmp, rel, false) {
+            Ok(()) => Ok(true),
+            Err(e) => {
+                let _ = Self::send(self.req("DELETE", &tmp), &[]);
+                if matches!(e, Error::Http(412)) { Ok(false) } else { Err(e) }
+            }
+        }
+    }
+
     fn test(&mut self) -> Result<(), Error> {
         self.propfind("", "0")?;
         let probe = format!(".pm3-studio-test-{}", super::tmp_suffix());

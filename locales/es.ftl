@@ -980,13 +980,18 @@ sy-pw-ready = Contraseña disponible
 sy-remember = Recordar la contraseña en el almacén del sistema
 sy-remember-tip = Si no, se pide en cada sesión y la sincronización automática espera hasta que la escribas.
 sy-enc = Cifrar los ficheros en el NAS (age)
-sy-enc-tip = Los volcados y el índice se guardan cifrados en el destino; en este equipo siguen en claro. Un destino que ya tenía ficheros en claro se cifra en la siguiente sincronización (los originales van a .pm3-trash).
+sy-enc-tip = Los volcados y el índice se guardan cifrados en el destino; en este equipo siguen en claro. Un destino que ya tenía ficheros en claro se cifra en la siguiente sincronización y los originales en claro se borran. Los nombres de los ficheros (con sus carpetas) y su tamaño aproximado se siguen viendo en el NAS.
 sy-enc-phrase = Frase de paso (la misma en todos los equipos). Se guarda solo en el almacén de credenciales del sistema.
 sy-enc-saved = Frase de paso guardada en el sistema
 sy-enc-pass = Frase de paso
 sy-enc-mismatch = Las frases no coinciden.
 sy-enc-save = Guardar la frase en el sistema
 sy-enc-warn = Sin la frase, lo que hay en el NAS no se puede recuperar. Guárdala también en tu gestor de contraseñas.
+sy-enc-migrated = Se han cifrado { $n } { $n ->
+    [one] fichero
+   *[other] ficheros
+} del NAS y se han borrado los originales en claro. Las instantáneas o la papelera de red del NAS pueden conservar copias antiguas en claro: revísalas.
+sy-notice-hide = Entendido
 sy-pw-first = Escribe primero la contraseña.
 sy-http-warn = http:// no va cifrado: la contraseña y los volcados viajan en claro por la red.
 sy-http-allow = Entiendo el riesgo, permitir http:// en esta red
@@ -1047,6 +1052,8 @@ sy-err-badphrase = La frase de paso no abre los ficheros cifrados del NAS. No se
 sy-err-nokey = El NAS tiene ficheros cifrados pero falta su clave (pm3-studio-key.age). No se ha tocado nada.
 sy-err-damaged = No se pudo descifrar (dañado o de otra clave): { $file }
 sy-err-remote-enc = El destino está cifrado. Activa «Cifrar los ficheros en el NAS» con la misma frase de paso (no se ha tocado nada).
+sy-err-foreign = fichero en claro en un destino cifrado: no lo creó este equipo, no se baja ni se toca (revísalo en el NAS)
+sy-err-index = El índice del NAS (library.json) no se puede leer (dañado o de una versión más nueva de la app). No se ha sobrescrito; actualiza la app o revísalo.
 
 # Compartir por enlace
 sh-share = Compartir

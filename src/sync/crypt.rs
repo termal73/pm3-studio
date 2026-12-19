@@ -12,8 +12,11 @@
 //! el almacén de credenciales del sistema; nunca en disco ni en los registros.
 //!
 //! Destino mixto (ficheros en claro de antes de activar el cifrado): se ven
-//! con su nombre y, en la primera sincronización que se aplica, se cifran y el
-//! original va a la papelera del destino ([`super::Remote::migrate`]).
+//! con su nombre y, en la primera sincronización que se aplica, se cifran, se
+//! comprueba la copia cifrada y se borra el original ([`super::Remote::migrate`]).
+//! Una vez la clave está en el destino, un fichero en claro solo se acepta si es
+//! uno que este equipo ya sincronizó así (migración interrumpida); cualquier otro
+//! lo pudo dejar alguien con escritura en el NAS sin la frase y se rechaza.
 
 use super::{DUMPS, Error, INDEX, MAX_FILE_BYTES, Remote, RemoteFile};
 use age::secrecy::{ExposeSecret, SecretString};
@@ -26,10 +29,9 @@ pub const EXT: &str = ".age";
 pub const KEY_FILE: &str = "pm3-studio-key.age";
 /// Cabecera del contenido de [`KEY_FILE`] (en claro, dentro del cifrado).
 const KEY_MAGIC: &str = "pm3-studio-sync-key v1\n";
-/// Factor de trabajo scrypt (N = 2^n) de la clave: fijo, para que cualquier
-/// equipo la abra sin pasar del tope.
+/// Factor de trabajo scrypt (N = 2^n) de la clave: fijo, y también es el tope
+/// al abrirla (una clave con un factor mayor no la escribió esta app).
 const WORK_FACTOR: u8 = 18;
-const MAX_WORK_FACTOR: u8 = 20;
 
 /// ¿Es una ruta que solo existe en un destino cifrado?
 pub fn is_encrypted_name(rel: &str) -> bool {
@@ -81,11 +83,15 @@ pub struct Crypt {
     /// Nombres lógicos guardados cifrados / en claro en el destino (del último listado).
     enc: BTreeSet<String>,
     plain: BTreeMap<String, RemoteFile>,
+    /// (ruta, tamaño, sello) en claro del último sincronizado de este equipo.
+    known: BTreeSet<(String, u64, String)>,
+    /// En claro con la clave ya en el destino y desconocidos: no se tocan.
+    foreign: Vec<String>,
 }
 
 impl Crypt {
     pub fn new(inner: Box<dyn Remote + Send>, pass: SecretString) -> Crypt {
-        Crypt { inner, pass, key: None, enc: BTreeSet::new(), plain: BTreeMap::new() }
+        Crypt { inner, pass, key: None, enc: BTreeSet::new(), plain: BTreeMap::new(), known: BTreeSet::new(), foreign: Vec::new() }
     }
 
     /// Abre la clave del destino con la frase de paso.
@@ -95,7 +101,7 @@ impl Crypt {
             return Err(Error::CryptDamaged(KEY_FILE.into()));
         }
         let mut id = age::scrypt::Identity::new(self.pass.clone());
-        id.set_max_work_factor(MAX_WORK_FACTOR);
+        id.set_max_work_factor(WORK_FACTOR);
         let mut text = String::new();
         let ok = match dec.decrypt(std::iter::once(&id as &dyn age::Identity)) {
             Ok(r) => r.take(16 * 1024).read_to_string(&mut text).is_ok(),
@@ -109,8 +115,8 @@ impl Crypt {
         Ok(Key { id, to, pending: false })
     }
 
-    /// Escribe la clave en el destino si aún no está. Si otro equipo la creó
-    /// mientras tanto, se usa la suya.
+    /// Escribe la clave en el destino si aún no está (sin pisar nunca una que
+    /// exista). Si otro equipo la creó mientras tanto, se usa la suya.
     fn ensure_key(&mut self) -> Result<(), Error> {
         if self.key.as_ref().is_some_and(|k| !k.pending) {
             return Ok(());
@@ -133,7 +139,12 @@ impl Crypt {
         let mut secret = format!("{KEY_MAGIC}{}\n", key.id.to_string().expose_secret());
         let blob = encrypt(&scrypt_recipient(&self.pass), secret.as_bytes());
         zeroize::Zeroize::zeroize(&mut secret);
-        self.inner.put(KEY_FILE, &blob?)?;
+        if !self.inner.put_new(KEY_FILE, &blob?)? {
+            // Ya estaba (otro equipo ganó la carrera): aún no se cifró nada con la nuestra.
+            let theirs = self.inner.get(KEY_FILE)?;
+            self.key = Some(self.open_key(&theirs)?);
+            return Ok(());
+        }
         if let Some(k) = self.key.as_mut() {
             k.pending = false;
         }
@@ -161,6 +172,7 @@ impl Remote for Crypt {
         }
         self.enc.clear();
         self.plain.clear();
+        self.foreign.clear();
         let mut out = Vec::new();
         for f in &raw {
             if f.rel != KEY_FILE
@@ -172,13 +184,21 @@ impl Remote for Crypt {
             }
         }
         for f in raw {
-            if is_plain_name(&f.rel) && !self.enc.contains(&f.rel) {
-                out.push(f.clone());
-                self.plain.insert(f.rel.clone(), f);
-            } else if is_plain_name(&f.rel) {
-                // Copia en claro junto a la cifrada: la migración la aparta.
-                self.plain.insert(f.rel.clone(), f);
+            if !is_plain_name(&f.rel) {
+                continue;
             }
+            // Una copia en claro junto a la cifrada nunca se lee: la migración la borra.
+            let shadowed = self.enc.contains(&f.rel);
+            // Con la clave ya en el destino, solo lo que este equipo sincronizó en claro
+            // (migración a medias); lo demás pudo meterlo cualquiera sin la frase.
+            if has_key && !shadowed && !self.known.contains(&(f.rel.clone(), f.size, f.stamp.clone())) {
+                self.foreign.push(f.rel);
+                continue;
+            }
+            if !shadowed {
+                out.push(f.clone());
+            }
+            self.plain.insert(f.rel.clone(), f);
         }
         Ok(out)
     }
@@ -194,6 +214,10 @@ impl Remote for Crypt {
     fn put(&mut self, rel: &str, data: &[u8]) -> Result<(), Error> {
         self.ensure_key()?;
         let blob = encrypt(&self.key()?.to, data)?;
+        // El otro lado no aceptaría al bajarlo un fichero por encima del tope.
+        if blob.len() as u64 > MAX_FILE_BYTES {
+            return Err(Error::TooBig(rel.to_string()));
+        }
         self.inner.put(&format!("{rel}{EXT}"), &blob)?;
         self.enc.insert(rel.to_string());
         Ok(())
@@ -234,7 +258,15 @@ impl Remote for Crypt {
         true
     }
 
-    fn migrate(&mut self, stamp: &str) -> Result<usize, Error> {
+    fn trust_plain(&mut self, known: BTreeSet<(String, u64, String)>) {
+        self.known = known;
+    }
+
+    fn foreign(&self) -> Vec<String> {
+        self.foreign.clone()
+    }
+
+    fn migrate(&mut self) -> Result<usize, Error> {
         let plain = std::mem::take(&mut self.plain);
         let mut n = 0;
         for (rel, f) in &plain {
@@ -246,9 +278,14 @@ impl Remote for Crypt {
                     continue;
                 }
                 self.put(rel, &data)?;
+                // Antes de borrar el original, la copia cifrada tiene que leerse igual.
+                let back = self.inner.get(&format!("{rel}{EXT}"))?;
+                if decrypt(&self.key()?.id, &back).as_deref() != Some(&data[..]) {
+                    return Err(Error::CryptDamaged(rel.clone()));
+                }
             }
-            // El original en claro no se borra: va a la papelera del destino.
-            self.inner.trash(rel, stamp)?;
+            // Borrado de verdad: en la papelera del destino seguiría en claro.
+            self.inner.delete(rel)?;
             n += 1;
         }
         Ok(n)
