@@ -929,6 +929,11 @@ bk-auto-every = Cada
 bk-auto-days = días (0 = solo al cerrar)
 bk-auto-keep = Conservar las últimas
 bk-auto-keep-tip = Solo se borran copias hechas por PM3 Studio.
+bk-safety-title = Carpetas apartadas al sustituir
+bk-safety-folders = carpetas
+bk-safety-days = y las de menos de
+bk-safety-days-unit = días
+bk-safety-tip = «Sustituir» aparta la biblioteca anterior en backups-safety/dumps-…; las que sobran se borran al arrancar y tras cada sustitución (nunca la recién creada).
 bk-auto-pw-why = Para cifrar sin preguntarte, la contraseña se guarda en el almacén de credenciales del sistema.
 bk-auto-pw-save = Guardar contraseña en el sistema
 bk-auto-pw-saved = Contraseña guardada en el sistema

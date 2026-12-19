@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Automatic cleanup of `backups-safety/dumps-<ts>`**, the folders a backup Replace sets the previous library aside in: at startup and after each Replace, a folder is deleted only if it is not among the last N (default 5) **and** is older than the set number of days (default 30); the one just created is never touched, only real folders whose name matches `dumps-<digits>` or `dumps-<digits>-<n>` exactly inside that directory are considered, symlinks (and junctions) are neither followed nor deleted, and a symlinked `backups-safety` is ignored. Both values are in Backups → Automatic backups ("Folders set aside by Replace").
 - **Key cap on file imports**, the same limit share links already had (2000 keys): importing a key dictionary or a dump with a key list into the library, into the key store or from the Flipper browser keeps only the first 2000 keys and says how many were dropped; key files over 1 MB are rejected with a clear message before being read in full. The key store saves once per imported file instead of once per key, and key-list parsing no longer slows down quadratically on huge files.
 
 ### Fixed

@@ -437,6 +437,55 @@ pub fn retention(dir: &Path, keep: usize) -> std::io::Result<usize> {
     Ok(extra)
 }
 
+/// `dumps-<segundos>` o `dumps-<segundos>-<n>`: las carpetas que aparta
+/// «Sustituir». Devuelve (segundos, n) para ordenarlas; cualquier otro nombre, `None`.
+fn safety_folder_stamp(name: &str) -> Option<(u64, u32)> {
+    let rest = name.strip_prefix("dumps-")?;
+    let (ts, n) = match rest.split_once('-') {
+        Some((a, b)) => (a, Some(b)),
+        None => (rest, None),
+    };
+    let digits = |s: &str| !s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(ts) || n.is_some_and(|n| !digits(n) || n.len() > 9) {
+        return None;
+    }
+    Some((ts.parse().ok()?, n.map_or(Some(1), |n| n.parse().ok())?))
+}
+
+/// Limpia las carpetas `dumps-<ts>` de `backups-safety`: se borra una solo si
+/// no está entre las `keep` más recientes (al menos una) **y** tiene más de
+/// `max_days` días. Nunca `protect` (la que se acaba de crear), nunca nada que
+/// no sea una carpeta con ese nombre exacto ni un enlace simbólico (ni la
+/// propia carpeta si es un enlace). Devuelve cuántas se borraron.
+pub fn clean_safety(dir: &Path, keep: usize, max_days: u32, now: u64, protect: Option<&Path>) -> std::io::Result<usize> {
+    match dir.symlink_metadata() {
+        Ok(m) if m.file_type().is_dir() => {}
+        Ok(_) => return Ok(0),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e),
+    }
+    let mut own: Vec<((u64, u32), PathBuf)> = std::fs::read_dir(dir)?
+        .flatten()
+        // `file_type` de la entrada no sigue enlaces (ni uniones de Windows).
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()))
+        .filter_map(|e| Some((safety_folder_stamp(e.file_name().to_str()?)?, e.path())))
+        .collect();
+    own.sort_by_key(|a| std::cmp::Reverse(a.0));
+    let max_age = u64::from(max_days) * 86400;
+    let mut removed = 0;
+    for ((ts, _), p) in own.into_iter().skip(keep.max(1)) {
+        if now.saturating_sub(ts) <= max_age || protect.is_some_and(|x| x == p) {
+            continue;
+        }
+        // Se vuelve a comprobar justo antes: sigue siendo una carpeta real.
+        if p.symlink_metadata().is_ok_and(|m| m.file_type().is_dir()) {
+            std::fs::remove_dir_all(&p)?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
 /// Fecha + número de repetición con ceros, para ordenar `-2` antes que `-10`.
 fn sort_key(name: &str) -> String {
     let rest = &name[PREFIX.len()..];
@@ -842,11 +891,22 @@ pub struct Prefs {
     pub remember: bool,
     /// Última copia automática correcta (segundos UNIX).
     pub last: u64,
+    /// Carpetas apartadas por «Sustituir» (`backups-safety/dumps-<ts>`): se
+    /// conservan siempre las últimas `safety_keep` y las de menos de `safety_days` días.
+    pub safety_keep: u32,
+    pub safety_days: u32,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { auto: false, dir: None, on_close: true, every_days: 7, keep: 5, include_keys: false, encrypt: false, remember: false, last: 0 }
+        Prefs { auto: false, dir: None, on_close: true, every_days: 7, keep: 5, include_keys: false, encrypt: false, remember: false, last: 0, safety_keep: 5, safety_days: 30 }
+    }
+}
+
+impl Prefs {
+    /// Limpia `backups-safety` según los ajustes (al arrancar y tras «Sustituir»).
+    pub fn clean_safety(&self, data: &Path, now: u64, protect: Option<&Path>) -> std::io::Result<usize> {
+        clean_safety(&data.join(SAFETY_DIR), self.safety_keep as usize, self.safety_days, now, protect)
     }
 }
 
@@ -1243,6 +1303,77 @@ mod tests {
         assert_eq!(left, vec!["fotos.zip", "pm3-studio-backup-2026-01-03-0000-10.zip", "pm3-studio-backup-2026-01-03-0000-2.zip", "pm3-studio-backup-2026-01-04-0000.zip", "pm3-studio-backup-notes.txt"]);
         assert_eq!(retention(&d, 0).unwrap(), 2, "keep 0 se trata como 1");
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn safety_folder_names() {
+        assert_eq!(safety_folder_stamp("dumps-1700000000"), Some((1_700_000_000, 1)));
+        assert_eq!(safety_folder_stamp("dumps-1700000000-12"), Some((1_700_000_000, 12)));
+        for bad in ["dumps-", "dumps-12a", "dumps-1-", "dumps-1-2-3", "dumps-1-x", "Dumps-1", "xdumps-1", "dumps-+1", "dumps-1700000000.zip", "dumps-١٢"] {
+            assert_eq!(safety_folder_stamp(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn sec_clean_safety_keeps_recent_and_protected() {
+        let d = tmp("safety-clean");
+        let day = 86400;
+        let now = 1000 * day;
+        let mk = |n: &str| {
+            std::fs::create_dir_all(d.join(n).join("sub")).unwrap();
+            std::fs::write(d.join(n).join("sub").join("a.json"), b"x").unwrap();
+        };
+        // 7 viejas (de 100 a 106 días), una reciente, la recién creada (vieja por su nombre) y extrañas.
+        for i in 0..7u64 {
+            mk(&format!("dumps-{}", now - (100 + i) * day));
+        }
+        mk(&format!("dumps-{}-2", now - 100 * day));
+        mk(&format!("dumps-{}", now - 2 * day));
+        let just = d.join(format!("dumps-{}", now - 500 * day));
+        mk(&format!("dumps-{}", now - 500 * day));
+        mk("dumps-mias");
+        mk("otra-carpeta");
+        std::fs::write(d.join(format!("dumps-{}", now - 900 * day)), b"fichero, no carpeta").unwrap();
+        std::fs::write(d.join("pm3-studio-backup-2020-01-01-0000.zip"), b"x").unwrap();
+        // Se quedan: las 5 más recientes (la de hace 2 días, la -2 y las de 100, 101, 102 días),
+        // la protegida y todo lo que no es una carpeta `dumps-<ts>`.
+        assert_eq!(clean_safety(&d, 5, 30, now, Some(&just)).unwrap(), 4);
+        let mut left: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        left.sort();
+        let mut want = vec![format!("dumps-{}", now - 2 * day), format!("dumps-{}", now - 100 * day), format!("dumps-{}-2", now - 100 * day), format!("dumps-{}", now - 101 * day), format!("dumps-{}", now - 102 * day), format!("dumps-{}", now - 500 * day), format!("dumps-{}", now - 900 * day), "dumps-mias".into(), "otra-carpeta".into(), "pm3-studio-backup-2020-01-01-0000.zip".into()];
+        want.sort();
+        assert_eq!(left, want);
+        // Con 0 se conserva al menos la más reciente; las de menos de N días, siempre.
+        assert_eq!(clean_safety(&d, 0, 1, now, None).unwrap(), 5);
+        assert_eq!(clean_safety(&d, 0, 1, now, None).unwrap(), 0);
+        assert!(d.join(format!("dumps-{}", now - 2 * day)).exists());
+        // Carpeta inexistente: nada.
+        assert_eq!(clean_safety(&d.join("no"), 5, 30, now, None).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sec_clean_safety_never_follows_symlinks() {
+        let d = tmp("safety-link");
+        let outside = d.join("fuera");
+        std::fs::create_dir_all(outside.join("dentro")).unwrap();
+        std::fs::write(outside.join("dentro").join("x"), b"x").unwrap();
+        let safety = d.join("backups-safety");
+        std::fs::create_dir_all(&safety).unwrap();
+        std::os::unix::fs::symlink(&outside, safety.join("dumps-1")).unwrap();
+        std::fs::create_dir_all(safety.join("dumps-2")).unwrap();
+        std::os::unix::fs::symlink(outside.join("dentro"), safety.join("dumps-2").join("enlace")).unwrap();
+        std::fs::create_dir_all(safety.join("dumps-3")).unwrap();
+        assert_eq!(clean_safety(&safety, 1, 0, 10_000_000, None).unwrap(), 1);
+        assert!(outside.join("dentro").join("x").exists(), "nada fuera se toca");
+        assert!(safety.join("dumps-1").symlink_metadata().is_ok(), "el enlace no se borra");
+        assert!(!safety.join("dumps-2").exists());
+        // La propia carpeta como enlace: no se recorre.
+        let link = d.join("safety-link");
+        std::os::unix::fs::symlink(&safety, &link).unwrap();
+        assert_eq!(clean_safety(&link, 0, 0, 10_000_000, None).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

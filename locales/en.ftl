@@ -929,6 +929,11 @@ bk-auto-every = Every
 bk-auto-days = days (0 = only on close)
 bk-auto-keep = Keep the last
 bk-auto-keep-tip = Only backups made by PM3 Studio are deleted.
+bk-safety-title = Folders set aside by Replace
+bk-safety-folders = folders
+bk-safety-days = and those newer than
+bk-safety-days-unit = days
+bk-safety-tip = "Replace" sets the previous library aside in backups-safety/dumps-…; extra ones are deleted at startup and after each replace (never the one just created).
 bk-auto-pw-why = To encrypt without asking, the password is stored in the system credential store.
 bk-auto-pw-save = Save password in the system
 bk-auto-pw-saved = Password saved in the system

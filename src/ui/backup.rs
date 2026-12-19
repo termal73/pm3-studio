@@ -46,6 +46,8 @@ pub struct BackupUi {
     /// Aviso de la última copia automática que no se pudo hacer.
     pub auto_warn: Option<String>,
     next_try: u64,
+    /// Ya se limpió `backups-safety` al arrancar.
+    safety_cleaned: bool,
 }
 
 impl BackupUi {
@@ -372,6 +374,21 @@ fn auto_dialog(app: &mut App, ctx: &egui::Context) {
             ui.add_space(6.0);
             ui.label(RichText::new(status).small().color(t.muted));
         });
+        // Fuera del interruptor: las carpetas apartadas existen aunque no haya copias automáticas.
+        ui.add_space(14.0);
+        ui.label(RichText::new(tr!("bk-safety-title")).strong());
+        ui.add_space(4.0);
+        egui::Grid::new("bk-safety").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
+            ui.label(tr!("bk-auto-keep"));
+            changed |= ui.add_sized([56.0, 20.0], egui::DragValue::new(&mut p.safety_keep).range(1..=100)).changed();
+            ui.label(RichText::new(tr!("bk-safety-folders")).small().color(t.muted));
+            ui.end_row();
+            ui.label(tr!("bk-safety-days"));
+            changed |= ui.add_sized([56.0, 20.0], egui::DragValue::new(&mut p.safety_days).range(0..=3650)).changed();
+            ui.label(RichText::new(tr!("bk-safety-days-unit")).small().color(t.muted));
+            ui.end_row();
+        });
+        ui.label(RichText::new(tr!("bk-safety-tip")).small().color(t.muted));
         if let Some(e) = b.error.as_ref().or(b.auto_warn.as_ref()) {
             ui.label(RichText::new(e).small().color(t.warning));
         }
@@ -449,6 +466,10 @@ fn handle(app: &mut App, job: Job) {
         }
         Job::Restored(Ok(o)) => {
             app.dumps.bk.close();
+            if let Some(prev) = o.previous.clone() {
+                // Tras «Sustituir»: limpieza de las carpetas apartadas antiguas, nunca la recién creada.
+                clean_safety_bg(&app.settings.backup, Some(prev));
+            }
             app.dumps.lib = crate::library::Library::load();
             app.dumps.refresh();
             app.dumps.sel.clear();
@@ -486,8 +507,20 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     }
 }
 
+/// Borra en segundo plano las carpetas `backups-safety/dumps-<ts>` que sobran.
+fn clean_safety_bg(p: &bk::Prefs, protect: Option<PathBuf>) {
+    let p = p.clone();
+    let data = crate::platform::data_dir();
+    std::thread::spawn(move || {
+        let _ = p.clean_safety(&data, crate::builds::now_secs(), protect.as_deref());
+    });
+}
+
 /// Copia periódica en segundo plano (si toca). Se llama en cada fotograma.
 pub fn tick(app: &mut App) {
+    if app.e2e.is_none() && !std::mem::replace(&mut app.dumps.bk.safety_cleaned, true) {
+        clean_safety_bg(&app.settings.backup, None);
+    }
     if app.e2e.is_some() || app.dumps.bk.auto.is_some() {
         if app.dumps.bk.auto.is_some() {
             poll(app);
