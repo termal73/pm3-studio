@@ -12,6 +12,7 @@
 //! Escrituras atómicas (temporal + renombrado), rutas confinadas en los dos
 //! lados, topes de tamaño y de número de ficheros.
 
+pub mod crypt;
 pub mod dsm;
 pub mod webdav;
 
@@ -50,6 +51,16 @@ pub enum Error {
     TooBig(String),
     NotConfigured,
     NeedPassword,
+    /// Cifrado activado sin frase de paso guardada en el sistema.
+    NeedPassphrase,
+    /// La frase de paso no abre la clave del destino.
+    BadPassphrase,
+    /// El destino tiene ficheros cifrados pero no su clave.
+    CryptKeyMissing,
+    /// Un fichero cifrado (o la clave) no se pudo descifrar: dañado o de otra clave.
+    CryptDamaged(String),
+    /// Cifrado desactivado y el destino está cifrado.
+    RemoteEncrypted,
 }
 
 impl Error {
@@ -64,6 +75,11 @@ impl Error {
             Error::TooBig(_) => "sy-err-big",
             Error::NotConfigured => "sy-err-config",
             Error::NeedPassword => "sy-err-needpass",
+            Error::NeedPassphrase => "sy-err-needphrase",
+            Error::BadPassphrase => "sy-err-badphrase",
+            Error::CryptKeyMissing => "sy-err-nokey",
+            Error::CryptDamaged(_) => "sy-err-damaged",
+            Error::RemoteEncrypted => "sy-err-remote-enc",
         }
     }
 }
@@ -96,6 +112,15 @@ pub trait Remote {
     fn trash(&mut self, rel: &str, stamp: &str) -> Result<(), Error>;
     /// Comprueba que se puede leer y escribir.
     fn test(&mut self) -> Result<(), Error>;
+    /// ¿Cifra lo que guarda? (ver [`crypt`]).
+    fn encrypted(&self) -> bool {
+        false
+    }
+    /// Destino cifrado con ficheros en claro de antes: los cifra y aparta el
+    /// original a la papelera. Solo se llama cuando la sincronización se aplica.
+    fn migrate(&mut self, _stamp: &str) -> Result<usize, Error> {
+        Ok(0)
+    }
 }
 
 fn check_rel(rel: &str) -> Result<PathBuf, Error> {
@@ -555,6 +580,10 @@ pub fn run(remote: &mut dyn Remote, paths: &Paths, index: &Library, state_path: 
     let mut state = State::load(state_path);
     let (local, truncated) = scan_local(&paths.dumps, &state)?;
     let listed = remote.list()?;
+    // Sin cifrado, un destino cifrado no se toca (se bajarían ficheros ilegibles).
+    if !remote.encrypted() && listed.iter().any(|f| crypt::is_encrypted_name(&f.rel)) {
+        return Err(Error::RemoteEncrypted);
+    }
     let remote_index = listed.iter().find(|f| f.rel == INDEX).cloned();
     let mut rmap: BTreeMap<String, RemoteFile> = listed.into_iter().filter(|f| f.rel.starts_with(DUMPS)).map(|f| (f.rel.clone(), f)).collect();
     // Nombres que solo difieren en mayúsculas pisarían el mismo fichero en
@@ -571,7 +600,11 @@ pub fn run(remote: &mut dyn Remote, paths: &Paths, index: &Library, state_path: 
     if truncated {
         drop_unscanned(&mut actions, &local, &paths.dumps);
     }
-    let summary = summarize(&actions, &local, &rmap);
+    let mut summary = summarize(&actions, &local, &rmap);
+    if remote.encrypted() {
+        // Cifrado: el tamaño remoto no es el del contenido; se sabrá al comparar.
+        summary.verify += std::mem::take(&mut summary.conflicts);
+    }
     let mut rep = Report { summary, truncated, ..Default::default() };
     rep.failed.extend(clash.into_iter().map(|k| (k, crate::tr!("sy-err-case"))));
     let first = state.files.is_empty() && state.last == 0;
@@ -588,6 +621,7 @@ pub fn run(remote: &mut dyn Remote, paths: &Paths, index: &Library, state_path: 
     let stamp = format!("{day}-{now}");
     let root = &paths.dumps;
     let mut taken: BTreeSet<String> = local.keys().chain(rmap.keys()).cloned().collect();
+    remote.migrate(&stamp)?;
     for a in &actions {
         let r = apply(a, remote, root, &local, &mut state, trash, &stamp, &day, &mut taken, &mut rep.conflicts);
         if let Err(e) = r {
@@ -595,7 +629,7 @@ pub fn run(remote: &mut dyn Remote, paths: &Paths, index: &Library, state_path: 
                 Action::Upload(k) | Action::Download(k) | Action::Verify(k) | Action::TrashLocal(k) | Action::TrashRemote(k) | Action::Forget(k) => k.clone(),
             };
             // Un destino caído corta aquí; un fichero problemático no.
-            if matches!(e, Error::Net(_) | Error::Auth) {
+            if matches!(e, Error::Net(_) | Error::Auth | Error::BadPassphrase | Error::CryptKeyMissing) {
                 state.save(state_path)?;
                 return Err(e);
             }
@@ -782,6 +816,8 @@ pub struct Prefs {
     pub last: u64,
     /// Enlaces de descarga de Synology DSM (la contraseña, solo en el almacén del sistema).
     pub dsm: dsm::Prefs,
+    /// Cifra los ficheros en el destino con age (la frase, solo en el almacén del sistema).
+    pub encrypt: bool,
 }
 
 fn ser_url<S: serde::Serializer>(url: &str, s: S) -> Result<S::Ok, S::Error> {
@@ -790,7 +826,7 @@ fn ser_url<S: serde::Serializer>(url: &str, s: S) -> Result<S::Ok, S::Error> {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { enabled: false, kind: Kind::Folder, folder: None, url: String::new(), user: String::new(), allow_http: false, remember: false, on_start: false, on_close: false, every_min: 0, last: 0, dsm: dsm::Prefs::default() }
+        Prefs { enabled: false, kind: Kind::Folder, folder: None, url: String::new(), user: String::new(), allow_http: false, remember: false, on_start: false, on_close: false, every_min: 0, last: 0, dsm: dsm::Prefs::default(), encrypt: false }
     }
 }
 
@@ -815,8 +851,17 @@ impl Prefs {
     pub fn due(&self, now: u64) -> bool {
         self.enabled && self.configured() && self.every_min > 0 && now.saturating_sub(self.last) >= self.every_min as u64 * 60
     }
-    /// Abre el destino. `password` solo para WebDAV.
+    /// Abre el destino. `password` solo para WebDAV. Con cifrado, la frase de
+    /// paso sale del almacén del sistema.
     pub fn open(&self, password: Option<&str>) -> Result<Box<dyn Remote + Send>, Error> {
+        let inner = self.open_plain(password)?;
+        if !self.encrypt {
+            return Ok(inner);
+        }
+        let pass = crypt::keyring_get(&self.target_id()).ok_or(Error::NeedPassphrase)?;
+        Ok(Box::new(crypt::Crypt::new(inner, pass)))
+    }
+    fn open_plain(&self, password: Option<&str>) -> Result<Box<dyn Remote + Send>, Error> {
         match self.kind {
             Kind::Folder => Ok(Box::new(Folder { root: self.folder.clone().ok_or(Error::NotConfigured)? })),
             Kind::WebDav => {

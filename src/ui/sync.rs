@@ -41,6 +41,11 @@ pub struct SyncUi {
     dsm_pw: String,
     /// (id de la credencial, ¿está en el almacén?): no se consulta en cada fotograma.
     dsm_stored: Option<(String, bool)>,
+    /// Frase de paso del cifrado mientras se escribe (va directa al almacén del sistema).
+    crypt_pw: String,
+    crypt_pw2: String,
+    /// (id del destino, ¿hay frase guardada?).
+    crypt_stored: Option<(String, bool)>,
 }
 
 impl SyncUi {
@@ -49,6 +54,10 @@ impl SyncUi {
         self.pw.clear();
         self.dsm_pw.replace_range(.., &"\0".repeat(self.dsm_pw.len()));
         self.dsm_pw.clear();
+        for s in [&mut self.crypt_pw, &mut self.crypt_pw2] {
+            s.replace_range(.., &"\0".repeat(s.len()));
+            s.clear();
+        }
     }
     /// Destino nuevo: la contraseña de la sesión era para el anterior.
     fn target_changed(&mut self) {
@@ -63,7 +72,7 @@ pub(super) fn err_text(e: &sy::Error) -> String {
         sy::Error::Io(io) => tr!("sy-err-io", err = io.to_string()),
         sy::Error::Net(m) => tr!("sy-err-net", err = m.clone()),
         sy::Error::Http(c) => tr!("sy-err-http", code = *c),
-        sy::Error::UnsafePath(p) | sy::Error::TooBig(p) => tr!(e.key(), file = p.clone()),
+        sy::Error::UnsafePath(p) | sy::Error::TooBig(p) | sy::Error::CryptDamaged(p) => tr!(e.key(), file = p.clone()),
         _ => tr!(e.key()),
     }
 }
@@ -202,104 +211,110 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context) {
         ui.label(RichText::new(tr!("sy-body")).color(t.muted));
         ui.add_space(10.0);
         changed |= ui.checkbox(&mut p.enabled, tr!("sy-on")).changed();
-        ui.add_enabled_ui(p.enabled, |ui| {
-            ui.add_space(10.0);
-            ui.label(RichText::new(tr!("sy-where")).strong());
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                changed |= ui.selectable_value(&mut p.kind, Kind::Folder, format!("{}  {}", ic::FOLDER, tr!("sy-kind-folder"))).changed();
-                changed |= ui.selectable_value(&mut p.kind, Kind::WebDav, format!("{}  WebDAV", ic::BROADCAST)).changed();
-            });
-            ui.add_space(6.0);
-            match p.kind {
-                Kind::Folder => {
-                    let mut text = p.folder.as_ref().map(|d| d.display().to_string()).unwrap_or_default();
-                    ui.horizontal(|ui| {
-                        let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text(tr!("sy-folder-hint")).desired_width(360.0));
-                        if r.changed() {
-                            p.folder = (!text.trim().is_empty()).then(|| std::path::PathBuf::from(text.trim()));
-                            changed = true;
-                        }
-                        pick = ui.button(format!("{}  {}", ic::FOLDER_OPEN, tr!("bk-auto-choose"))).clicked();
-                    });
-                    ui.label(RichText::new(tr!("sy-folder-tip")).small().color(t.muted));
-                }
-                Kind::WebDav => {
-                    egui::Grid::new("sy-dav").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-                        ui.label(tr!("sy-url"));
-                        changed |= ui.add(egui::TextEdit::singleline(&mut p.url).hint_text("https://nas.example:5006/pm3-studio").desired_width(340.0)).changed(); // i18n-ok: ejemplo de URL
-                        ui.end_row();
-                        ui.label(tr!("sy-user"));
-                        changed |= ui.add(egui::TextEdit::singleline(&mut p.user).desired_width(200.0)).changed();
-                        ui.end_row();
-                        ui.label(tr!("bk-pw"));
+        // Con WebDAV, DSM y cifrado abiertos no cabe en pantallas bajas: se desplaza.
+        let max_h = (ctx.content_rect().height() - 260.0).max(200.0);
+        egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+            ui.add_enabled_ui(p.enabled, |ui| {
+                ui.add_space(10.0);
+                ui.label(RichText::new(tr!("sy-where")).strong());
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    changed |= ui.selectable_value(&mut p.kind, Kind::Folder, format!("{}  {}", ic::FOLDER, tr!("sy-kind-folder"))).changed();
+                    changed |= ui.selectable_value(&mut p.kind, Kind::WebDav, format!("{}  WebDAV", ic::BROADCAST)).changed();
+                });
+                ui.add_space(6.0);
+                match p.kind {
+                    Kind::Folder => {
+                        let mut text = p.folder.as_ref().map(|d| d.display().to_string()).unwrap_or_default();
                         ui.horizontal(|ui| {
-                            let r = ui.add(egui::TextEdit::singleline(&mut s.pw).password(true).desired_width(200.0));
+                            let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text(tr!("sy-folder-hint")).desired_width(360.0));
                             if r.changed() {
-                                s.session = (!s.pw.is_empty()).then(|| SecretString::from(s.pw.clone()));
+                                p.folder = (!text.trim().is_empty()).then(|| std::path::PathBuf::from(text.trim()));
+                                changed = true;
                             }
-                            if s.session.is_some() || (p.remember && sy::keyring_get(&p.target_id()).is_some()) {
-                                ui.label(RichText::new(ic::CHECK).color(t.success)).on_hover_text(tr!("sy-pw-ready"));
-                            }
+                            pick = ui.button(format!("{}  {}", ic::FOLDER_OPEN, tr!("bk-auto-choose"))).clicked();
                         });
-                        ui.end_row();
-                    });
-                    let mut remember = p.remember;
-                    if ui.checkbox(&mut remember, format!("{}  {}", ic::KEY, tr!("sy-remember"))).changed() {
-                        changed = true;
-                        if remember {
-                            match s.session.as_ref() {
-                                Some(pw) if sy::keyring_set(&p.target_id(), pw.expose_secret()) => p.remember = true,
-                                Some(_) => s.test = Some(Err(tr!("bk-auto-pw-fail"))),
-                                None => s.test = Some(Err(tr!("sy-pw-first"))),
+                        ui.label(RichText::new(tr!("sy-folder-tip")).small().color(t.muted));
+                    }
+                    Kind::WebDav => {
+                        egui::Grid::new("sy-dav").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+                            ui.label(tr!("sy-url"));
+                            changed |= ui.add(egui::TextEdit::singleline(&mut p.url).hint_text("https://nas.example:5006/pm3-studio").desired_width(340.0)).changed(); // i18n-ok: ejemplo de URL
+                            ui.end_row();
+                            ui.label(tr!("sy-user"));
+                            changed |= ui.add(egui::TextEdit::singleline(&mut p.user).desired_width(200.0)).changed();
+                            ui.end_row();
+                            ui.label(tr!("bk-pw"));
+                            ui.horizontal(|ui| {
+                                let r = ui.add(egui::TextEdit::singleline(&mut s.pw).password(true).desired_width(200.0));
+                                if r.changed() {
+                                    s.session = (!s.pw.is_empty()).then(|| SecretString::from(s.pw.clone()));
+                                }
+                                if s.session.is_some() || (p.remember && sy::keyring_get(&p.target_id()).is_some()) {
+                                    ui.label(RichText::new(ic::CHECK).color(t.success)).on_hover_text(tr!("sy-pw-ready"));
+                                }
+                            });
+                            ui.end_row();
+                        });
+                        let mut remember = p.remember;
+                        if ui.checkbox(&mut remember, format!("{}  {}", ic::KEY, tr!("sy-remember"))).changed() {
+                            changed = true;
+                            if remember {
+                                match s.session.as_ref() {
+                                    Some(pw) if sy::keyring_set(&p.target_id(), pw.expose_secret()) => p.remember = true,
+                                    Some(_) => s.test = Some(Err(tr!("bk-auto-pw-fail"))),
+                                    None => s.test = Some(Err(tr!("sy-pw-first"))),
+                                }
+                            } else {
+                                sy::keyring_forget(&p.target_id());
+                                p.remember = false;
                             }
-                        } else {
-                            sy::keyring_forget(&p.target_id());
-                            p.remember = false;
                         }
+                        ui.label(RichText::new(tr!("sy-remember-tip")).small().color(t.muted));
+                        let http = p.url.trim().to_ascii_lowercase().starts_with("http://");
+                        if http {
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("sy-http-warn"))).color(t.warning));
+                            changed |= ui.checkbox(&mut p.allow_http, tr!("sy-http-allow")).changed();
+                        } else if !p.url.trim().is_empty() && !p.configured() {
+                            ui.label(RichText::new(tr!("sy-url-bad")).small().color(t.danger));
+                        }
+                        ui.add_space(8.0);
+                        changed |= dsm_section(ui, &t, s, &mut p.dsm);
                     }
-                    ui.label(RichText::new(tr!("sy-remember-tip")).small().color(t.muted));
-                    let http = p.url.trim().to_ascii_lowercase().starts_with("http://");
-                    if http {
-                        ui.add_space(4.0);
-                        ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("sy-http-warn"))).color(t.warning));
-                        changed |= ui.checkbox(&mut p.allow_http, tr!("sy-http-allow")).changed();
-                    } else if !p.url.trim().is_empty() && !p.configured() {
-                        ui.label(RichText::new(tr!("sy-url-bad")).small().color(t.danger));
-                    }
-                    ui.add_space(8.0);
-                    changed |= dsm_section(ui, &t, s, &mut p.dsm);
                 }
-            }
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                let testing = s.testing.is_some();
-                if testing {
-                    w::spinner_label(ui, &t, &tr!("sy-testing"));
-                } else if w::action(ui, &t, &tr!("sy-test"), p.configured(), false).clicked() {
-                    test = true;
-                }
-                match &s.test {
-                    Some(Ok(())) if !testing => {
-                        ui.label(RichText::new(format!("{}  {}", ic::CHECK_CIRCLE, tr!("sy-test-ok"))).color(t.success));
+                ui.add_space(8.0);
+                changed |= crypt_section(ui, &t, s, p);
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let testing = s.testing.is_some();
+                    if testing {
+                        w::spinner_label(ui, &t, &tr!("sy-testing"));
+                    } else if w::action(ui, &t, &tr!("sy-test"), p.configured(), false).clicked() {
+                        test = true;
                     }
-                    Some(Err(e)) if !testing => {
-                        ui.label(RichText::new(format!("{}  {e}", ic::WARNING_CIRCLE)).color(t.danger));
+                    match &s.test {
+                        Some(Ok(())) if !testing => {
+                            ui.label(RichText::new(format!("{}  {}", ic::CHECK_CIRCLE, tr!("sy-test-ok"))).color(t.success));
+                        }
+                        Some(Err(e)) if !testing => {
+                            ui.label(RichText::new(format!("{}  {e}", ic::WARNING_CIRCLE)).color(t.danger));
+                        }
+                        _ => {}
                     }
-                    _ => {}
-                }
+                });
+                ui.add_space(10.0);
+                ui.label(RichText::new(tr!("sy-when")).strong());
+                ui.add_space(4.0);
+                changed |= ui.checkbox(&mut p.on_start, tr!("sy-on-start")).changed();
+                changed |= ui.checkbox(&mut p.on_close, tr!("sy-on-close")).changed();
+                ui.horizontal(|ui| {
+                    ui.label(tr!("sy-every"));
+                    changed |= ui.add(egui::DragValue::new(&mut p.every_min).range(0..=1440)).changed();
+                    ui.label(RichText::new(tr!("sy-every-unit")).small().color(t.muted));
+                });
+                ui.label(RichText::new(tr!("sy-safety")).small().color(t.muted));
             });
-            ui.add_space(10.0);
-            ui.label(RichText::new(tr!("sy-when")).strong());
-            ui.add_space(4.0);
-            changed |= ui.checkbox(&mut p.on_start, tr!("sy-on-start")).changed();
-            changed |= ui.checkbox(&mut p.on_close, tr!("sy-on-close")).changed();
-            ui.horizontal(|ui| {
-                ui.label(tr!("sy-every"));
-                changed |= ui.add(egui::DragValue::new(&mut p.every_min).range(0..=1440)).changed();
-                ui.label(RichText::new(tr!("sy-every-unit")).small().color(t.muted));
-            });
-            ui.label(RichText::new(tr!("sy-safety")).small().color(t.muted));
         });
         if let Some(e) = &s.error {
             ui.add_space(6.0);
@@ -336,6 +351,65 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context) {
         app.sync.clear_pw();
         app.sync.dlg = None;
     }
+}
+
+/// Longitud mínima de la frase de paso del cifrado en el NAS.
+const MIN_PHRASE: usize = 8;
+
+/// Cifrado en el NAS (age): interruptor y frase de paso (solo al almacén del
+/// sistema). Devuelve si cambió algo guardable.
+fn crypt_section(ui: &mut egui::Ui, t: &crate::theme::Tokens, s: &mut SyncUi, p: &mut sy::Prefs) -> bool {
+    let mut changed = ui.checkbox(&mut p.encrypt, format!("{}  {}", ic::LOCK, tr!("sy-enc"))).changed();
+    ui.label(RichText::new(tr!("sy-enc-tip")).small().color(t.muted));
+    if !p.encrypt {
+        return changed;
+    }
+    let id = p.target_id();
+    if s.crypt_stored.as_ref().is_none_or(|(i, _)| *i != id) {
+        s.crypt_stored = Some((id.clone(), sy::crypt::keyring_get(&id).is_some()));
+    }
+    ui.indent("sy-enc-i", |ui| {
+        if s.crypt_stored.as_ref().is_some_and(|(_, ok)| *ok) {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("{}  {}", ic::KEY, tr!("sy-enc-saved"))).color(t.success));
+                if ui.button(tr!("bk-auto-pw-forget")).clicked() {
+                    sy::crypt::keyring_forget(&id);
+                    s.crypt_stored = Some((id.clone(), false));
+                }
+            });
+        } else {
+            ui.label(RichText::new(tr!("sy-enc-phrase")).small().color(t.muted));
+            egui::Grid::new("sy-enc-pw").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+                ui.label(tr!("sy-enc-pass"));
+                ui.add(egui::TextEdit::singleline(&mut s.crypt_pw).password(true).desired_width(240.0));
+                ui.end_row();
+                ui.label(tr!("bk-pw2"));
+                ui.add(egui::TextEdit::singleline(&mut s.crypt_pw2).password(true).desired_width(240.0));
+                ui.end_row();
+            });
+            let n = s.crypt_pw.chars().count();
+            if n > 0 && n < MIN_PHRASE {
+                ui.label(RichText::new(tr!("bk-pw-short", n = MIN_PHRASE)).small().color(t.muted));
+            } else if !s.crypt_pw2.is_empty() && s.crypt_pw != s.crypt_pw2 {
+                ui.label(RichText::new(tr!("sy-enc-mismatch")).small().color(t.danger));
+            }
+            let ok = n >= MIN_PHRASE && s.crypt_pw == s.crypt_pw2;
+            if w::action(ui, t, &tr!("sy-enc-save"), ok, false).clicked() {
+                let saved = sy::crypt::keyring_set(&id, &s.crypt_pw);
+                s.crypt_stored = Some((id.clone(), saved));
+                if !saved {
+                    s.test = Some(Err(tr!("bk-auto-pw-fail")));
+                }
+                for x in [&mut s.crypt_pw, &mut s.crypt_pw2] {
+                    x.replace_range(.., &"\0".repeat(x.len()));
+                    x.clear();
+                }
+                changed = true;
+            }
+        }
+        ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("sy-enc-warn"))).small().color(t.warning));
+    });
+    changed
 }
 
 /// Enlaces de descarga de Synology DSM: host, puerto, usuario, carpeta y
@@ -631,12 +705,14 @@ pub fn e2e_state(app: &mut App, state: &str) {
     s.test = None;
     let p = &mut app.settings.sync;
     p.enabled = true;
+    p.encrypt = false;
     match state {
         "sy-settings" => {
             p.kind = Kind::Folder;
             p.folder = Some(std::path::PathBuf::from(r"\\nas\pm3-studio")); // i18n-ok: ruta de ejemplo
             p.on_start = true;
             p.every_min = 15;
+            p.encrypt = true;
             s.dlg = Some(Dlg::Settings);
             s.test = Some(Ok(()));
         }

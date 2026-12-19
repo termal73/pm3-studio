@@ -979,6 +979,14 @@ sy-user = User
 sy-pw-ready = Password available
 sy-remember = Remember the password in the system credential store
 sy-remember-tip = Otherwise it's asked once per session and automatic sync waits until you type it.
+sy-enc = Encrypt files on the NAS (age)
+sy-enc-tip = Dumps and the index are stored encrypted on the target; on this computer they stay in clear. A target that already had clear files is encrypted on the next sync (the originals go to .pm3-trash).
+sy-enc-phrase = Passphrase (the same on every computer). It is only stored in the system credential store.
+sy-enc-saved = Passphrase saved in the system
+sy-enc-pass = Passphrase
+sy-enc-mismatch = The passphrases do not match.
+sy-enc-save = Save the passphrase in the system
+sy-enc-warn = Without the passphrase, what is on the NAS cannot be recovered. Keep it in your password manager too.
 sy-pw-first = Type the password first.
 sy-http-warn = http:// is not encrypted: the password and the dumps travel in clear over the network.
 sy-http-allow = I understand the risk, allow http:// on this network
@@ -1034,6 +1042,11 @@ sy-err-big = Too big: { $file }
 sy-err-config = The target is not configured yet.
 sy-err-needpass = The WebDAV server password is missing. Type it in Configure.
 sy-err-case = another file with the same name in different case
+sy-err-needphrase = Encryption is on but the passphrase is missing. Save it in Configure.
+sy-err-badphrase = The passphrase does not open the encrypted files on the NAS. Nothing was changed; check it in Configure.
+sy-err-nokey = The NAS has encrypted files but their key (pm3-studio-key.age) is missing. Nothing was changed.
+sy-err-damaged = Could not decrypt (damaged or from another key): { $file }
+sy-err-remote-enc = The target is encrypted. Turn on "Encrypt files on the NAS" with the same passphrase (nothing was changed).
 
 # Share by link
 sh-share = Share

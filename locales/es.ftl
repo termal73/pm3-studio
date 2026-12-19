@@ -979,6 +979,14 @@ sy-user = Usuario
 sy-pw-ready = Contraseña disponible
 sy-remember = Recordar la contraseña en el almacén del sistema
 sy-remember-tip = Si no, se pide en cada sesión y la sincronización automática espera hasta que la escribas.
+sy-enc = Cifrar los ficheros en el NAS (age)
+sy-enc-tip = Los volcados y el índice se guardan cifrados en el destino; en este equipo siguen en claro. Un destino que ya tenía ficheros en claro se cifra en la siguiente sincronización (los originales van a .pm3-trash).
+sy-enc-phrase = Frase de paso (la misma en todos los equipos). Se guarda solo en el almacén de credenciales del sistema.
+sy-enc-saved = Frase de paso guardada en el sistema
+sy-enc-pass = Frase de paso
+sy-enc-mismatch = Las frases no coinciden.
+sy-enc-save = Guardar la frase en el sistema
+sy-enc-warn = Sin la frase, lo que hay en el NAS no se puede recuperar. Guárdala también en tu gestor de contraseñas.
 sy-pw-first = Escribe primero la contraseña.
 sy-http-warn = http:// no va cifrado: la contraseña y los volcados viajan en claro por la red.
 sy-http-allow = Entiendo el riesgo, permitir http:// en esta red
@@ -1034,6 +1042,11 @@ sy-err-big = Demasiado grande: { $file }
 sy-err-config = Falta configurar el destino.
 sy-err-needpass = Falta la contraseña del servidor WebDAV. Escríbela en Configurar.
 sy-err-case = otro fichero con el mismo nombre en distinta mayúscula
+sy-err-needphrase = El cifrado está activado pero falta la frase de paso. Guárdala en Configurar.
+sy-err-badphrase = La frase de paso no abre los ficheros cifrados del NAS. No se ha tocado nada; revísala en Configurar.
+sy-err-nokey = El NAS tiene ficheros cifrados pero falta su clave (pm3-studio-key.age). No se ha tocado nada.
+sy-err-damaged = No se pudo descifrar (dañado o de otra clave): { $file }
+sy-err-remote-enc = El destino está cifrado. Activa «Cifrar los ficheros en el NAS» con la misma frase de paso (no se ha tocado nada).
 
 # Compartir por enlace
 sh-share = Compartir

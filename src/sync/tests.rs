@@ -234,7 +234,8 @@ fn two_way(remote_a: &mut dyn Remote, remote_b: &mut dyn Remote, base: &Path) {
     std::fs::write(b.paths.dumps.join("a b&c.bin"), [dump(4), vec![0; 16]].concat()).unwrap();
     sync(&a, remote_a, Mode::Auto);
     let r = sync(&b, remote_b, Mode::Auto);
-    assert_eq!(r.summary.conflicts, 1);
+    // Con cifrado el tamaño remoto no dice nada: cuenta como «a comprobar».
+    assert_eq!(r.summary.conflicts + r.summary.verify, 1);
     assert_eq!(r.conflicts, [("a b&c.bin".to_string(), "a b&c (conflicto 2027-01-15).bin".to_string())]);
     assert_eq!(std::fs::read(b.paths.dumps.join("a b&c (conflicto 2027-01-15).bin")).unwrap(), dump(3));
     assert_eq!(std::fs::read(b.paths.dumps.join("a b&c.bin")).unwrap().len(), 1040);
@@ -583,5 +584,147 @@ fn location_stays_local() {
     hostile.entries[0].location = crate::library::Location::new("Fuera", "", Some((1.0, 1.0)));
     sanitize_index(&mut hostile, 0);
     assert!(hostile.entries[0].location.is_none());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+fn crypt_folder(nas: &Path, pass: &str) -> crypt::Crypt {
+    crypt::Crypt::new(Box::new(Folder { root: nas.to_path_buf() }), age::secrecy::SecretString::from(pass.to_string()))
+}
+
+/// Todos los ficheros del destino (sin la papelera), relativos.
+fn remote_files(nas: &Path) -> Vec<String> {
+    let mut v: Vec<String> = Folder { root: nas.to_path_buf() }.list().unwrap().into_iter().map(|f| f.rel).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn crypt_end_to_end_two_machines() {
+    let base = tmp("crypt-e2e");
+    let nas = base.join("nas");
+    std::fs::create_dir_all(&nas).unwrap();
+    let (mut ra, mut rb) = (crypt_folder(&nas, "frase de paso larga"), crypt_folder(&nas, "frase de paso larga"));
+    assert!(ra.test().is_ok());
+    two_way(&mut ra, &mut rb, &base);
+    // En el destino solo hay ficheros `.age` y la clave; nada en claro.
+    let rem = remote_files(&nas);
+    assert!(rem.contains(&crypt::KEY_FILE.to_string()) && rem.contains(&format!("{INDEX}.age")), "{rem:?}");
+    assert!(rem.iter().all(|r| r.ends_with(".age")), "{rem:?}");
+    for r in &rem {
+        let raw = std::fs::read(nas.join(r)).unwrap();
+        assert!(raw.starts_with(b"age-encryption.org/v1\n"), "{r}");
+        assert!(!raw.windows(4).any(|w| w == [3, 0xA1, 0xB2, 0xC3]) && !raw.windows(4).any(|w| w == b"keys"), "{r} en claro");
+    }
+    // Lo que ven los dos equipos es el contenido en claro.
+    let b = machine(&base, "b");
+    assert_eq!(std::fs::read(b.paths.dumps.join("a b&c.bin")).unwrap().len(), 1040);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn crypt_wrong_passphrase_never_touches_local() {
+    let base = tmp("crypt-wrong");
+    let nas = base.join("nas");
+    std::fs::create_dir_all(&nas).unwrap();
+    let a = machine(&base, "a");
+    std::fs::write(a.paths.dumps.join("x.bin"), b"de A").unwrap();
+    assert!(sync(&a, &mut crypt_folder(&nas, "correcta"), Mode::Confirmed(0)).applied);
+    // C tiene un fichero con el mismo nombre y otra frase: error claro, nada cambia.
+    let c = machine(&base, "c");
+    std::fs::write(c.paths.dumps.join("x.bin"), b"de C").unwrap();
+    let before = remote_files(&nas);
+    let mut lib = Library::default();
+    lib.refresh(&c.paths.dumps);
+    for mode in [Mode::Preview, Mode::Confirmed(0)] {
+        let r = run(&mut crypt_folder(&nas, "incorrecta"), &c.paths, &lib, &c.state, &c.trash, mode, 1_800_000_000);
+        assert!(matches!(r, Err(Error::BadPassphrase)), "{r:?}");
+    }
+    assert_eq!(std::fs::read(c.paths.dumps.join("x.bin")).unwrap(), b"de C");
+    assert!(!c.state.exists(), "sin estado: la próxima vez empieza de cero");
+    assert_eq!(remote_files(&nas), before);
+    // La prueba de conexión también lo detecta.
+    assert!(matches!(crypt_folder(&nas, "incorrecta").test(), Err(Error::BadPassphrase)));
+    // Sin cifrado, un destino cifrado no se toca.
+    let r = run(&mut Folder { root: nas.clone() }, &c.paths, &lib, &c.state, &c.trash, Mode::Confirmed(0), 1_800_000_000);
+    assert!(matches!(r, Err(Error::RemoteEncrypted)), "{r:?}");
+    assert_eq!(std::fs::read(c.paths.dumps.join("x.bin")).unwrap(), b"de C");
+    // Ficheros cifrados sin su clave: tampoco.
+    std::fs::rename(nas.join(crypt::KEY_FILE), base.join("key.bak")).unwrap();
+    let r = run(&mut crypt_folder(&nas, "correcta"), &c.paths, &lib, &c.state, &c.trash, Mode::Confirmed(0), 1_800_000_000);
+    assert!(matches!(r, Err(Error::CryptKeyMissing)), "{r:?}");
+    assert_eq!(remote_files(&nas).len(), before.len() - 1);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn crypt_migrates_plain_remote_and_dedupes_on_plaintext() {
+    let base = tmp("crypt-migrate");
+    let nas = base.join("nas");
+    std::fs::create_dir_all(&nas).unwrap();
+    let a = machine(&base, "a");
+    std::fs::create_dir_all(a.paths.dumps.join("sub")).unwrap();
+    std::fs::write(a.paths.dumps.join("sub/X-dump.bin"), [7u8; 1024]).unwrap();
+    std::fs::write(a.paths.dumps.join("y.bin"), b"y").unwrap();
+    // Primero en claro.
+    assert!(sync(&a, &mut Folder { root: nas.clone() }, Mode::Confirmed(0)).applied);
+    assert_eq!(remote_files(&nas), ["dumps/sub/X-dump.bin", "dumps/y.bin", "library.json"]);
+    // Se activa el cifrado: la vista previa no cambia nada en el destino.
+    let pv = sync(&a, &mut crypt_folder(&nas, "frase"), Mode::Preview);
+    assert_eq!(pv.summary, Summary::default());
+    assert_eq!(remote_files(&nas).len(), 3);
+    // La siguiente sincronización lo cifra todo; los originales van a la papelera.
+    let r = sync(&a, &mut crypt_folder(&nas, "frase"), Mode::Auto);
+    assert!(r.applied && r.failed.is_empty(), "{:?}", r.failed);
+    assert_eq!(remote_files(&nas), ["dumps/sub/X-dump.bin.age", "dumps/y.bin.age", "library.json.age", crypt::KEY_FILE]);
+    assert!(nas.join(REMOTE_TRASH).is_dir());
+    // Sin cambios locales: nada que subir ni conflictos (las huellas son del contenido en claro).
+    let r = sync(&a, &mut crypt_folder(&nas, "frase"), Mode::Auto);
+    assert_eq!((r.summary.up, r.summary.conflicts), (0, 0));
+    assert_eq!(sync(&a, &mut crypt_folder(&nas, "frase"), Mode::Auto).summary, Summary::default());
+    // B ya tenía el mismo volcado (sin estado): se compara en claro, sin conflicto.
+    let b = machine(&base, "b");
+    std::fs::create_dir_all(b.paths.dumps.join("sub")).unwrap();
+    std::fs::write(b.paths.dumps.join("sub/X-dump.bin"), [7u8; 1024]).unwrap();
+    let r = sync(&b, &mut crypt_folder(&nas, "frase"), Mode::Confirmed(0));
+    assert!(r.applied && r.conflicts.is_empty() && r.summary.conflicts == 0, "{:?}", r.summary);
+    assert_eq!(files(&b.paths.dumps), ["sub/X-dump.bin", "y.bin"]);
+    assert_eq!(std::fs::read(b.paths.dumps.join("y.bin")).unwrap(), b"y");
+    assert!(r.index.unwrap().entries.iter().any(|e| e.path == b.paths.dumps.join("sub").join("X-dump.bin")));
+    // Un fichero cifrado dañado: falla ese fichero, el resto sigue y no se escribe nada local.
+    std::fs::write(nas.join("dumps/y.bin.age"), b"age-encryption.org/v1\nbasura").unwrap();
+    std::fs::write(b.paths.dumps.join("z.bin"), b"z").unwrap();
+    let r = sync(&b, &mut crypt_folder(&nas, "frase"), Mode::Auto);
+    assert!(r.failed.iter().any(|(f, _)| f == "dumps/y.bin"), "{:?}", r.failed);
+    assert_eq!(std::fs::read(b.paths.dumps.join("y.bin")).unwrap(), b"y");
+    assert!(nas.join("dumps/z.bin.age").exists());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn sec_crypt_names() {
+    for enc in ["pm3-studio-key.age", "library.json.age", "dumps/a.bin.age", "dumps/s/b.json.age"] {
+        assert!(crypt::is_encrypted_name(enc), "{enc}");
+    }
+    for plain in ["library.json", "dumps/a.bin", "otra.age", "x/library.json.age"] {
+        assert!(!crypt::is_encrypted_name(plain), "{plain}");
+    }
+}
+
+#[test]
+fn crypt_over_webdav_with_mock_server() {
+    let (url, store) = mock_dav("ana", "s3cr3t");
+    let dav = || Box::new(WebDav::new(&url, "ana", Some("s3cr3t".into()), true).unwrap()) as Box<dyn Remote + Send>;
+    let pass = || age::secrecy::SecretString::from("frase de paso larga".to_string());
+    let (mut ra, mut rb) = (crypt::Crypt::new(dav(), pass()), crypt::Crypt::new(dav(), pass()));
+    ra.test().unwrap();
+    let base = tmp("webdav-crypt");
+    two_way(&mut ra, &mut rb, &base);
+    let s = store.lock().unwrap();
+    assert!(s.contains_key("/dav/pm3-studio-key.age") && s.contains_key("/dav/library.json.age"));
+    assert!(!s.contains_key("/dav/library.json"));
+    assert!(s.iter().filter(|(k, _)| !k.starts_with("/dav/.pm3-trash/")).all(|(k, v)| k.ends_with(".age") && v.starts_with(b"age-encryption.org/v1\n")));
+    drop(s);
+    let mut wrong = crypt::Crypt::new(dav(), age::secrecy::SecretString::from("otra".to_string()));
+    assert!(matches!(wrong.test(), Err(Error::BadPassphrase)));
     let _ = std::fs::remove_dir_all(&base);
 }
