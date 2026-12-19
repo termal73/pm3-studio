@@ -282,9 +282,9 @@ pub fn parse_key_list(text: &str) -> Vec<String> {
 /// Claves que una sola importación puede añadir al diccionario: un enlace
 /// compartido que trae más se rechaza; un fichero que trae más se recorta a
 /// las primeras (con aviso).
-pub const MAX_IMPORT_KEYS: usize = 2000;
+pub const MAX_IMPORT_KEYS: usize = 20_000;
 /// Tope de tamaño de un fichero de claves (`.dic`, `.nfc`, `.txt`, `.keys`):
-/// 2000 claves de 32 bytes con comentarios caben de sobra.
+/// cabe el diccionario por defecto de RRG (unas 2500 claves) con margen.
 pub const MAX_KEY_FILE_BYTES: u64 = 1024 * 1024;
 
 /// Recorta una lista de claves a [`MAX_IMPORT_KEYS`]; devuelve cuántas se descartaron.

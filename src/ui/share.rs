@@ -19,7 +19,7 @@ const MIN_PW: usize = 8;
 const QUIET: usize = 4;
 /// Claves que un solo enlace puede añadir al diccionario de usuario (el mismo
 /// tope que las importaciones de ficheros).
-const MAX_KEYS: usize = crate::export::MAX_IMPORT_KEYS;
+const MAX_KEYS: usize = 2000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Prot {
