@@ -2827,10 +2827,17 @@ pub fn e2e_state(app: &mut App, state: &str) {
     app.dumps.share = Default::default();
     app.dumps.export_dlg = None;
     app.dumps.report_keys = false;
-    if crate::platform::env_var("DATA_DIR").is_none() {
-        return;
-    }
     let root = root();
+    // Sin carpeta alternativa no se escribe nada: el estado del diálogo o la
+    // vista se prepara igual (antes se salía aquí y `lib-export` salía sin diálogo).
+    if crate::platform::env_var("DATA_DIR").is_some() {
+        e2e_seed(app, &root);
+    }
+    e2e_view(app, state, &root);
+}
+
+/// Volcados de ejemplo (solo con `PM3STUDIO_DATA_DIR`).
+fn e2e_seed(app: &mut App, root: &Path) {
     let now = crate::builds::now_secs();
     // (carpeta, uid, etiqueta, etiquetas, favorito, antigüedad en segundos, sectores sin clave)
     type Spec<'a> = (&'a str, &'a str, &'a str, &'a [&'a str], bool, u64, usize);
@@ -2844,7 +2851,7 @@ pub fn e2e_state(app: &mut App, state: &str) {
         ("Pruebas", "3AF73501", "Portal oficina (otra lectura)", &["pruebas"], false, 41 * 86400, 0), // i18n-ok: datos de ejemplo
     ];
     for (folder, uid, label, tags, fav, age, unknown) in specs {
-        let dir = if folder.is_empty() { root.clone() } else { root.join(folder) };
+        let dir = if folder.is_empty() { root.to_path_buf() } else { root.join(folder) };
         let _ = std::fs::create_dir_all(&dir);
         let p = dir.join(format!("hf-mf-{uid}-{age}-dump.json"));
         if !p.exists() {
@@ -2867,6 +2874,10 @@ pub fn e2e_state(app: &mut App, state: &str) {
             e.location = None;
         }
     }
+}
+
+/// Estado de la vista para cada captura `lib-*`.
+fn e2e_view(app: &mut App, state: &str, root: &Path) {
     let d = &mut app.dumps;
     d.query.clear();
     d.scope = Scope::All;
@@ -2901,7 +2912,7 @@ pub fn e2e_state(app: &mut App, state: &str) {
                     e.status = Status::Cloned;
                 }
             }
-            let nodes = lib::build_tree(&app.dumps.lib.entries, &visible(app), &root);
+            let nodes = lib::build_tree(&app.dumps.lib.entries, &visible(app), root);
             let p = &mut app.settings.library;
             p.tree_open = nodes.iter().map(|n| n.key.clone()).collect();
             if let Some(n) = nodes.first().and_then(|n| n.children.first()) {
