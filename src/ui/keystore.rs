@@ -200,16 +200,31 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             }
             // Cancelar el diálogo devuelve una lista vacía: no hace nada.
             if let Some(ps) = crate::filedlg::take_keyed(&ikey).filter(|p| !p.is_empty()) {
-                let mut added = 0;
-                let mut skipped = 0;
+                let (mut added, mut skipped, mut dropped) = (0, 0, 0);
+                let mut errors = Vec::new();
                 for p in ps {
-                    let text = std::fs::read_to_string(&p).unwrap_or_default();
                     let name = p.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
-                    let (a, s) = app.keys.import_list(fam.clone(), &text, &name);
+                    // Tope de tamaño y de claves por fichero (los mismos que en la biblioteca).
+                    let text = match crate::export::read_key_file(&p) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            errors.push(format!("{name}: {e}"));
+                            continue;
+                        }
+                    };
+                    let (a, s, d) = app.keys.import_list(fam.clone(), &text, &name);
                     added += a;
                     skipped += s;
+                    dropped += d;
                 }
-                app.toast(tr!("kst-imported", n = added, skipped = skipped), ToastKind::Ok);
+                let mut msg = tr!("kst-imported", n = added, skipped = skipped);
+                if dropped > 0 {
+                    msg = format!("{msg}\n{}", tr!("kst-import-capped", n = dropped, max = crate::export::MAX_IMPORT_KEYS));
+                }
+                for e in &errors {
+                    msg = format!("{msg}\n{e}");
+                }
+                app.toast(msg, if errors.is_empty() && dropped == 0 { ToastKind::Ok } else { ToastKind::Error });
             }
             ui.checkbox(&mut app.kst.export_ack, tr!("kst-export-ack"));
             let ekey = format!("kst-export-{}", fam.slug());

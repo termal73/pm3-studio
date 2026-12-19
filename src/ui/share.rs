@@ -17,8 +17,9 @@ use zeroize::Zeroize;
 const MIN_PW: usize = 8;
 /// Módulos de margen alrededor del QR (lo que pide la norma).
 const QUIET: usize = 4;
-/// Claves que un solo enlace puede añadir al diccionario de usuario.
-const MAX_KEYS: usize = 2000;
+/// Claves que un solo enlace puede añadir al diccionario de usuario (el mismo
+/// tope que las importaciones de ficheros).
+const MAX_KEYS: usize = crate::export::MAX_IMPORT_KEYS;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Prot {

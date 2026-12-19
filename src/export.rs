@@ -268,13 +268,42 @@ pub fn unique_keys(d: &Dump) -> Vec<String> {
 /// Claves de un diccionario (`.dic`, o los `mf_classic_dict*.nfc` del Flipper).
 pub fn parse_key_list(text: &str) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
+    // Con un conjunto aparte: un fichero enorme no se vuelve cuadrático.
+    let mut seen = std::collections::HashSet::new();
     for l in text.lines() {
         let k = l.split('#').next().unwrap_or("").trim().to_uppercase();
-        if k.len() == 12 && k.chars().all(|c| c.is_ascii_hexdigit()) && !v.contains(&k) {
+        if k.len() == 12 && k.chars().all(|c| c.is_ascii_hexdigit()) && seen.insert(k.clone()) {
             v.push(k);
         }
     }
     v
+}
+
+/// Claves que una sola importación puede añadir al diccionario: un enlace
+/// compartido que trae más se rechaza; un fichero que trae más se recorta a
+/// las primeras (con aviso).
+pub const MAX_IMPORT_KEYS: usize = 2000;
+/// Tope de tamaño de un fichero de claves (`.dic`, `.nfc`, `.txt`, `.keys`):
+/// 2000 claves de 32 bytes con comentarios caben de sobra.
+pub const MAX_KEY_FILE_BYTES: u64 = 1024 * 1024;
+
+/// Recorta una lista de claves a [`MAX_IMPORT_KEYS`]; devuelve cuántas se descartaron.
+pub fn cap_keys(keys: &mut Vec<String>) -> usize {
+    let extra = keys.len().saturating_sub(MAX_IMPORT_KEYS);
+    keys.truncate(MAX_IMPORT_KEYS);
+    extra
+}
+
+/// Lee un fichero de claves en texto con tope de tamaño; si es mayor, un
+/// error claro sin leerlo entero.
+pub fn read_key_file(p: &std::path::Path) -> Result<String, String> {
+    use std::io::Read;
+    let mut b = Vec::new();
+    std::fs::File::open(p).and_then(|f| f.take(MAX_KEY_FILE_BYTES + 1).read_to_end(&mut b)).map_err(|e| e.to_string())?;
+    if b.len() as u64 > MAX_KEY_FILE_BYTES {
+        return Err(crate::tr!("import-keys-big", max = (MAX_KEY_FILE_BYTES / 1024) as i64));
+    }
+    Ok(String::from_utf8_lossy(&b).into_owned())
 }
 
 /// Valor de un bloque de valor MIFARE, si lo es.
@@ -435,6 +464,28 @@ mod tests {
         let kb = export(&d, Format::KeysBin);
         assert_eq!(kb.len(), 192);
         assert!(matches!(import_bytes(&kb, "hf-mf-x-key.bin").unwrap(), Imported::Keys(v) if v.len() == 3));
+    }
+
+    #[test]
+    fn sec_key_import_caps() {
+        // Muchas claves: se recortan a las primeras y se dice cuántas sobraban.
+        let dic: String = (0..MAX_IMPORT_KEYS + 25).map(|i| format!("{i:012X}\n")).collect();
+        let Imported::Keys(mut k) = import_bytes(dic.as_bytes(), "k.dic").unwrap() else { panic!("no es una lista de claves") };
+        assert_eq!(k.len(), MAX_IMPORT_KEYS + 25);
+        assert_eq!(cap_keys(&mut k), 25);
+        assert_eq!((k.len(), k[0].as_str()), (MAX_IMPORT_KEYS, "000000000000"));
+        let mut few = vec!["FFFFFFFFFFFF".to_string()];
+        assert_eq!((cap_keys(&mut few), few.len()), (0, 1));
+        // Fichero demasiado grande: error sin leerlo entero.
+        let d = std::env::temp_dir().join(format!("pm3-keycap-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let big = d.join("big.dic");
+        std::fs::write(&big, vec![b'#'; (MAX_KEY_FILE_BYTES + 1) as usize]).unwrap();
+        assert!(read_key_file(&big).is_err());
+        let ok = d.join("ok.dic");
+        std::fs::write(&ok, "FFFFFFFFFFFF\n").unwrap();
+        assert_eq!(read_key_file(&ok).unwrap(), "FFFFFFFFFFFF\n");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

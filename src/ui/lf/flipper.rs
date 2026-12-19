@@ -288,8 +288,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 app.set_section(Section::Simulate);
             }
             (Payload::Keys(keys), _) => {
-                let (added, bad) = app.keys.import_list(Family::MfClassic, &keys.join("\n"), &it.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
-                app.toast(tr!("kst-imported", n = added, skipped = bad), ToastKind::Ok);
+                let (added, bad, dropped) = app.keys.import_list(Family::MfClassic, &keys.join("\n"), &it.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                if dropped > 0 {
+                    app.toast(format!("{}\n{}", tr!("kst-imported", n = added, skipped = bad), tr!("kst-import-capped", n = dropped, max = crate::export::MAX_IMPORT_KEYS)), ToastKind::Error);
+                } else {
+                    app.toast(tr!("kst-imported", n = added, skipped = bad), ToastKind::Ok);
+                }
             }
             _ => {}
         }

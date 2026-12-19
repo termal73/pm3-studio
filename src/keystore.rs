@@ -234,7 +234,12 @@ impl Store {
 
     /// Añade una clave. Si ya existe la misma clave del mismo tipo (y número),
     /// no la duplica y devuelve `Ok` sin cambios.
-    pub fn add(&mut self, f: Family, mut e: KeyEntry) -> Result<(), String> {
+    pub fn add(&mut self, f: Family, e: KeyEntry) -> Result<(), String> {
+        if self.add_unsaved(&f, e)? { self.save_family(&f) } else { Ok(()) }
+    }
+
+    /// Como [`Store::add`] pero sin guardar; devuelve si se añadió.
+    fn add_unsaved(&mut self, f: &Family, mut e: KeyEntry) -> Result<bool, String> {
         e.key_hex = normalize_hex(&e.key_hex);
         if e.key_hex.is_empty() || !e.key_hex.chars().all(|c| c.is_ascii_hexdigit()) || !e.key_hex.len().is_multiple_of(2) {
             return Err(crate::tr!("kst-err-hex"));
@@ -248,10 +253,10 @@ impl Store {
         }
         let slot = self.families.entry(f.slug()).or_insert_with(|| (f.clone(), Vec::new()));
         if slot.1.iter().any(|x| x.key_hex == e.key_hex && x.kind == e.kind && x.key_no == e.key_no) {
-            return Ok(());
+            return Ok(false);
         }
         slot.1.push(e);
-        self.save_family(&f)
+        Ok(true)
     }
 
     pub fn remove(&mut self, f: Family, id: &str) {
@@ -275,10 +280,11 @@ impl Store {
 
     /// Importa una lista de claves (`.dic`, `mf_classic_dict*.nfc` de Flipper,
     /// `mf_ultralight_c_dict.nfc`…): una por línea, `#` comenta. Devuelve
-    /// (añadidas, ignoradas por longitud o formato).
-    pub fn import_list(&mut self, f: Family, text: &str, label: &str) -> (usize, usize) {
+    /// (añadidas, ignoradas por longitud o formato, descartadas por pasar de
+    /// [`crate::export::MAX_IMPORT_KEYS`] claves válidas).
+    pub fn import_list(&mut self, f: Family, text: &str, label: &str) -> (usize, usize, usize) {
         let (_, lens) = f.default_kind();
-        let (mut added, mut skipped) = (0, 0);
+        let (mut added, mut skipped, mut valid, mut dropped) = (0, 0, 0, 0);
         for line in text.lines() {
             let k = normalize_hex(line.split('#').next().unwrap_or(""));
             if k.is_empty() {
@@ -289,13 +295,21 @@ impl Store {
                 skipped += 1;
                 continue;
             }
-            let before = self.list(f.clone()).len();
+            valid += 1;
+            if valid > crate::export::MAX_IMPORT_KEYS {
+                dropped += 1;
+                continue;
+            }
             let kind = f.kind_for_len(k.len() / 2);
-            if self.add(f.clone(), KeyEntry::new(&k, &kind, label)).is_ok() && self.list(f.clone()).len() > before {
+            if self.add_unsaved(&f, KeyEntry::new(&k, &kind, label)) == Ok(true) {
                 added += 1;
             }
         }
-        (added, skipped)
+        // Un solo guardado al final, no uno por clave.
+        if added > 0 {
+            let _ = self.save_family(&f);
+        }
+        (added, skipped, dropped)
     }
 
     /// Exporta las claves de una familia como diccionario `.dic` (una por línea).
@@ -364,12 +378,12 @@ mod tests {
         let mut s = Store::default();
         // Formato de mf_classic_dict.nfc (NfcFileFormats.md, "Mifare Classic Dictionary").
         let flipper = "# Key dictionary from https://github.com/ikarus23/MifareClassicTool.git\n\n# Standard keys\nFFFFFFFFFFFF\nA0A1A2A3A4A5\nD3F7D3F7D3F7\n000000000000\nFFFFFFFFFFFF\nnot-a-key\n";
-        assert_eq!(s.import_list(Family::MfClassic, flipper, "Flipper"), (4, 1));
+        assert_eq!(s.import_list(Family::MfClassic, flipper, "Flipper"), (4, 1, 0));
         let ulc = "# Sample Key (BREAKMEIFYOUCAN!)\n425245414B4D454946594F5543414E21\n";
-        assert_eq!(s.import_list(Family::MfUltralightC, ulc, ""), (1, 0));
+        assert_eq!(s.import_list(Family::MfUltralightC, ulc, ""), (1, 0, 0));
         assert_eq!(s.list(Family::MfUltralightC)[0].kind, "2K3DES");
         let des = "0000000000000000\n00000000000000000000000000000000\n";
-        assert_eq!(s.import_list(Family::Desfire, des, ""), (2, 0));
+        assert_eq!(s.import_list(Family::Desfire, des, ""), (2, 0, 0));
         assert_eq!(s.list(Family::Desfire)[0].kind, "DES");
         let dic = s.export_dic(Family::MfClassic);
         assert!(dic.contains("# Flipper\nFFFFFFFFFFFF\n"));
@@ -377,6 +391,19 @@ mod tests {
         assert_eq!(t.import_list(Family::MfClassic, &dic, "x").0, 4);
         assert_eq!(s.count(), 7);
         assert_eq!(s.families().len(), 3);
+    }
+
+    #[test]
+    fn sec_import_list_caps_key_count() {
+        let d = tmp("keycap");
+        let mut s = Store::load_from(&d);
+        let max = crate::export::MAX_IMPORT_KEYS;
+        let text: String = (0..max + 7).map(|i| format!("{i:012X}\nzz\n")).collect();
+        let (added, skipped, dropped) = s.import_list(Family::MfClassic, &text, "x");
+        assert_eq!((added, dropped), (max, 7));
+        assert_eq!(skipped, max + 7, "las líneas no válidas se cuentan aparte");
+        assert_eq!(s.list(Family::MfClassic).len(), max);
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]

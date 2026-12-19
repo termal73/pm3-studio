@@ -482,19 +482,25 @@ pub fn import_paths(app: &mut App, paths: Vec<PathBuf>) {
                 let msg = if partial { tr!("import-partial", src = src) } else { tr!("import-ok", src = src) };
                 app.dumps.import_report.push((name, msg, true));
             }
-            Ok((Imported::Keys(k), _)) => {
+            Ok((Imported::Keys(_), b)) if b.len() as u64 > export::MAX_KEY_FILE_BYTES => {
+                app.dumps.import_report.push((name, tr!("import-keys-big", max = (export::MAX_KEY_FILE_BYTES / 1024) as i64), false));
+            }
+            Ok((Imported::Keys(mut k), _)) => {
+                // Mismo tope que los enlaces compartidos: un diccionario enorme se recorta.
+                let dropped = export::cap_keys(&mut k);
                 let p = dir.join("pm3-studio-user-keys.dic");
                 let mut cur = std::fs::read_to_string(&p).unwrap_or_default();
                 let have = export::parse_key_list(&cur);
                 let mut added = 0;
-                for key in k {
-                    if !have.contains(&key) {
+                for key in &k {
+                    if !have.contains(key) {
                         cur.push_str(&format!("{key}\n"));
                         added += 1;
                     }
                 }
                 let _ = std::fs::write(&p, cur);
-                app.dumps.import_report.push((name, tr!("import-keys", n = added), true));
+                let msg = if dropped > 0 { tr!("import-keys-capped", n = added, total = k.len() + dropped, max = export::MAX_IMPORT_KEYS) } else { tr!("import-keys", n = added) };
+                app.dumps.import_report.push((name, msg, true));
             }
             // Otros volcados que la biblioteca reconoce (Ultralight, iCLASS, LF…): copia tal cual.
             Ok((Imported::Unsupported(t), bytes)) => {
