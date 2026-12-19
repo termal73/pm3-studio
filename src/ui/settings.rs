@@ -131,6 +131,25 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.label(RichText::new(tr!("fz-allow-write-explain")).small().color(t.muted));
         });
         ui.add_space(12.0);
+        // Modo mapa: desactivado por defecto; sin él no hay ninguna petición de red.
+        crate::theme::card(ui, &t, |ui| {
+            ui.set_width(ui.available_width());
+            w::subheading(ui, &t, &tr!("map-settings-title"));
+            if ui.checkbox(&mut app.settings.map_enabled, tr!("map-enable-pref")).changed() {
+                if !app.settings.map_enabled {
+                    super::map::disable(app);
+                }
+                app.settings.save();
+            }
+            ui.label(RichText::new(tr!("map-enable-explain")).small().color(t.muted));
+            ui.label(RichText::new(tr!("map-privacy")).small().color(t.muted));
+            ui.add_space(4.0);
+            if ui.button(format!("{}  {}", ic::TRASH, tr!("map-cache-clear"))).on_hover_text(tr!("map-cache-clear-tip")).clicked() {
+                let n = crate::map::DiskCache::new(crate::map::DiskCache::default_dir(), crate::map::CACHE_CAP).clear();
+                app.toast(tr!("map-cache-cleared", size = format!("{:.1} MB", n as f64 / 1_048_576.0)), super::ToastKind::Ok);
+            }
+        });
+        ui.add_space(12.0);
         super::keystore::show(app, ui);
         ui.add_space(12.0);
         crate::theme::card(ui, &t, |ui| {

@@ -1,5 +1,5 @@
 //! Biblioteca de volcados: un solo modelo (`crate::library`) y vistas finas
-//! sobre él (lista, tabla, cuadrícula, tablero Kanban y árbol), con carpetas, etiquetas, favoritos,
+//! sobre él (lista, tabla, cuadrícula, tablero Kanban, árbol y mapa), con carpetas, etiquetas, favoritos,
 //! búsqueda, orden y agrupación, vista previa, renombrar, duplicar, mover,
 //! borrar a la papelera con deshacer, exportar e importar por lotes.
 
@@ -100,6 +100,8 @@ pub struct DumpsState {
     pub tree_cur: Option<String>,
     /// Columna de la que salió el arrastre en el tablero.
     kanban_from: Option<String>,
+    /// Vista Mapa y diálogo de ubicación.
+    pub map: super::map::MapUi,
 }
 
 /// Comparación abierta de dos volcados.
@@ -338,6 +340,7 @@ impl DumpsState {
             act: Default::default(),
             tree_cur: None,
             kanban_from: None,
+            map: Default::default(),
         }
     }
 
@@ -432,6 +435,10 @@ enum Act {
     SetStatus(Vec<PathBuf>, Status),
     /// Tarjetas soltadas en otra columna del tablero (de, a).
     KanbanDrop(Vec<PathBuf>, String, String),
+    /// Abrir el diálogo de ubicación.
+    EditLocation(Vec<PathBuf>),
+    /// Seleccionar los volcados de un lugar del mapa (y previsualizar el primero).
+    SelectPlace(Vec<PathBuf>),
 }
 
 pub fn import_paths(app: &mut App, paths: Vec<PathBuf>) {
@@ -617,6 +624,12 @@ fn apply(app: &mut App, act: Act, order: &[PathBuf]) {
             d.focus = Some(p);
         }
         Act::SelectAll(v) => app.dumps.sel = v.into_iter().collect(),
+        Act::SelectPlace(v) => {
+            app.dumps.focus = v.first().cloned();
+            app.dumps.anchor = app.dumps.focus.clone();
+            app.dumps.sel = v.into_iter().collect();
+        }
+        Act::EditLocation(ps) => super::map::open_dialog(app, ps),
         Act::Open(p) => open_in_editor(app, &p, false),
         Act::Clone(p) => open_in_editor(app, &p, true),
         Act::Emulate(p) => {
@@ -1110,6 +1123,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     View::List => list(app, ui, &rows, &mut acts),
                     View::Kanban => kanban(app, ui, &rows, &mut acts),
                     View::Tree => tree(app, ui, &rows, &mut acts),
+                    View::Map => {
+                        if let Some(v) = super::map::view(app, ui, &rows) {
+                            acts.push(Act::SelectPlace(v));
+                        }
+                    }
                 }
             }
         });
@@ -1125,6 +1143,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     delete_dialog(app, ui.ctx());
     export_dialog(app, ui.ctx());
     fz_send_dialog(app, ui.ctx());
+    super::map::dialog(app, ui.ctx());
     for a in acts {
         apply(app, a, &order);
     }
@@ -1134,7 +1153,7 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui, rows: &[usize]) {
     let t = app.t.clone();
     let total = app.dumps.lib.entries.len();
     ui.horizontal(|ui| {
-        let r = ui.add(egui::TextEdit::singleline(&mut app.dumps.query).hint_text(format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("lib-search-hint"))).desired_width(320.0)).on_hover_text("Ctrl+F"); // i18n-ok: atajo
+        let r = ui.add(egui::TextEdit::singleline(&mut app.dumps.query).hint_text(format!("{}  {}", ic::MAGNIFYING_GLASS, tr!("lib-search-hint"))).desired_width((ui.available_width() - 840.0).clamp(180.0, 320.0))).on_hover_text("Ctrl+F"); // i18n-ok: atajo
         if std::mem::take(&mut app.dumps.focus_search) {
             r.request_focus();
         }
@@ -1147,7 +1166,7 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui, rows: &[usize]) {
             super::sync::menu(app, ui);
             let p = &mut app.settings.library;
             let mut changed = false;
-            for (v, icon, key) in [(View::Tree, ic::TREE_STRUCTURE, "lib-view-tree"), (View::Kanban, ic::KANBAN, "lib-view-kanban"), (View::Grid, ic::SQUARES_FOUR, "lib-view-grid"), (View::Table, ic::TABLE, "lib-view-table"), (View::List, ic::LIST, "lib-view-list")] {
+            for (v, icon, key) in [(View::Map, ic::MAP_TRIFOLD, "lib-view-map"), (View::Tree, ic::TREE_STRUCTURE, "lib-view-tree"), (View::Kanban, ic::KANBAN, "lib-view-kanban"), (View::Grid, ic::SQUARES_FOUR, "lib-view-grid"), (View::Table, ic::TABLE, "lib-view-table"), (View::List, ic::LIST, "lib-view-list")] {
                 changed |= ui.selectable_value(&mut p.view, v, icon).on_hover_text(tr!(key)).changed();
             }
             if changed {
@@ -1271,6 +1290,9 @@ fn bulk_bar(app: &mut App, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
             ui.menu_button(format!("{}  {}", ic::TAG, tr!("lib-tags")), |ui| {
                 tag_editor(app, ui, &sel, acts);
             });
+            if ui.button(format!("{}  {}", ic::MAP_PIN, tr!("loc-menu"))).on_hover_text(tr!("loc-menu-tip")).clicked() {
+                acts.push(Act::EditLocation(sel.clone()));
+            }
             let all_fav = sel.iter().all(|p| app.dumps.lib.entries.iter().any(|e| e.path == *p && e.fav));
             if ui.button(format!("{}  {}", ic::STAR, if all_fav { tr!("lib-unfav") } else { tr!("lib-fav") })).clicked() {
                 acts.push(Act::Fav(sel.clone(), !all_fav));
@@ -1635,6 +1657,10 @@ fn context_menu(app: &App, ui: &mut egui::Ui, e: &Entry, acts: &mut Vec<Act>) {
     }
     if ui.button(tr!("lib-reveal")).clicked() {
         acts.push(Act::Reveal(p.clone()));
+        ui.close();
+    }
+    if ui.button(format!("{}  {}", ic::MAP_PIN, tr!("loc-menu"))).on_hover_text(tr!("loc-menu-tip")).clicked() {
+        acts.push(Act::EditLocation(targets.clone()));
         ui.close();
     }
     ui.menu_button(tr!("lib-col-status"), |ui| {
@@ -2331,6 +2357,9 @@ fn preview_pane(app: &mut App, ui: &mut egui::Ui, acts: &mut Vec<Act>, big: bool
             let folder = lib::folder_of(&e, &root());
             kv(tr!("lib-col-folder"), if folder.as_os_str().is_empty() { tr!("lib-root") } else { folder.to_string_lossy().to_string() }, false);
             kv(tr!("lib-col-source"), tr!(source_key(e.source)), false);
+            if let Some(l) = &e.location {
+                kv(tr!("lib-col-place"), l.title(), false);
+            }
         });
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
@@ -2362,6 +2391,9 @@ fn preview_pane(app: &mut App, ui: &mut egui::Ui, acts: &mut Vec<Act>, big: bool
             }
             if ui.button(format!("{}  {}", ic::SHARE_NETWORK, tr!("sh-share"))).on_hover_text(tr!("sh-share-tip")).clicked() {
                 acts.push(Act::Share(path.clone()));
+            }
+            if ui.button(format!("{}  {}", ic::MAP_PIN, tr!("loc-menu"))).on_hover_text(tr!("loc-menu-tip")).clicked() {
+                acts.push(Act::EditLocation(vec![path.clone()]));
             }
             if app.dumps.fz.name.is_some() {
                 let r = ui.add_enabled(app.settings.flipper_write && !app.dumps.fz.busy, egui::Button::new(format!("{}  {}", ic::USB, tr!("fz-send"))));
@@ -2819,6 +2851,7 @@ pub fn e2e_state(app: &mut App, state: &str) {
             e.fav = fav;
             e.created = now - age;
             e.source = if folder == "Pruebas" { lib::Source::Import } else { lib::Source::Proxmark };
+            e.location = None;
         }
     }
     let d = &mut app.dumps;
@@ -2830,6 +2863,8 @@ pub fn e2e_state(app: &mut App, state: &str) {
     d.quick_look = false;
     d.import_report.clear();
     d.compare = None;
+    d.map = Default::default();
+    app.settings.map_enabled = false;
     let p = &mut app.settings.library;
     *p = lib::Prefs::default();
     let first = |app: &App| visible(app).first().map(|&i| app.dumps.lib.entries[i].path.clone());
@@ -2865,6 +2900,16 @@ pub fn e2e_state(app: &mut App, state: &str) {
                 app.dumps.tree_cur = Some(format!("d:{}", f.display()));
                 app.dumps.focus = Some(f);
             }
+        }
+        "lib-map" | "lib-map-off" => {
+            p.view = View::Map;
+            super::map::e2e_seed(app);
+            app.settings.map_enabled = state == "lib-map";
+            let f = app.dumps.lib.entries.iter().find(|e| e.label.starts_with("Portal")).map(|e| e.path.clone());
+            let g = app.dumps.lib.entries.iter().find(|e| e.label.starts_with("Taquilla")).map(|e| e.path.clone());
+            app.dumps.sel = f.iter().chain(g.iter()).cloned().collect();
+            app.dumps.focus = f;
+            return;
         }
         "lib-search" => app.dumps.query = "3af7".into(),
         "lib-folder" => {

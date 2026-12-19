@@ -66,6 +66,109 @@ pub struct Entry {
     /// Estado de trabajo (tablero Kanban). Se infiere al añadir o migrar.
     #[serde(default)]
     pub status: Status,
+    /// Ubicación opcional (modo mapa). Solo vive en el índice local: no viaja en
+    /// enlaces compartidos ni en la sincronización con el NAS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<Location>,
+}
+
+/// Longitud máxima del nombre del lugar y de la dirección.
+pub const PLACE_MAX: usize = 120;
+pub const ADDRESS_MAX: usize = 300;
+
+/// Dónde se leyó o se usa una tarjeta: un nombre de lugar escrito a mano
+/// («Oficina», «Garaje»), una dirección y, si se conocen, coordenadas.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Location {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub place: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub address: String,
+    /// (latitud, longitud) en grados WGS84.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coords: Option<(f64, f64)>,
+}
+
+impl Location {
+    /// Ubicación limpia (sin controles, recortada, coordenadas válidas) o
+    /// `None` si queda vacía.
+    pub fn new(place: &str, address: &str, coords: Option<(f64, f64)>) -> Option<Location> {
+        let clean = |s: &str, n: usize| s.chars().map(|c| if c.is_control() { ' ' } else { c }).take(n).collect::<String>().trim().to_string();
+        let l = Location { place: clean(place, PLACE_MAX), address: clean(address, ADDRESS_MAX), coords: coords.filter(|&(a, b)| valid_coords(a, b)) };
+        (!l.place.is_empty() || !l.address.is_empty() || l.coords.is_some()).then_some(l)
+    }
+
+    pub fn sanitized(&self) -> Option<Location> {
+        Location::new(&self.place, &self.address, self.coords)
+    }
+
+    /// Lo que se muestra: el lugar; si no hay, la dirección; si no, las coordenadas.
+    pub fn title(&self) -> String {
+        if !self.place.is_empty() {
+            self.place.clone()
+        } else if !self.address.is_empty() {
+            self.address.clone()
+        } else {
+            self.coords.map(|(a, b)| format!("{a:.5}, {b:.5}")).unwrap_or_default()
+        }
+    }
+}
+
+pub fn valid_coords(lat: f64, lon: f64) -> bool {
+    lat.is_finite() && lon.is_finite() && (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)
+}
+
+/// «41.5633, 2.0089» (también con `;` o espacios) a (lat, lon).
+pub fn parse_coords(s: &str) -> Option<(f64, f64)> {
+    let mut it = s.split([',', ';', ' ']).filter(|x| !x.is_empty()).map(|x| x.trim().parse::<f64>());
+    let (a, b) = (it.next()?.ok()?, it.next()?.ok()?);
+    (it.next().is_none() && valid_coords(a, b)).then_some((a, b))
+}
+
+/// Grupo de volcados en un mismo sitio (marcador del mapa o fila de la lista).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapPlace {
+    pub title: String,
+    pub coords: Option<(f64, f64)>,
+    pub rows: Vec<usize>,
+}
+
+/// Agrupa las filas visibles por lugar: (con coordenadas, sin coordenadas,
+/// cuántas no tienen ubicación). Mismo nombre (sin mayúsculas) y mismo punto
+/// (a ~1 m) van juntos; sin coordenadas, por nombre.
+pub fn map_places(entries: &[Entry], rows: &[usize]) -> (Vec<MapPlace>, Vec<MapPlace>, usize) {
+    use std::collections::BTreeMap;
+    let mut on: BTreeMap<(String, i64, i64), MapPlace> = BTreeMap::new();
+    let mut off: BTreeMap<String, MapPlace> = BTreeMap::new();
+    let mut none = 0;
+    for &i in rows {
+        let Some(l) = entries[i].location.as_ref() else {
+            none += 1;
+            continue;
+        };
+        let title = l.title();
+        let k = title.to_lowercase();
+        let slot = match l.coords {
+            Some((a, b)) => on.entry((k, (a * 1e5).round() as i64, (b * 1e5).round() as i64)).or_insert_with(|| MapPlace { title, coords: Some((a, b)), rows: vec![] }),
+            None => off.entry(k).or_insert_with(|| MapPlace { title, coords: None, rows: vec![] }),
+        };
+        slot.rows.push(i);
+    }
+    (on.into_values().collect(), off.into_values().collect(), none)
+}
+
+/// Lugares ya usados (para autocompletar), sin repetir, por nombre.
+pub fn known_places(entries: &[Entry]) -> Vec<Location> {
+    let mut v: Vec<Location> = Vec::new();
+    for l in entries.iter().filter_map(|e| e.location.as_ref()).filter(|l| !l.place.is_empty()) {
+        match v.iter_mut().find(|x| x.place.eq_ignore_ascii_case(&l.place)) {
+            Some(x) if x.coords.is_none() && l.coords.is_some() => *x = l.clone(),
+            Some(_) => {}
+            None => v.push(l.clone()),
+        }
+    }
+    v.sort_by_key(|l| l.place.to_lowercase());
+    v
 }
 
 /// Estado de trabajo de un volcado (columnas del tablero).
@@ -114,8 +217,8 @@ pub fn missing_keys(pv: &crate::preview::Preview) -> bool {
 }
 
 /// Versión del índice: 0 = sin campo (formato 0.1.0), 1 = favoritos, etiquetas,
-/// origen y huella, 2 = estado de trabajo.
-pub const INDEX_VERSION: u32 = 2;
+/// origen y huella, 2 = estado de trabajo, 3 = ubicación (modo mapa).
+pub const INDEX_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Library {
@@ -157,6 +260,7 @@ pub fn inspect(path: &Path) -> Option<Entry> {
         hash: None,
         edited: 0,
         status: Status::Analyze,
+        location: None,
     };
     if name.starts_with("lf-t55xx") || name.contains("t55") {
         return Some(mk(Kind::T55xx, None, "T55xx".into()));
@@ -205,6 +309,11 @@ impl Library {
                     e.status = infer_status(missing_keys(&crate::preview::of_file(&e.path)));
                 }
             }
+        }
+        // v3: la ubicación llega vacía; las que haya (índice editado a mano,
+        // copia restaurada) se limpian siempre al cargar.
+        for e in &mut self.entries {
+            e.location = e.location.take().and_then(|l| l.sanitized());
         }
         self.version = INDEX_VERSION;
     }
@@ -424,6 +533,7 @@ pub fn matches(e: &Entry, q: &str) -> bool {
         || e.card.to_lowercase().contains(&q)
         || file.contains(&q)
         || e.tags.iter().any(|t| t.to_lowercase().contains(&q))
+        || e.location.as_ref().is_some_and(|l| l.place.to_lowercase().contains(&q) || l.address.to_lowercase().contains(&q))
 }
 
 /// Tramos (inicio, fin en bytes) de `text` donde aparece `q`, sin distinguir mayúsculas.
@@ -820,6 +930,7 @@ pub enum View {
     Grid,
     Kanban,
     Tree,
+    Map,
 }
 
 /// De dónde salen las columnas del tablero.
@@ -1126,6 +1237,7 @@ mod tests {
             hash: None,
             edited: 0,
             status: Default::default(),
+            location: None,
         }
     }
 
@@ -1304,7 +1416,7 @@ mod tests {
         let mut l: Library = serde_json::from_str(&old).unwrap();
         assert!(l.entries.iter().all(|e| e.status == Status::Analyze));
         l.migrate();
-        assert_eq!(l.version, 2);
+        assert_eq!(l.version, INDEX_VERSION);
         assert_eq!((l.entries[0].status, l.entries[1].status), (Status::Analyze, Status::NeedKeys));
         // Un estado elegido a mano sobrevive a cargar de nuevo (ya es v2).
         l.entries[1].status = Status::Cloned;
@@ -1374,6 +1486,61 @@ mod tests {
         // Filtro: solo las filas visibles.
         let t = build_tree(&es, &[3], root);
         assert_eq!((t.len(), t[0].label.as_str(), t[0].count), (1, "Of", 1));
+    }
+
+    #[test]
+    fn location_index_v3_migration_and_round_trip() {
+        // Índice v2 (sin ubicación): carga, migra a v3 y no escribe el campo.
+        let v2 = r#"{"version":2,"entries":[{"path":"x.bin","kind":"Other","uid":null,"card":"c","created":1,"label":"L","notes":"","status":"Ready"}]}"#;
+        let mut l: Library = serde_json::from_str(v2).unwrap();
+        assert!(l.entries[0].location.is_none());
+        l.migrate();
+        assert_eq!((l.version, l.entries[0].status), (3, Status::Ready));
+        assert!(!serde_json::to_string(&l).unwrap().contains("location"));
+        // Ida y vuelta con lugar, dirección y coordenadas.
+        l.entries[0].location = Location::new("  Oficina\n", "Carrer Major 1, Terrassa", Some((41.5633, 2.0089)));
+        let back: Library = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+        let loc = back.entries[0].location.clone().unwrap();
+        assert_eq!((loc.place.as_str(), loc.address.as_str(), loc.coords), ("Oficina", "Carrer Major 1, Terrassa", Some((41.5633, 2.0089))));
+        // Solo el lugar: sin dirección ni coordenadas en el JSON.
+        l.entries[0].location = Location::new("Garaje", "", None);
+        let js = serde_json::to_string(&l).unwrap();
+        assert!(js.contains(r#""location":{"place":"Garaje"}"#), "{js}");
+        // Un índice editado a mano con coordenadas imposibles o vacío se limpia al cargar.
+        let bad = r#"{"version":3,"entries":[{"path":"a","kind":"Other","uid":null,"card":"c","created":1,"label":"","notes":"","location":{"place":"X","coords":[123.0,2.0]}},{"path":"b","kind":"Other","uid":null,"card":"c","created":1,"label":"","notes":"","location":{"place":"  "}}]}"#;
+        let mut l: Library = serde_json::from_str(bad).unwrap();
+        l.migrate();
+        assert_eq!(l.entries[0].location, Some(Location { place: "X".into(), address: String::new(), coords: None }));
+        assert_eq!(l.entries[1].location, None);
+        // Recortes y coordenadas escritas a mano.
+        assert_eq!(Location::new(&"a".repeat(500), "", None).unwrap().place.chars().count(), PLACE_MAX);
+        assert_eq!(Location::new("", "", Some((f64::NAN, 1.0))), None);
+        assert_eq!(parse_coords("41.5633, 2.0089"), Some((41.5633, 2.0089)));
+        assert_eq!(parse_coords("41.5;-3"), Some((41.5, -3.0)));
+        assert_eq!(parse_coords("91, 0"), None);
+        assert_eq!(parse_coords("1, 2, 3"), None);
+        assert_eq!(parse_coords("abc"), None);
+    }
+
+    #[test]
+    fn map_places_group_and_filter() {
+        let mut es = vec![entry("/r/a", "X", None, 1), entry("/r/b", "X", None, 2), entry("/r/c", "X", None, 3), entry("/r/d", "X", None, 4), entry("/r/e", "X", None, 5)];
+        es[0].location = Location::new("Oficina", "", Some((41.56, 2.01)));
+        es[1].location = Location::new("oficina", "", Some((41.560001, 2.010001)));
+        es[2].location = Location::new("Garaje", "Calle Falsa 123", None);
+        es[3].location = Location::new("", "Calle Falsa 123", None);
+        let (on, off, none) = map_places(&es, &[0, 1, 2, 3, 4]);
+        assert_eq!(on.len(), 1);
+        assert_eq!((on[0].title.as_str(), on[0].rows.clone()), ("Oficina", vec![0, 1]));
+        assert_eq!(off.iter().map(|p| (p.title.as_str(), p.rows.len())).collect::<Vec<_>>(), [("Calle Falsa 123", 1), ("Garaje", 1)]);
+        assert_eq!(none, 1);
+        // Solo las filas visibles (búsqueda y filtros).
+        let (on, off, none) = map_places(&es, &[1, 4]);
+        assert_eq!((on[0].rows.clone(), off.len(), none), (vec![1], 0, 1));
+        // La búsqueda encuentra el lugar y la dirección.
+        assert!(matches(&es[2], "garaje") && matches(&es[3], "falsa") && !matches(&es[4], "garaje"));
+        let k = known_places(&es);
+        assert_eq!(k.iter().map(|l| l.place.as_str()).collect::<Vec<_>>(), ["Garaje", "Oficina"]);
     }
 
     #[test]

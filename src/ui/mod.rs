@@ -12,6 +12,7 @@ mod hf;
 mod home;
 mod insights;
 mod learn;
+mod map;
 mod lf;
 mod settings;
 mod share;

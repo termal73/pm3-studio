@@ -550,6 +550,79 @@ lib-st-analyze = Por analizar
 lib-st-needkeys = Faltan claves
 lib-st-ready = Listo para clonar
 lib-st-cloned = Clonado
+lib-view-map = Mapa
+lib-col-place = Lugar
+map-summary = { $places ->
+    [one] 1 lugar en el mapa
+   *[other] { $places } lugares en el mapa
+} · { $n ->
+    [one] 1 volcado
+   *[other] { $n } volcados
+}
+map-fit = Ajustar
+map-fit-tip = Encuadra todos los marcadores
+map-zoom-in = Acercar
+map-zoom-out = Alejar
+map-n-dumps = { $n ->
+    [one] 1 volcado (clic para seleccionarlo)
+   *[other] { $n } volcados (clic para seleccionarlos)
+}
+map-unplaced = Sin ubicación en el mapa
+map-unplaced-tip = Lugares sin coordenadas. Edita su ubicación para situarlos.
+map-unplaced-row-tip = Seleccionar estos volcados
+map-no-location = { $n ->
+    [one] 1 volcado sin lugar
+   *[other] { $n } volcados sin lugar
+}
+map-off-title = Modo mapa desactivado
+map-off-body = El mapa sitúa tus volcados por lugar sobre OpenStreetMap. Al activarlo, la app descarga las teselas del mapa de los servidores de OpenStreetMap (solo las que se ven) y las guarda en una caché local.
+map-privacy = Los lugares y direcciones se guardan solo en este equipo: no van en los enlaces compartidos ni se sincronizan con el NAS. Una dirección solo se envía a Nominatim (OpenStreetMap) si pulsas «Buscar en el mapa».
+map-enable = Activar modo mapa
+map-off-local = Puedes poner lugares a los volcados aunque el mapa esté desactivado (menú contextual → Ubicación).
+map-offline = Sin conexión: cuadrícula de ejemplo en lugar del mapa
+map-pick = Elegir en el mapa
+map-pick-tip = Haz clic en el mapa para poner el punto
+map-pick-banner = Haz clic en el mapa para situar «{ $place }»
+map-needs-enable = Activa el modo mapa en Ajustes
+map-geo-search = Buscar en el mapa
+map-geo-tip = Busca la dirección en Nominatim (OpenStreetMap); se envía solo la dirección
+map-geo-busy = Buscando…
+map-geo-none = No se ha encontrado esa dirección.
+map-geo-error = No se pudo buscar la dirección (sin conexión o servicio no disponible).
+map-geo-wait = Espera un segundo entre búsquedas.
+map-settings-title = Mapa
+map-enable-pref = Modo mapa (usa OpenStreetMap)
+map-enable-explain = Desactivado por defecto. Mientras esté desactivado, la vista Mapa no hace ninguna petición de red. Activado, descarga solo las teselas visibles de tile.openstreetmap.org con caché en disco (máx. 64 MB).
+map-cache-clear = Vaciar caché del mapa
+map-cache-clear-tip = Borra las teselas guardadas en la carpeta de datos
+map-cache-cleared = Caché del mapa vaciada ({ $size }).
+loc-menu = Ubicación…
+loc-menu-tip = Lugar, dirección y punto en el mapa (solo en este equipo)
+loc-title = { $n ->
+    [one] Ubicación del volcado
+   *[other] Ubicación de { $n } volcados
+}
+loc-this = { $n ->
+    [one] este volcado
+   *[other] estos { $n } volcados
+}
+loc-place = Lugar
+loc-place-hint = Oficina, Garaje…
+loc-known = Lugares ya usados
+loc-address = Dirección
+loc-address-hint = Calle, número, ciudad (opcional)
+loc-coords = Coordenadas
+loc-coords-bad = Coordenadas no válidas: escribe «latitud, longitud» (por ejemplo 41.5633, 2.0089).
+loc-save = Guardar
+loc-remove = Quitar ubicación
+loc-saved = { $n ->
+    [one] Ubicación guardada.
+   *[other] Ubicación guardada en { $n } volcados.
+}
+loc-removed = { $n ->
+    [one] Ubicación quitada.
+   *[other] Ubicación quitada de { $n } volcados.
+}
 lib-col-fav = Favorito
 lib-col-name = Nombre
 lib-col-type = Tipo

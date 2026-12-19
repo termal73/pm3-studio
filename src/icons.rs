@@ -81,3 +81,7 @@ pub const CALENDAR_BLANK: &str = "\u{E10A}";
 pub const CARET_LEFT: &str = "\u{E138}";
 pub const KANBAN: &str = "\u{EB54}";
 pub const TREE_STRUCTURE: &str = "\u{E67C}";
+pub const MAP_PIN: &str = "\u{E316}";
+pub const MAP_TRIFOLD: &str = "\u{E31A}";
+pub const CROSSHAIR: &str = "\u{E1D6}";
+pub const MINUS: &str = "\u{E32A}";

@@ -20,6 +20,7 @@ mod keystore;
 mod lf;
 mod backup;
 mod library;
+mod map;
 mod linux_setup;
 mod mifare;
 mod mock;

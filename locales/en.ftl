@@ -550,6 +550,79 @@ lib-st-analyze = To analyse
 lib-st-needkeys = Missing keys
 lib-st-ready = Ready to clone
 lib-st-cloned = Cloned
+lib-view-map = Map
+lib-col-place = Place
+map-summary = { $places ->
+    [one] 1 place on the map
+   *[other] { $places } places on the map
+} · { $n ->
+    [one] 1 dump
+   *[other] { $n } dumps
+}
+map-fit = Fit
+map-fit-tip = Show all markers
+map-zoom-in = Zoom in
+map-zoom-out = Zoom out
+map-n-dumps = { $n ->
+    [one] 1 dump (click to select it)
+   *[other] { $n } dumps (click to select them)
+}
+map-unplaced = Not on the map
+map-unplaced-tip = Places without coordinates. Edit their location to put them on the map.
+map-unplaced-row-tip = Select these dumps
+map-no-location = { $n ->
+    [one] 1 dump without a place
+   *[other] { $n } dumps without a place
+}
+map-off-title = Map mode is off
+map-off-body = The map shows your dumps by place on OpenStreetMap. When you turn it on, the app downloads map tiles from the OpenStreetMap servers (only the visible ones) and keeps them in a local cache.
+map-privacy = Places and addresses are stored on this computer only: they are not included in share links and are not synced with the NAS. An address is sent to Nominatim (OpenStreetMap) only when you press "Find on map".
+map-enable = Turn on map mode
+map-off-local = You can give dumps a place even with the map off (context menu → Location).
+map-offline = Offline: sample grid instead of the map
+map-pick = Pick on map
+map-pick-tip = Click on the map to set the point
+map-pick-banner = Click on the map to place "{ $place }"
+map-needs-enable = Turn on map mode in Settings
+map-geo-search = Find on map
+map-geo-tip = Looks the address up with Nominatim (OpenStreetMap); only the address is sent
+map-geo-busy = Searching…
+map-geo-none = That address was not found.
+map-geo-error = Could not look up the address (offline or service unavailable).
+map-geo-wait = Wait a second between searches.
+map-settings-title = Map
+map-enable-pref = Map mode (uses OpenStreetMap)
+map-enable-explain = Off by default. While it is off, the Map view makes no network requests. When on, it downloads only the visible tiles from tile.openstreetmap.org, with a disk cache (64 MB max).
+map-cache-clear = Clear map cache
+map-cache-clear-tip = Deletes the tiles stored in the data folder
+map-cache-cleared = Map cache cleared ({ $size }).
+loc-menu = Location…
+loc-menu-tip = Place, address and point on the map (this computer only)
+loc-title = { $n ->
+    [one] Dump location
+   *[other] Location of { $n } dumps
+}
+loc-this = { $n ->
+    [one] this dump
+   *[other] these { $n } dumps
+}
+loc-place = Place
+loc-place-hint = Office, Garage…
+loc-known = Places already used
+loc-address = Address
+loc-address-hint = Street, number, city (optional)
+loc-coords = Coordinates
+loc-coords-bad = Invalid coordinates: type "latitude, longitude" (for example 41.5633, 2.0089).
+loc-save = Save
+loc-remove = Remove location
+loc-saved = { $n ->
+    [one] Location saved.
+   *[other] Location saved for { $n } dumps.
+}
+loc-removed = { $n ->
+    [one] Location removed.
+   *[other] Location removed from { $n } dumps.
+}
 lib-col-fav = Favourite
 lib-col-name = Name
 lib-col-type = Type

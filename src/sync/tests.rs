@@ -97,6 +97,7 @@ fn entry(path: &str, label: &str, fav: bool, tags: &[&str], edited: u64) -> Entr
         hash: None,
         edited,
         status: Default::default(),
+        location: None,
     };
     e.notes.clear();
     e
@@ -556,4 +557,31 @@ fn sec_sync_url_userinfo_not_persisted() {
     let p = Prefs { kind: Kind::WebDav, url: "https://ana:s3cr3t@nas/dav".into(), ..Default::default() };
     let json = serde_json::to_string(&p).unwrap();
     assert!(!json.contains("s3cr3t") && json.contains("https://nas/dav"), "{json}");
+}
+
+/// La ubicación (modo mapa) no sube al NAS ni se acepta desde él.
+#[test]
+fn location_stays_local() {
+    let base = tmp("loc");
+    let nas = base.join("nas");
+    std::fs::create_dir_all(&nas).unwrap();
+    let a = machine(&base, "a");
+    let mut d = vec![0u8; 1024];
+    d[0..4].copy_from_slice(&[1, 0xA1, 0xB2, 0xC3]);
+    std::fs::write(a.paths.dumps.join("x.bin"), d).unwrap();
+    let mut lib = Library::default();
+    lib.refresh(&a.paths.dumps);
+    lib.entries[0].label = "Portal".into();
+    lib.entries[0].location = crate::library::Location::new("Oficina", "Carrer Major 1", Some((41.56, 2.01)));
+    let mut remote = Folder { root: nas.clone() };
+    let r = run(&mut remote, &a.paths, &lib, &a.state, &a.trash, Mode::Confirmed(0), 1_800_000_000).unwrap();
+    assert!(r.applied);
+    let up = std::fs::read_to_string(nas.join(INDEX)).unwrap();
+    assert!(up.contains("Portal") && !up.contains("location") && !up.contains("Oficina") && !up.contains("41.56"), "{up}");
+    // Un índice remoto que sí la traiga se ignora.
+    let mut hostile: Library = serde_json::from_str(&up).unwrap();
+    hostile.entries[0].location = crate::library::Location::new("Fuera", "", Some((1.0, 1.0)));
+    sanitize_index(&mut hostile, 0);
+    assert!(hostile.entries[0].location.is_none());
+    let _ = std::fs::remove_dir_all(&base);
 }

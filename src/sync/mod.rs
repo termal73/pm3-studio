@@ -620,6 +620,8 @@ pub fn run(remote: &mut dyn Remote, paths: &Paths, index: &Library, state_path: 
     let mut lindex = bk::portable_index(index, root);
     for e in &mut lindex.entries {
         e.path = PathBuf::from(format!("{DUMPS}{}", e.path.to_string_lossy().replace('\\', "/")));
+        // La ubicación (modo mapa) se queda en este equipo: no sube al NAS.
+        e.location = None;
     }
     let (mut merged, meta) = merge_index(&lindex, &rindex, &state.meta, now);
     // Solo entradas de ficheros que existen ya en local.
@@ -670,6 +672,8 @@ fn sanitize_index(l: &mut Library, now: u64) {
         }
     };
     for e in &mut l.entries {
+        // Un índice remoto no trae ubicaciones (ni se aceptan si las trae).
+        e.location = None;
         clip(&mut e.label, 200);
         clip(&mut e.notes, 4000);
         clip(&mut e.card, 200);

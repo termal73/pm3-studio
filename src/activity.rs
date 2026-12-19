@@ -254,6 +254,7 @@ mod tests {
             hash: None,
             edited: 0,
             status: Default::default(),
+            location: None,
         };
         let now = (days_from_civil(2026, 12, 17) * 86400) as u64;
         let old = (days_from_civil(2025, 1, 5) * 86400) as u64;

@@ -37,6 +37,9 @@ pub struct Settings {
     /// Copias de seguridad automáticas de la biblioteca.
     pub backup: crate::backup::Prefs,
     pub sync: crate::sync::Prefs,
+    /// Modo mapa de la biblioteca (teselas de OpenStreetMap). Desactivado por
+    /// defecto: mientras lo esté, el mapa no hace ninguna petición de red.
+    pub map_enabled: bool,
 }
 
 impl Default for Settings {
@@ -63,6 +66,7 @@ impl Default for Settings {
             library: Default::default(),
             backup: Default::default(),
             sync: Default::default(),
+            map_enabled: false,
         }
     }
 }

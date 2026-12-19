@@ -1037,6 +1037,7 @@ mod tests {
             hash: None,
             edited: 0,
             status: Default::default(),
+            location: None,
         }
     }
 

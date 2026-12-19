@@ -94,6 +94,8 @@ pub struct Item {
     pub keys_known: String,
     pub source: String,
     pub status: String,
+    /// Solo el nombre del lugar (nunca la dirección ni las coordenadas).
+    pub place: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<Block>,
 }
@@ -159,6 +161,7 @@ pub fn item(e: &Entry, r: &Report, blocks: bool) -> Item {
         keys_known,
         source: crate::tr!(crate::report::source_key(e.source)),
         status: crate::tr!(e.status.key()),
+        place: e.location.as_ref().map(|l| l.place.clone()).unwrap_or_default(),
         blocks,
     }
 }
@@ -195,11 +198,11 @@ fn csv(rows: &[Vec<String>], sep: char) -> Vec<u8> {
 }
 
 fn list_head() -> Vec<String> {
-    ["lib-col-name", "lib-col-type", "col-uid", "col-date", "lib-col-folder", "lib-col-tags", "lib-col-fav", "lib-col-keys", "lib-col-source", "lib-col-status"].iter().map(|k| crate::tr!(k)).collect()
+    ["lib-col-name", "lib-col-type", "col-uid", "col-date", "lib-col-folder", "lib-col-tags", "lib-col-fav", "lib-col-keys", "lib-col-source", "lib-col-status", "lib-col-place"].iter().map(|k| crate::tr!(k)).collect()
 }
 
 fn list_row(i: &Item) -> Vec<String> {
-    vec![i.name.clone(), i.card.clone(), i.uid.clone(), i.date.clone(), i.folder.clone(), i.tags.join(", "), crate::tr!(if i.favorite { "yes" } else { "no" }), i.keys_known.clone(), i.source.clone(), i.status.clone()]
+    vec![i.name.clone(), i.card.clone(), i.uid.clone(), i.date.clone(), i.folder.clone(), i.tags.join(", "), crate::tr!(if i.favorite { "yes" } else { "no" }), i.keys_known.clone(), i.source.clone(), i.status.clone(), i.place.clone()]
 }
 
 fn block_head() -> Vec<String> {
@@ -260,7 +263,7 @@ pub fn to_xml(items: &[Item], keys_shown: bool) -> Vec<u8> {
     let mut s = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<pm3studio version=\"{}\" keys_shown=\"{keys_shown}\">\n", env!("CARGO_PKG_VERSION"));
     for i in items {
         s += "  <dump>\n";
-        for (k, v) in [("name", &i.name), ("card", &i.card), ("uid", &i.uid), ("date", &i.date), ("folder", &i.folder), ("file", &i.file), ("keys_known", &i.keys_known), ("source", &i.source), ("status", &i.status)] {
+        for (k, v) in [("name", &i.name), ("card", &i.card), ("uid", &i.uid), ("date", &i.date), ("folder", &i.folder), ("file", &i.file), ("keys_known", &i.keys_known), ("source", &i.source), ("status", &i.status), ("place", &i.place)] {
             s += &format!("    <{k}>{}</{k}>\n", xml_esc(v));
         }
         s += &format!("    <favorite>{}</favorite>\n    <tags>\n", i.favorite);
@@ -309,7 +312,7 @@ pub fn to_yaml(items: &[Item], keys_shown: bool) -> Vec<u8> {
     }
     for i in items {
         s += &format!("  - name: {}\n", yaml_str(&i.name));
-        for (k, v) in [("card", &i.card), ("uid", &i.uid), ("date", &i.date), ("folder", &i.folder), ("file", &i.file), ("keys_known", &i.keys_known), ("source", &i.source), ("status", &i.status)] {
+        for (k, v) in [("card", &i.card), ("uid", &i.uid), ("date", &i.date), ("folder", &i.folder), ("file", &i.file), ("keys_known", &i.keys_known), ("source", &i.source), ("status", &i.status), ("place", &i.place)] {
             s += &format!("    {k}: {}\n", yaml_str(v));
         }
         s += &format!("    favorite: {}\n", i.favorite);
@@ -403,7 +406,7 @@ pub fn to_xlsx(items: &[Item]) -> Result<Vec<u8>, String> {
     for (c, h) in head.iter().enumerate() {
         ws.write_string_with_format(0, c as u16, h, &bold).map_err(e)?;
     }
-    for (c, w) in [36.0, 22.0, 14.0, 17.0, 16.0, 24.0, 9.0, 10.0, 14.0, 16.0].into_iter().enumerate() {
+    for (c, w) in [36.0, 22.0, 14.0, 17.0, 16.0, 24.0, 9.0, 10.0, 14.0, 16.0, 18.0].into_iter().enumerate() {
         ws.set_column_width(c as u16, w).map_err(e)?;
     }
     for (r, i) in items.iter().enumerate() {
@@ -457,19 +460,19 @@ pub fn write_sqlite(items: &[Item], log: &[crate::activity::Event], path: &std::
     let res = (|| -> rusqlite::Result<()> {
         let mut c = rusqlite::Connection::open(&tmp)?;
         c.execute_batch(
-            "CREATE TABLE dumps(id INTEGER PRIMARY KEY, name TEXT, card TEXT, uid TEXT, date TEXT, created INTEGER, folder TEXT, file TEXT, favorite INTEGER, keys_known TEXT, source TEXT, status TEXT);
+            "CREATE TABLE dumps(id INTEGER PRIMARY KEY, name TEXT, card TEXT, uid TEXT, date TEXT, created INTEGER, folder TEXT, file TEXT, favorite INTEGER, keys_known TEXT, source TEXT, status TEXT, place TEXT);
              CREATE TABLE tags(dump_id INTEGER REFERENCES dumps(id), tag TEXT);
              CREATE TABLE blocks(dump_id INTEGER REFERENCES dumps(id), block TEXT, sector INTEGER, hex TEXT, ascii TEXT, kind TEXT);
              CREATE TABLE activity(id INTEGER PRIMARY KEY, ts INTEGER, date TEXT, kind TEXT, action TEXT, name TEXT);",
         )?;
         let tx = c.transaction()?;
         {
-            let mut d = tx.prepare("INSERT INTO dumps(id, name, card, uid, date, created, folder, file, favorite, keys_known, source, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)")?;
+            let mut d = tx.prepare("INSERT INTO dumps(id, name, card, uid, date, created, folder, file, favorite, keys_known, source, status, place) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)")?;
             let mut t = tx.prepare("INSERT INTO tags(dump_id, tag) VALUES (?1, ?2)")?;
             let mut b = tx.prepare("INSERT INTO blocks(dump_id, block, sector, hex, ascii, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
             for (n, i) in items.iter().enumerate() {
                 let id = n as i64 + 1;
-                d.execute(rusqlite::params![id, i.name, i.card, i.uid, i.date, i.created as i64, i.folder, i.file, i.favorite, i.keys_known, i.source, i.status])?;
+                d.execute(rusqlite::params![id, i.name, i.card, i.uid, i.date, i.created as i64, i.folder, i.file, i.favorite, i.keys_known, i.source, i.status, i.place])?;
                 for tag in &i.tags {
                     t.execute(rusqlite::params![id, tag])?;
                 }
@@ -516,6 +519,7 @@ pub(crate) mod tests {
             hash: None,
             edited: 0,
             status: Default::default(),
+            location: None,
         }
     }
 
@@ -558,6 +562,19 @@ pub(crate) mod tests {
             assert!(y.contains(&format!("\\u{:04X}", c as u32)));
         }
         assert_eq!(yaml_str("ñ"), "\"ñ\"");
+    }
+
+    #[test]
+    fn listings_carry_only_the_place_label() {
+        let mut e = entry("Portal");
+        e.location = crate::library::Location::new("Oficina", "Carrer Major 1, Terrassa", Some((41.5633, 2.0089)));
+        let r = crate::report::from_mfc(&crate::mock::mock_dump(), None, Some(&e), false);
+        let it = vec![item(&e, &r, false)];
+        assert_eq!(it[0].place, "Oficina");
+        for out in [csv_list(&it, ','), to_json(&it, false), to_xml(&it, false), to_yaml(&it, false)] {
+            let s = String::from_utf8(out).unwrap();
+            assert!(s.contains("Oficina") && !s.contains("Major") && !s.contains("41.56") && !s.contains("2.0089"), "{s}");
+        }
     }
 
     #[test]
