@@ -53,6 +53,7 @@ pub struct Pending {
 pub struct DumpsState {
     pub bk: super::backup::BackupUi,
     pub share: super::share::ShareUi,
+    pub nas: super::nas_share::NasShareUi,
     pub lib: Library,
     pub query: String,
     pub scope: Scope,
@@ -336,6 +337,7 @@ impl DumpsState {
             export_ask: false,
             fz: Fz::default(),
             share: Default::default(),
+            nas: Default::default(),
             compare: None,
             act: Default::default(),
             tree_cur: None,
@@ -431,6 +433,8 @@ enum Act {
     SendFlipper(PathBuf),
     Compare(PathBuf, PathBuf),
     Share(PathBuf),
+    /// Enlace de descarga de Synology DSM.
+    NasShare(Vec<PathBuf>),
     Print(Vec<PathBuf>),
     SetStatus(Vec<PathBuf>, Status),
     /// Tarjetas soltadas en otra columna del tablero (de, a).
@@ -766,6 +770,7 @@ fn apply(app: &mut App, act: Act, order: &[PathBuf]) {
         }
         Act::Compare(a, b) => open_compare(app, a, b),
         Act::Share(p) => super::share::open(app, &p),
+        Act::NasShare(ps) => super::nas_share::open(app, ps),
         Act::SendFlipper(p) => match fz_payload(&p) {
             Some((target, data)) => app.dumps.fz.send = Some((target, data, false)),
             None => app.toast(tr!("fz-send-unsupported"), ToastKind::Info),
@@ -1058,6 +1063,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     super::backup::show(app, ui.ctx());
     super::sync::show(app, ui.ctx());
     super::share::show(app, ui.ctx());
+    super::nas_share::show(app, ui.ctx());
     let t = app.t.clone();
     let dropped: Vec<PathBuf> = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
     if !dropped.is_empty() {
@@ -1292,6 +1298,9 @@ fn bulk_bar(app: &mut App, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
             });
             if ui.button(format!("{}  {}", ic::MAP_PIN, tr!("loc-menu"))).on_hover_text(tr!("loc-menu-tip")).clicked() {
                 acts.push(Act::EditLocation(sel.clone()));
+            }
+            if ui.add_enabled(super::nas_share::ready(app), egui::Button::new(format!("{}  {}", ic::LINK, tr!("dsm-menu")))).on_hover_text(tr!("dsm-menu-tip")).on_disabled_hover_text(tr!("dsm-not-ready")).clicked() {
+                acts.push(Act::NasShare(sel.clone()));
             }
             let all_fav = sel.iter().all(|p| app.dumps.lib.entries.iter().any(|e| e.path == *p && e.fav));
             if ui.button(format!("{}  {}", ic::STAR, if all_fav { tr!("lib-unfav") } else { tr!("lib-fav") })).clicked() {
@@ -1653,6 +1662,10 @@ fn context_menu(app: &App, ui: &mut egui::Ui, e: &Entry, acts: &mut Vec<Act>) {
     }
     if ui.button(format!("{}  {}", ic::SHARE_NETWORK, tr!("sh-share"))).clicked() {
         acts.push(Act::Share(p.clone()));
+        ui.close();
+    }
+    if ui.add_enabled(super::nas_share::ready(app), egui::Button::new(format!("{}  {}", ic::LINK, tr!("dsm-menu")))).on_hover_text(tr!("dsm-menu-tip")).on_disabled_hover_text(tr!("dsm-not-ready")).clicked() {
+        acts.push(Act::NasShare(targets.clone()));
         ui.close();
     }
     if ui.button(tr!("lib-reveal")).clicked() {

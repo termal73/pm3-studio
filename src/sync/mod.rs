@@ -12,6 +12,7 @@
 //! Escrituras atómicas (temporal + renombrado), rutas confinadas en los dos
 //! lados, topes de tamaño y de número de ficheros.
 
+pub mod dsm;
 pub mod webdav;
 
 use crate::backup::{self as bk, Paths};
@@ -779,6 +780,8 @@ pub struct Prefs {
     pub every_min: u32,
     /// Última sincronización correcta (segundos UNIX).
     pub last: u64,
+    /// Enlaces de descarga de Synology DSM (la contraseña, solo en el almacén del sistema).
+    pub dsm: dsm::Prefs,
 }
 
 fn ser_url<S: serde::Serializer>(url: &str, s: S) -> Result<S::Ok, S::Error> {
@@ -787,7 +790,7 @@ fn ser_url<S: serde::Serializer>(url: &str, s: S) -> Result<S::Ok, S::Error> {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { enabled: false, kind: Kind::Folder, folder: None, url: String::new(), user: String::new(), allow_http: false, remember: false, on_start: false, on_close: false, every_min: 0, last: 0 }
+        Prefs { enabled: false, kind: Kind::Folder, folder: None, url: String::new(), user: String::new(), allow_http: false, remember: false, on_start: false, on_close: false, every_min: 0, last: 0, dsm: dsm::Prefs::default() }
     }
 }
 

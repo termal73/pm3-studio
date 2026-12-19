@@ -16,6 +16,7 @@ mod map;
 mod lf;
 mod settings;
 mod share;
+mod nas_share;
 /// Abre «Compartir» para un volcado de la biblioteca (desde el editor).
 pub fn share_open(app: &mut App, p: &std::path::Path) {
     share::open(app, p);

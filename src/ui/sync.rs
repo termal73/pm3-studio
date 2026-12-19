@@ -3,7 +3,7 @@
 
 use super::{App, ToastKind};
 use crate::icons as ic;
-use crate::sync::{self as sy, Kind, Mode, Report, Summary};
+use crate::sync::{self as sy, Kind, Mode, Report, Summary, dsm};
 use crate::tr;
 use crate::ui::widgets as w;
 use age::secrecy::{ExposeSecret, SecretString};
@@ -37,12 +37,18 @@ pub struct SyncUi {
     pub conflicts: Vec<(String, String)>,
     next_try: u64,
     started: bool,
+    /// Contraseña de DSM mientras se escribe (va directa al almacén del sistema).
+    dsm_pw: String,
+    /// (id de la credencial, ¿está en el almacén?): no se consulta en cada fotograma.
+    dsm_stored: Option<(String, bool)>,
 }
 
 impl SyncUi {
     fn clear_pw(&mut self) {
         self.pw.replace_range(.., &"\0".repeat(self.pw.len()));
         self.pw.clear();
+        self.dsm_pw.replace_range(.., &"\0".repeat(self.dsm_pw.len()));
+        self.dsm_pw.clear();
     }
     /// Destino nuevo: la contraseña de la sesión era para el anterior.
     fn target_changed(&mut self) {
@@ -52,7 +58,7 @@ impl SyncUi {
     }
 }
 
-fn err_text(e: &sy::Error) -> String {
+pub(super) fn err_text(e: &sy::Error) -> String {
     match e {
         sy::Error::Io(io) => tr!("sy-err-io", err = io.to_string()),
         sy::Error::Net(m) => tr!("sy-err-net", err = m.clone()),
@@ -83,7 +89,7 @@ pub fn last_text(last: u64, now: u64) -> String {
     }
 }
 
-fn password(app: &App) -> Option<SecretString> {
+pub(super) fn password(app: &App) -> Option<SecretString> {
     let p = &app.settings.sync;
     if p.kind != Kind::WebDav || p.user.trim().is_empty() {
         return None;
@@ -261,6 +267,8 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context) {
                     } else if !p.url.trim().is_empty() && !p.configured() {
                         ui.label(RichText::new(tr!("sy-url-bad")).small().color(t.danger));
                     }
+                    ui.add_space(8.0);
+                    changed |= dsm_section(ui, &t, s, &mut p.dsm);
                 }
             }
             ui.add_space(6.0);
@@ -328,6 +336,75 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context) {
         app.sync.clear_pw();
         app.sync.dlg = None;
     }
+}
+
+/// Enlaces de descarga de Synology DSM: host, puerto, usuario, carpeta y
+/// contraseña (solo al almacén del sistema). Devuelve si cambió algo guardable.
+fn dsm_section(ui: &mut egui::Ui, t: &crate::theme::Tokens, s: &mut SyncUi, d: &mut dsm::Prefs) -> bool {
+    let mut changed = false;
+    egui::CollapsingHeader::new(RichText::new(format!("{}  {}", ic::LINK, tr!("dsm-section"))).strong()).id_salt("sy-dsm").show(ui, |ui| {
+        ui.label(RichText::new(tr!("dsm-body")).small().color(t.muted));
+        ui.add_space(4.0);
+        egui::Grid::new("sy-dsm-grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+            ui.label(tr!("dsm-host"));
+            ui.horizontal(|ui| {
+                changed |= ui.add(egui::TextEdit::singleline(&mut d.host).hint_text(tr!("dsm-host-hint")).desired_width(220.0)).changed();
+                ui.label(tr!("dsm-port"));
+                changed |= ui.add(egui::DragValue::new(&mut d.port).range(1..=65535)).changed();
+            });
+            ui.end_row();
+            ui.label(tr!("sy-user"));
+            changed |= ui.add(egui::TextEdit::singleline(&mut d.user).desired_width(200.0)).changed();
+            ui.end_row();
+            ui.label(tr!("bk-pw"));
+            ui.horizontal(|ui| {
+                let id = d.id();
+                if s.dsm_stored.as_ref().is_none_or(|(i, _)| *i != id) {
+                    s.dsm_stored = Some((id.clone(), d.keyring_get().is_some()));
+                }
+                ui.add(egui::TextEdit::singleline(&mut s.dsm_pw).password(true).desired_width(160.0));
+                if ui.add_enabled(!s.dsm_pw.is_empty() && !d.user.trim().is_empty(), egui::Button::new(format!("{}  {}", ic::KEY, tr!("dsm-pw-save")))).clicked() {
+                    let ok = d.keyring_set(&s.dsm_pw);
+                    s.dsm_pw.replace_range(.., &"\0".repeat(s.dsm_pw.len()));
+                    s.dsm_pw.clear();
+                    s.dsm_stored = Some((id.clone(), ok));
+                    if !ok {
+                        s.test = Some(Err(tr!("bk-auto-pw-fail")));
+                    }
+                }
+                if s.dsm_stored.as_ref().is_some_and(|(_, ok)| *ok) {
+                    ui.label(RichText::new(ic::CHECK).color(t.success)).on_hover_text(tr!("sy-pw-ready"));
+                    if ui.small_button(tr!("dsm-pw-forget")).clicked() {
+                        d.keyring_forget();
+                        s.dsm_stored = Some((id, false));
+                    }
+                }
+            });
+            ui.end_row();
+            ui.label(tr!("dsm-folder"));
+            changed |= ui.add(egui::TextEdit::singleline(&mut d.folder).desired_width(200.0)).changed();
+            ui.end_row();
+            ui.label(tr!("dsm-expire"));
+            ui.horizontal(|ui| {
+                changed |= ui.add(egui::DragValue::new(&mut d.expire_days).range(0..=365)).changed();
+                ui.label(RichText::new(tr!("dsm-expire-unit")).small().color(t.muted));
+            });
+            ui.end_row();
+        });
+        ui.label(RichText::new(tr!("dsm-pw-tip")).small().color(t.muted));
+        if dsm::folder_rel(&d.folder).is_none() {
+            ui.label(RichText::new(tr!("dsm-folder-bad")).small().color(t.danger));
+        }
+        if !d.host.trim().is_empty() && !dsm::valid_host(d.host.trim()) {
+            ui.label(RichText::new(tr!("dsm-host-bad")).small().color(t.danger));
+        }
+        changed |= ui.checkbox(&mut d.http, tr!("dsm-http")).changed();
+        if d.http {
+            ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("sy-http-warn"))).color(t.warning));
+            changed |= ui.checkbox(&mut d.allow_http, tr!("sy-http-allow")).changed();
+        }
+    });
+    changed
 }
 
 fn preview_dialog(app: &mut App, ctx: &egui::Context) {

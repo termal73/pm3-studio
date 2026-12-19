@@ -88,7 +88,7 @@ fn err_text(e: &Error) -> String {
 }
 
 /// Fichero de claves junto al volcado (`<base>-key.bin`), si existe.
-fn key_file_of(p: &Path) -> Option<PathBuf> {
+pub(super) fn key_file_of(p: &Path) -> Option<PathBuf> {
     lib::siblings(p).into_iter().skip(1).find(|q| q.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().ends_with("-key.bin")))
 }
 
@@ -199,7 +199,7 @@ fn poll(app: &mut App) {
 }
 
 /// QR en blanco y negro (sea cual sea el tema), con margen y módulos enteros.
-fn qr_texture(ctx: &egui::Context, w_: usize, m: &[bool]) -> egui::TextureHandle {
+pub(super) fn qr_texture(ctx: &egui::Context, w_: usize, m: &[bool]) -> egui::TextureHandle {
     let n = w_ + 2 * QUIET;
     let scale = (264 / n).max(2);
     let side = n * scale;
