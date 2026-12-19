@@ -76,11 +76,24 @@ fn package(files: &[(String, Vec<u8>)], now: u64) -> Result<(String, Vec<u8>), S
     Ok((name, bytes))
 }
 
-/// Ficheros de la biblioteca (ruta relativa con carpetas y bytes), con sus claves si se piden.
+/// Nombre libre en `taken`: `a.bin`, `a (2).bin`, `a (3).bin`…
+fn unique_name(name: &str, taken: &mut std::collections::BTreeSet<String>) -> String {
+    let (stem, ext) = name.rsplit_once('.').map_or((name, String::new()), |(s, e)| (s, format!(".{e}")));
+    let mut n = 1;
+    let mut cand = name.to_string();
+    while !taken.insert(cand.to_lowercase()) {
+        n += 1;
+        cand = format!("{stem} ({n}){ext}");
+    }
+    cand
+}
+
+/// Ficheros de la biblioteca (solo el nombre, sin las carpetas de la
+/// biblioteca, y sin repetir) y bytes, con sus claves si se piden.
 fn collect(paths: &[PathBuf], keys: bool) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let root = crate::platform::dumps_dir();
     let mut out = Vec::new();
-    let rel = |p: &Path| crate::backup::rel_name(p, &root).unwrap_or_else(|| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+    let mut taken = std::collections::BTreeSet::new();
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     for p in paths {
         let mut list = vec![p.clone()];
         if keys && let Some(k) = super::share::key_file_of(p) {
@@ -88,7 +101,7 @@ fn collect(paths: &[PathBuf], keys: bool) -> Result<Vec<(String, Vec<u8>)>, Stri
         }
         for f in list {
             let bytes = std::fs::read(&f).map_err(|e| tr!("sh-err-read", err = e.to_string()))?;
-            out.push((rel(&f), bytes));
+            out.push((unique_name(&name(&f), &mut taken), bytes));
         }
     }
     Ok(out)
@@ -139,20 +152,41 @@ fn generate(app: &mut App) {
     s.busy = Some(rx);
     std::thread::spawn(move || {
         use age::secrecy::ExposeSecret;
+        let pw = || dav_pw.as_ref().map(|s| s.expose_secret());
+        let uploaded = std::cell::Cell::new(false);
         let res = dsm::Ureq::new(&p.dsm).map_err(dsm::Fail::Dsm).and_then(|mut t| {
             dsm::share(&mut t, p.dsm.user.trim(), &dsm_pw, otp.as_deref(), &opts, || {
-                let mut r = p.open(dav_pw.as_ref().map(|s| s.expose_secret()))?;
+                // Siempre en claro (aunque la sincronización cifre): quien
+                // descarga el enlace necesita el fichero tal cual.
+                let mut r = p.open_plain(pw())?;
                 r.put(&rel, &bytes)?;
+                uploaded.set(true);
                 Ok(station)
             })
         });
+        // Sin enlace, el fichero subido no le sirve a nadie: no se deja en el NAS.
+        if res.is_err()
+            && uploaded.get()
+            && let Ok(mut r) = p.open_plain(pw())
+        {
+            let _ = r.delete(&rel);
+        }
         let _ = tx.send(res);
     });
 }
 
 fn poll(app: &mut App) {
     let Some(rx) = &app.dumps.nas.busy else { return };
-    let Ok(res) = rx.try_recv() else { return };
+    let res = match rx.try_recv() {
+        Ok(r) => r,
+        Err(std::sync::mpsc::TryRecvError::Empty) => return,
+        // La tarea terminó sin responder (p. ej. un pánico): no se queda «ocupado».
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+            app.dumps.nas.busy = None;
+            app.dumps.nas.error = Some(tr!("dsm-err-stopped"));
+            return;
+        }
+    };
     app.dumps.nas.busy = None;
     match res {
         Ok(url) => {
@@ -203,6 +237,9 @@ fn dialog(app: &mut App, ctx: &egui::Context) {
         if let Some(url) = &s.url {
             ui.label(RichText::new(tr!("sh-link")).strong());
             ui.add(egui::Label::new(RichText::new(url).monospace().small()).truncate());
+            if !dsm::is_https(url) {
+                ui.label(RichText::new(format!("{}  {}", ic::WARNING, tr!("dsm-link-http"))).small().color(t.warning));
+            }
             ui.add_space(4.0);
             if w::primary(ui, &t, &format!("{}  {}", ic::COPY, tr!("sh-copy-link")), true).clicked() {
                 ui.ctx().copy_text(url.clone());
@@ -313,5 +350,18 @@ mod tests {
         assert!(!n.contains(','));
         assert!(package(&[], now).is_err());
         assert!(package(&[("../x.bin".into(), vec![1]), ("y.bin".into(), vec![1])], now).is_err());
+    }
+
+    #[test]
+    fn sec_dsm_zip_names_flat_and_unique() {
+        let base = std::env::temp_dir().join(format!("pm3-dsm-flat-{}", std::process::id()));
+        let (a, b) = (base.join("Oficina").join("Portal.bin"), base.join("Casa").join("portal.bin"));
+        for p in [&a, &b] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        let names: Vec<String> = collect(&[a, b], false).unwrap().into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["Portal.bin", "portal (2).bin"]);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

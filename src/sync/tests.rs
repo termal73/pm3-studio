@@ -817,3 +817,12 @@ fn crypt_over_webdav_with_mock_server() {
     assert!(matches!(wrong.test(), Err(Error::BadPassphrase)));
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn sec_dsm_upload_uses_plain_target() {
+    // Con el cifrado activado, los enlaces de DSM suben en claro (el destinatario
+    // no tiene la frase) y nunca a través del envoltorio cifrado.
+    let p = Prefs { kind: Kind::Folder, folder: Some(tmp("dsm-plain")), encrypt: true, ..Default::default() };
+    let r = p.open_plain(None).unwrap();
+    assert!(!r.encrypted());
+}

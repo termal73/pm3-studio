@@ -194,8 +194,12 @@ impl Prefs {
 /// `""` = la raíz de la URL WebDAV.
 pub fn folder_rel(f: &str) -> Option<String> {
     let f = f.trim().trim_matches('/');
-    if f.is_empty() {
-        return Some(String::new());
+    // Ni la raíz ni nada de lo sincronizado: un .zip con claves acabaría en
+    // las bibliotecas de todos los equipos (o mezclado con el índice/la clave).
+    let first = f.split('/').next().unwrap_or_default().to_lowercase();
+    let reserved = ["dumps", super::INDEX, super::REMOTE_TRASH, super::crypt::KEY_FILE].iter().any(|r| first == *r || first == format!("{r}{}", super::crypt::EXT));
+    if f.is_empty() || reserved {
+        return None;
     }
     (crate::backup::safe_rel(f).is_ok() && !f.contains(',') && !f.split('/').any(|s| s.starts_with('.'))).then(|| f.to_string())
 }
@@ -331,7 +335,14 @@ fn valid_date(d: &str) -> bool {
 /// Solo `http(s)://` sin espacios ni caracteres de control, con tope.
 pub fn valid_link(u: &str) -> bool {
     let l = u.to_ascii_lowercase();
-    (l.starts_with("https://") || l.starts_with("http://")) && u.len() <= MAX_URL && !u.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"' || c == '<' || c == '>')
+    // Sin caracteres invisibles ni de dirección (un enlace que se lee distinto de lo que abre).
+    let hidden = |c: char| matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}');
+    (l.starts_with("https://") || l.starts_with("http://")) && u.len() <= MAX_URL && !u.chars().any(|c| c.is_control() || c.is_whitespace() || hidden(c) || c == '"' || c == '<' || c == '>')
+}
+
+/// ¿El enlace va cifrado? (DSM puede devolver `http://`: se avisa).
+pub fn is_https(u: &str) -> bool {
+    u.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://"))
 }
 
 /// `SYNO.FileStation.Sharing` create para una ruta; devuelve la URL.
@@ -636,7 +647,10 @@ mod tests {
         }
         assert!(valid_host("[fe80::1]") && valid_host("nas-1.lan"));
         assert_eq!(folder_rel(" /pm3-share/ ").as_deref(), Some("pm3-share"));
-        assert_eq!(folder_rel("").as_deref(), Some(""));
+        for reserved in ["", "/", "dumps", "Dumps/x", "library.json", "library.json.age", "pm3-studio-key.age", ".pm3-trash/a"] {
+            assert_eq!(folder_rel(reserved), None, "{reserved}");
+        }
+        assert_eq!(folder_rel("compartir/dumps").as_deref(), Some("compartir/dumps"));
         for bad in ["../x", "a/../b", ".oculto", "a,b", "C:/x"] {
             assert_eq!(folder_rel(bad), None, "{bad}");
         }
@@ -649,5 +663,9 @@ mod tests {
         let old: crate::sync::Prefs = serde_json::from_str(r#"{"enabled":true,"kind":"WebDav","url":"https://nas.example/pm3"}"#).unwrap();
         assert_eq!(old.dsm, Prefs::default());
         assert!(valid_link("https://nas.example/sharing/x") && !valid_link("ftp://x") && !valid_link("https://x/a b"));
+        for bad in ["https://nas.example/\u{202E}nib.exe", "https://nas\u{200B}.example/x", "https://x/\u{2066}y", "https://x/\u{FEFF}"] {
+            assert!(!valid_link(bad), "{bad:?}");
+        }
+        assert!(is_https("HTTPS://nas/x") && !is_https("http://nas/x") && !is_https("h"));
     }
 }
