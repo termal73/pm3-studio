@@ -284,14 +284,17 @@ pub struct Meta {
     pub notes: String,
     pub fav: bool,
     pub edited: u64,
+    /// Estado de trabajo (ausente en instantáneas anteriores a 0.4: no cuenta como cambio).
+    #[serde(default)]
+    pub status: Option<crate::library::Status>,
 }
 
 impl Meta {
     fn of(e: &Entry, edited: u64) -> Meta {
-        Meta { label: e.label.clone(), notes: e.notes.clone(), fav: e.fav, edited }
+        Meta { label: e.label.clone(), notes: e.notes.clone(), fav: e.fav, edited, status: Some(e.status) }
     }
     fn same(&self, e: &Entry) -> bool {
-        self.label == e.label && self.notes == e.notes && self.fav == e.fav
+        self.label == e.label && self.notes == e.notes && self.fav == e.fav && self.status.is_none_or(|s| s == e.status)
     }
 }
 
@@ -435,8 +438,8 @@ pub fn conflict_name(rel: &str, date: &str, n: usize) -> String {
     if dir.is_empty() { name } else { format!("{dir}/{name}") }
 }
 
-/// Fusiona dos índices con rutas relativas. Etiquetas: unión. Nombre, notas y
-/// favorito: el lado que cambió desde la última vez; si cambiaron los dos,
+/// Fusiona dos índices con rutas relativas. Etiquetas: unión. Nombre, notas,
+/// favorito y estado: el lado que cambió desde la última vez; si cambiaron los dos,
 /// el más reciente (`edited`). Actividad: unión por (hora, suceso, nombre) con tope.
 pub fn merge_index(local: &Library, remote: &Library, snap: &BTreeMap<String, Meta>, now: u64) -> (Library, BTreeMap<String, Meta>) {
     let key = |e: &Entry| e.path.to_string_lossy().replace('\\', "/");
@@ -469,6 +472,7 @@ pub fn merge_index(local: &Library, remote: &Library, snap: &BTreeMap<String, Me
                 e.label = r.label.clone();
                 e.notes = r.notes.clone();
                 e.fav = r.fav;
+                e.status = r.status;
                 e.edited = r.edited;
             }
             for t in &r.tags {

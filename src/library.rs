@@ -63,10 +63,59 @@ pub struct Entry {
     /// La sincronización lo usa para decidir qué cambio gana.
     #[serde(default)]
     pub edited: u64,
+    /// Estado de trabajo (tablero Kanban). Se infiere al añadir o migrar.
+    #[serde(default)]
+    pub status: Status,
 }
 
-/// Versión del índice: 0 = sin campo (formato 0.1.0), 1 = favoritos, etiquetas, origen y huella.
-pub const INDEX_VERSION: u32 = 1;
+/// Estado de trabajo de un volcado (columnas del tablero).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Status {
+    #[default]
+    Analyze,
+    NeedKeys,
+    Ready,
+    Cloned,
+}
+
+impl Status {
+    pub const ALL: [Status; 4] = [Status::Analyze, Status::NeedKeys, Status::Ready, Status::Cloned];
+    pub fn key(self) -> &'static str {
+        match self {
+            Status::Analyze => "lib-st-analyze",
+            Status::NeedKeys => "lib-st-needkeys",
+            Status::Ready => "lib-st-ready",
+            Status::Cloned => "lib-st-cloned",
+        }
+    }
+    /// Clave estable (columna del tablero, sincronización).
+    pub fn id(self) -> &'static str {
+        match self {
+            Status::Analyze => "analyze",
+            Status::NeedKeys => "needkeys",
+            Status::Ready => "ready",
+            Status::Cloned => "cloned",
+        }
+    }
+    pub fn from_id(s: &str) -> Option<Status> {
+        Status::ALL.into_iter().find(|x| x.id() == s)
+    }
+}
+
+/// Estado inicial: si faltan claves, «Faltan claves»; si no, «Por analizar».
+pub fn infer_status(missing_keys: bool) -> Status {
+    if missing_keys { Status::NeedKeys } else { Status::Analyze }
+}
+
+/// ¿Le faltan claves a este volcado? (solo MIFARE Classic: algún sector sin A o B).
+pub fn missing_keys(pv: &crate::preview::Preview) -> bool {
+    use crate::preview::KeyState::Unknown;
+    pv.sectors.iter().any(|s| s.a == Unknown || s.b == Unknown)
+}
+
+/// Versión del índice: 0 = sin campo (formato 0.1.0), 1 = favoritos, etiquetas,
+/// origen y huella, 2 = estado de trabajo.
+pub const INDEX_VERSION: u32 = 2;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Library {
@@ -107,6 +156,7 @@ pub fn inspect(path: &Path) -> Option<Entry> {
         size,
         hash: None,
         edited: 0,
+        status: Status::Analyze,
     };
     if name.starts_with("lf-t55xx") || name.contains("t55") {
         return Some(mk(Kind::T55xx, None, "T55xx".into()));
@@ -121,7 +171,11 @@ pub fn inspect(path: &Path) -> Option<Entry> {
         return Some(mk(Kind::HfDump, uid, card));
     }
     match crate::export::import_bytes(&data, &name) {
-        Ok(crate::export::Imported::Mfc(d, _)) => Some(mk(Kind::MifareClassic, Some(d.uid()), format!("MIFARE Classic {}", d.size.label()))),
+        Ok(crate::export::Imported::Mfc(d, _)) => {
+            let mut e = mk(Kind::MifareClassic, Some(d.uid()), format!("MIFARE Classic {}", d.size.label()));
+            e.status = infer_status(missing_keys(&crate::preview::of_bytes(&data, &name)));
+            Some(e)
+        }
         Ok(crate::export::Imported::Keys(k)) => Some(mk(Kind::Keys, None, format!("{} keys", k.len()))),
         Ok(crate::export::Imported::Unsupported(t)) => Some(mk(Kind::Other, None, t)),
         Err(_) => None,
@@ -142,6 +196,13 @@ impl Library {
             for e in &mut self.entries {
                 if e.size == 0 {
                     e.size = std::fs::metadata(&e.path).map(|m| m.len()).unwrap_or(0);
+                }
+            }
+        }
+        if self.version < 2 {
+            for e in &mut self.entries {
+                if e.kind == Kind::MifareClassic {
+                    e.status = infer_status(missing_keys(&crate::preview::of_file(&e.path)));
                 }
             }
         }
@@ -757,6 +818,17 @@ pub enum View {
     List,
     Table,
     Grid,
+    Kanban,
+    Tree,
+}
+
+/// De dónde salen las columnas del tablero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KanbanBy {
+    #[default]
+    Status,
+    Tag,
+    Folder,
 }
 
 /// Preferencias de la biblioteca que se recuerdan (en `config.json`).
@@ -773,16 +845,20 @@ pub struct Prefs {
     pub tile: u8,
     /// Columnas ocultas de la tabla (por clave).
     pub hidden_cols: Vec<String>,
+    /// Columnas del tablero Kanban.
+    pub kanban_by: KanbanBy,
+    /// Nodos desplegados del árbol (por clave).
+    pub tree_open: Vec<String>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { view: View::List, compact: false, sort: SortKey::Date, desc: true, group: GroupBy::None, pin_favs: true, tile: 1, hidden_cols: vec!["source".into(), "folder".into()] }
+        Prefs { view: View::List, compact: false, sort: SortKey::Date, desc: true, group: GroupBy::None, pin_favs: true, tile: 1, hidden_cols: vec!["source".into(), "folder".into(), "status".into()], kanban_by: KanbanBy::Status, tree_open: Vec::new() }
     }
 }
 
 /// Columnas de la tabla: (clave, clave i18n de la cabecera, ¿se puede ocultar?).
-pub const COLUMNS: [(&str, &str, bool); 11] = [
+pub const COLUMNS: [(&str, &str, bool); 12] = [
     ("fav", "lib-col-fav", false),
     ("name", "lib-col-name", false),
     ("type", "lib-col-type", true),
@@ -794,6 +870,7 @@ pub const COLUMNS: [(&str, &str, bool); 11] = [
     ("source", "lib-col-source", true),
     ("keys", "lib-col-keys", true),
     ("dup", "lib-col-dup", true),
+    ("status", "lib-col-status", true),
 ];
 
 /// Clave de orden asociada a una columna (para ordenar pulsando la cabecera).
@@ -874,6 +951,135 @@ pub fn grid_columns(width: f32, tile: f32, gap: f32) -> usize {
     (((width + gap) / (tile + gap)).floor() as usize).max(1)
 }
 
+/// Columnas del tablero: (clave, filas). Estado: las cuatro fijas. Etiqueta:
+/// todas las etiquetas de la biblioteca y «sin etiqueta» al final (un volcado
+/// con varias etiquetas sale en varias). Carpeta: raíz y todas las carpetas.
+pub fn kanban_columns(entries: &[Entry], rows: &[usize], by: KanbanBy, root: &Path, tags: &[String], folders: &[PathBuf]) -> Vec<(String, Vec<usize>)> {
+    let mut cols: Vec<(String, Vec<usize>)> = match by {
+        KanbanBy::Status => Status::ALL.iter().map(|s| (s.id().to_string(), vec![])).collect(),
+        KanbanBy::Tag => tags.iter().cloned().chain(std::iter::once(String::new())).map(|k| (k, vec![])).collect(),
+        KanbanBy::Folder => std::iter::once(String::new()).chain(folders.iter().map(|f| f.to_string_lossy().to_string())).map(|k| (k, vec![])).collect(),
+    };
+    for &i in rows {
+        let e = &entries[i];
+        let keys: Vec<String> = match by {
+            KanbanBy::Status => vec![e.status.id().to_string()],
+            KanbanBy::Tag if e.tags.is_empty() => vec![String::new()],
+            KanbanBy::Tag => e.tags.clone(),
+            KanbanBy::Folder => vec![folder_of(e, root).to_string_lossy().to_string()],
+        };
+        for k in keys {
+            match cols.iter_mut().find(|c| if by == KanbanBy::Tag { c.0.eq_ignore_ascii_case(&k) } else { c.0 == k }) {
+                Some(c) => c.1.push(i),
+                None => cols.push((k, vec![i])),
+            }
+        }
+    }
+    cols
+}
+
+/// Soltar tarjetas de la columna `from` en la `to`. Estado y etiqueta se
+/// cambian aquí (y se fecha la edición); para carpeta devuelve el destino
+/// (relativo) y el movimiento lo hace la vista con el traslado seguro.
+pub fn kanban_drop(entries: &mut [Entry], paths: &[PathBuf], by: KanbanBy, from: &str, to: &str, now: u64) -> Option<PathBuf> {
+    if from == to {
+        return None;
+    }
+    match by {
+        KanbanBy::Folder => return Some(PathBuf::from(to)),
+        KanbanBy::Status => {
+            let st = Status::from_id(to)?;
+            for e in entries.iter_mut().filter(|e| paths.contains(&e.path) && e.status != st) {
+                e.status = st;
+                e.edited = now;
+            }
+        }
+        KanbanBy::Tag => {
+            for e in entries.iter_mut().filter(|e| paths.contains(&e.path)) {
+                if !from.is_empty() {
+                    e.tags.retain(|t| !t.eq_ignore_ascii_case(from));
+                }
+                if !to.is_empty() && !e.tags.iter().any(|t| t.eq_ignore_ascii_case(to)) {
+                    e.tags.push(to.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Nodo del árbol Carpeta → tipo → UID → volcado.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreeNode {
+    /// Clave única (para desplegar y navegar).
+    pub key: String,
+    /// Texto (vacío = raíz / sin UID).
+    pub label: String,
+    /// 0 carpeta, 1 tipo, 2 UID, 3 volcado.
+    pub level: u8,
+    /// Volcados debajo (1 en las hojas).
+    pub count: usize,
+    /// Fila del volcado (solo hojas).
+    pub row: Option<usize>,
+    pub children: Vec<TreeNode>,
+}
+
+/// Construye el árbol con las filas ya filtradas y ordenadas (el orden se
+/// conserva dentro de cada UID; carpetas, tipos y UID van por nombre).
+pub fn build_tree(entries: &[Entry], rows: &[usize], root: &Path) -> Vec<TreeNode> {
+    use std::collections::BTreeMap;
+    type Uids = BTreeMap<(bool, String), Vec<usize>>;
+    let mut m: BTreeMap<String, BTreeMap<String, Uids>> = BTreeMap::new();
+    for &i in rows {
+        let e = &entries[i];
+        let f = folder_of(e, root).to_string_lossy().replace('\\', "/");
+        let u = e.uid.as_deref().map(norm_uid).unwrap_or_default();
+        m.entry(f).or_default().entry(e.card.clone()).or_default().entry((u.is_empty(), u)).or_default().push(i);
+    }
+    let node = |key: String, label: String, level: u8, children: Vec<TreeNode>| TreeNode { count: children.iter().map(|c| c.count).sum(), key, label, level, row: None, children };
+    m.into_iter()
+        .map(|(f, types)| {
+            let fk = format!("f:{f}");
+            let tn = types
+                .into_iter()
+                .map(|(card, uids)| {
+                    let tk = format!("{fk}|t:{card}");
+                    let un = uids
+                        .into_iter()
+                        .map(|((_, u), ix)| {
+                            let uk = format!("{tk}|u:{u}");
+                            let leaves = ix.iter().map(|&i| TreeNode { key: format!("d:{}", entries[i].path.display()), label: display_name(&entries[i]), level: 3, count: 1, row: Some(i), children: vec![] }).collect();
+                            node(uk, u, 2, leaves)
+                        })
+                        .collect();
+                    node(tk, card, 1, un)
+                })
+                .collect();
+            node(fk, f, 0, tn)
+        })
+        .collect()
+}
+
+/// Nodos visibles en orden con los desplegados en `open`.
+pub fn flatten_tree<'a>(nodes: &'a [TreeNode], open: &[String], out: &mut Vec<&'a TreeNode>) {
+    for n in nodes {
+        out.push(n);
+        if !n.children.is_empty() && open.contains(&n.key) {
+            flatten_tree(&n.children, open, out);
+        }
+    }
+}
+
+/// Filas de todos los volcados bajo un nodo.
+pub fn tree_rows(n: &TreeNode, out: &mut Vec<usize>) {
+    if let Some(r) = n.row {
+        out.push(r);
+    }
+    for c in &n.children {
+        tree_rows(c, out);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -919,6 +1125,7 @@ mod tests {
             size: 1024,
             hash: None,
             edited: 0,
+            status: Default::default(),
         }
     }
 
@@ -1075,6 +1282,98 @@ mod tests {
         lib.ensure_hashes();
         assert_ne!(lib.entries[2].hash.unwrap().0, h.0);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn status_is_inferred_and_old_index_migrates() {
+        assert_eq!(infer_status(true), Status::NeedKeys);
+        assert_eq!(infer_status(false), Status::Analyze);
+        let d = tmp("status");
+        let full = d.join("full.json");
+        let mut partial = crate::mock::mock_dump();
+        std::fs::write(&full, partial.to_json()).unwrap();
+        partial.unknown[crate::mifare::trailer_of(3)] = [true; 16];
+        let part = d.join("part.json");
+        std::fs::write(&part, partial.to_json()).unwrap();
+        // Al añadir: se infiere.
+        assert_eq!(inspect(&part).unwrap().status, Status::NeedKeys);
+        assert_eq!(inspect(&full).unwrap().status, Status::Analyze);
+        // Índice v1 sin estado: la migración lo rellena y marca v2.
+        let esc = |p: &Path| p.to_string_lossy().replace('\\', "\\\\");
+        let old = format!(r#"{{"version":1,"entries":[{{"path":"{}","kind":"MifareClassic","uid":"AA","card":"c","created":1,"label":"","notes":""}},{{"path":"{}","kind":"MifareClassic","uid":"BB","card":"c","created":1,"label":"","notes":""}}]}}"#, esc(&full), esc(&part));
+        let mut l: Library = serde_json::from_str(&old).unwrap();
+        assert!(l.entries.iter().all(|e| e.status == Status::Analyze));
+        l.migrate();
+        assert_eq!(l.version, 2);
+        assert_eq!((l.entries[0].status, l.entries[1].status), (Status::Analyze, Status::NeedKeys));
+        // Un estado elegido a mano sobrevive a cargar de nuevo (ya es v2).
+        l.entries[1].status = Status::Cloned;
+        let mut back: Library = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+        back.migrate();
+        assert_eq!(back.entries[1].status, Status::Cloned);
+        assert_eq!(Status::ALL.iter().map(|s| Status::from_id(s.id())).collect::<Vec<_>>(), Status::ALL.map(Some));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn kanban_columns_and_drops() {
+        let root = Path::new("/r");
+        let mut es = vec![entry("/r/a.bin", "X", Some("01"), 3), entry("/r/Of/b.bin", "X", Some("02"), 2), entry("/r/c.bin", "Y", None, 1)];
+        es[0].tags = vec!["casa".into(), "trabajo".into()];
+        es[1].status = Status::NeedKeys;
+        let rows = [0, 1, 2];
+        let cols = kanban_columns(&es, &rows, KanbanBy::Status, root, &[], &[]);
+        assert_eq!(cols.iter().map(|c| (c.0.as_str(), c.1.len())).collect::<Vec<_>>(), [("analyze", 2), ("needkeys", 1), ("ready", 0), ("cloned", 0)]);
+        // Por etiqueta: un volcado con dos etiquetas sale en las dos; sin etiqueta al final.
+        let tags = vec!["casa".to_string(), "trabajo".to_string()];
+        let cols = kanban_columns(&es, &rows, KanbanBy::Tag, root, &tags, &[]);
+        assert_eq!(cols.iter().map(|c| (c.0.as_str(), c.1.clone())).collect::<Vec<_>>(), [("casa", vec![0]), ("trabajo", vec![0]), ("", vec![1, 2])]);
+        // Respeta el filtro (solo las filas dadas).
+        let cols = kanban_columns(&es, &[1], KanbanBy::Folder, root, &[], &[PathBuf::from("Of")]);
+        assert_eq!(cols.iter().map(|c| (c.0.as_str(), c.1.len())).collect::<Vec<_>>(), [("", 0), ("Of", 1)]);
+        // Arrastrar a otra columna de estado lo cambia y fecha la edición.
+        let ps = vec![PathBuf::from("/r/a.bin"), PathBuf::from("/r/c.bin")];
+        assert_eq!(kanban_drop(&mut es, &ps, KanbanBy::Status, "analyze", "ready", 99), None);
+        assert_eq!((es[0].status, es[0].edited, es[2].status, es[1].status), (Status::Ready, 99, Status::Ready, Status::NeedKeys));
+        // Misma columna o destino desconocido: nada.
+        assert_eq!(kanban_drop(&mut es, &ps, KanbanBy::Status, "ready", "ready", 120), None);
+        kanban_drop(&mut es, &ps, KanbanBy::Status, "ready", "bogus", 130);
+        assert_eq!((es[0].status, es[0].edited), (Status::Ready, 99));
+        // Etiqueta: sale de la de origen y entra en la de destino; a «sin etiqueta», solo sale.
+        kanban_drop(&mut es, &ps[..1], KanbanBy::Tag, "casa", "garaje", 0);
+        assert_eq!(es[0].tags, ["trabajo", "garaje"]);
+        kanban_drop(&mut es, &ps[..1], KanbanBy::Tag, "trabajo", "", 0);
+        assert_eq!(es[0].tags, ["garaje"]);
+        // Carpeta: devuelve el destino para el traslado seguro.
+        assert_eq!(kanban_drop(&mut es, &ps, KanbanBy::Folder, "", "Of", 0), Some(PathBuf::from("Of")));
+    }
+
+    #[test]
+    fn tree_levels_counts_and_filters() {
+        let root = Path::new("/r");
+        let es = vec![entry("/r/a.bin", "MFC 1K", Some("01 02"), 4), entry("/r/b.bin", "MFC 1K", Some("0102"), 3), entry("/r/c.bin", "MFC 4K", None, 2), entry("/r/Of/d.bin", "MFC 1K", Some("09"), 1)];
+        let t = build_tree(&es, &[0, 1, 2, 3], root);
+        assert_eq!(t.iter().map(|n| (n.label.as_str(), n.count)).collect::<Vec<_>>(), [("", 3), ("Of", 1)]);
+        let types = &t[0].children;
+        assert_eq!(types.iter().map(|n| (n.label.as_str(), n.count, n.level)).collect::<Vec<_>>(), [("MFC 1K", 2, 1), ("MFC 4K", 1, 1)]);
+        // El UID se normaliza: «01 02» y «0102» van juntos.
+        assert_eq!(types[0].children.len(), 1);
+        assert_eq!((types[0].children[0].label.as_str(), types[0].children[0].count), ("0102", 2));
+        assert_eq!(types[0].children[0].children.iter().map(|n| (n.row, n.level)).collect::<Vec<_>>(), [(Some(0), 3), (Some(1), 3)]);
+        assert_eq!(types[1].children[0].label, "");
+        // Plegado: solo se ven los nodos desplegados.
+        let mut flat = Vec::new();
+        flatten_tree(&t, &[], &mut flat);
+        assert_eq!(flat.len(), 2);
+        let mut flat = Vec::new();
+        flatten_tree(&t, &[t[0].key.clone(), types[0].key.clone()], &mut flat);
+        assert_eq!(flat.iter().map(|n| n.level).collect::<Vec<_>>(), [0, 1, 2, 1, 0]);
+        let mut rs = Vec::new();
+        tree_rows(&t[0], &mut rs);
+        assert_eq!(rs, [0, 1, 2]);
+        // Filtro: solo las filas visibles.
+        let t = build_tree(&es, &[3], root);
+        assert_eq!((t.len(), t[0].label.as_str(), t[0].count), (1, "Of", 1));
     }
 
     #[test]

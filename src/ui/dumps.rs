@@ -1,5 +1,5 @@
 //! Biblioteca de volcados: un solo modelo (`crate::library`) y vistas finas
-//! sobre él (lista, tabla y cuadrícula), con carpetas, etiquetas, favoritos,
+//! sobre él (lista, tabla, cuadrícula, tablero Kanban y árbol), con carpetas, etiquetas, favoritos,
 //! búsqueda, orden y agrupación, vista previa, renombrar, duplicar, mover,
 //! borrar a la papelera con deshacer, exportar e importar por lotes.
 
@@ -7,7 +7,7 @@ use super::widgets as w;
 use super::{App, Section, ToastKind};
 use crate::export::{self, Format, Imported};
 use crate::icons as ic;
-use crate::library::{self as lib, Entry, GroupBy, Kind, Library, SortKey, View};
+use crate::library::{self as lib, Entry, GroupBy, KanbanBy, Kind, Library, SortKey, Status, View};
 use crate::theme::{Tokens, blend};
 use crate::tr;
 use eframe::egui::{self, RichText};
@@ -96,6 +96,10 @@ pub struct DumpsState {
     pub fz: Fz,
     pub compare: Option<Cmp>,
     pub act: super::insights::ActUi,
+    /// Nodo con el cursor del árbol (clave de `lib::TreeNode`).
+    pub tree_cur: Option<String>,
+    /// Columna de la que salió el arrastre en el tablero.
+    kanban_from: Option<String>,
 }
 
 /// Comparación abierta de dos volcados.
@@ -332,6 +336,8 @@ impl DumpsState {
             share: Default::default(),
             compare: None,
             act: Default::default(),
+            tree_cur: None,
+            kanban_from: None,
         }
     }
 
@@ -423,6 +429,9 @@ enum Act {
     Compare(PathBuf, PathBuf),
     Share(PathBuf),
     Print(Vec<PathBuf>),
+    SetStatus(Vec<PathBuf>, Status),
+    /// Tarjetas soltadas en otra columna del tablero (de, a).
+    KanbanDrop(Vec<PathBuf>, String, String),
 }
 
 pub fn import_paths(app: &mut App, paths: Vec<PathBuf>) {
@@ -727,6 +736,21 @@ fn apply(app: &mut App, act: Act, order: &[PathBuf]) {
         Act::Reveal(p) => crate::platform::open_external(&p.parent().unwrap_or(&root).to_string_lossy()),
         Act::Export(ps) => app.dumps.export_dlg = Some(ps),
         Act::Print(ps) => print_paths(app, &ps),
+        Act::SetStatus(ps, st) => {
+            let now = crate::builds::now_secs();
+            for e in app.dumps.lib.entries.iter_mut().filter(|e| ps.contains(&e.path) && e.status != st) {
+                e.status = st;
+                e.edited = now;
+            }
+            app.dumps.lib.save();
+        }
+        Act::KanbanDrop(ps, from, to) => {
+            let by = app.settings.library.kanban_by;
+            match lib::kanban_drop(&mut app.dumps.lib.entries, &ps, by, &from, &to, crate::builds::now_secs()) {
+                Some(dest) => apply(app, Act::Move(ps, dest), order),
+                None => app.dumps.lib.save(),
+            }
+        }
         Act::Compare(a, b) => open_compare(app, a, b),
         Act::Share(p) => super::share::open(app, &p),
         Act::SendFlipper(p) => match fz_payload(&p) {
@@ -1084,6 +1108,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                     View::Grid => grid(app, ui, &rows, &mut acts),
                     View::List => list(app, ui, &rows, &mut acts),
+                    View::Kanban => kanban(app, ui, &rows, &mut acts),
+                    View::Tree => tree(app, ui, &rows, &mut acts),
                 }
             }
         });
@@ -1121,7 +1147,7 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui, rows: &[usize]) {
             super::sync::menu(app, ui);
             let p = &mut app.settings.library;
             let mut changed = false;
-            for (v, icon, key) in [(View::Grid, ic::SQUARES_FOUR, "lib-view-grid"), (View::Table, ic::TABLE, "lib-view-table"), (View::List, ic::LIST, "lib-view-list")] {
+            for (v, icon, key) in [(View::Tree, ic::TREE_STRUCTURE, "lib-view-tree"), (View::Kanban, ic::KANBAN, "lib-view-kanban"), (View::Grid, ic::SQUARES_FOUR, "lib-view-grid"), (View::Table, ic::TABLE, "lib-view-table"), (View::List, ic::LIST, "lib-view-list")] {
                 changed |= ui.selectable_value(&mut p.view, v, icon).on_hover_text(tr!(key)).changed();
             }
             if changed {
@@ -1346,6 +1372,9 @@ fn keyboard(app: &mut App, ui: &mut egui::Ui, order: &[PathBuf], acts: &mut Vec<
             i.modifiers,
         )
     });
+    // El árbol lleva su propia navegación (flechas e Intro).
+    let tree = app.settings.library.view == View::Tree;
+    let (up, down, enter) = if tree { (false, false, false) } else { (up, down, enter) };
     let cur = app.dumps.focus.as_ref().and_then(|f| order.iter().position(|x| x == f));
     if up || down {
         let next = match cur {
@@ -1608,6 +1637,14 @@ fn context_menu(app: &App, ui: &mut egui::Ui, e: &Entry, acts: &mut Vec<Act>) {
         acts.push(Act::Reveal(p.clone()));
         ui.close();
     }
+    ui.menu_button(tr!("lib-col-status"), |ui| {
+        for st in Status::ALL {
+            if ui.radio(e.status == st, tr!(st.key())).clicked() {
+                acts.push(Act::SetStatus(targets.clone(), st));
+                ui.close();
+            }
+        }
+    });
     ui.separator();
     if ui.button(RichText::new(tr!("delete")).color(app.t.danger)).clicked() {
         acts.push(Act::Delete(targets));
@@ -1850,6 +1887,9 @@ fn table(app: &mut App, ui: &mut egui::Ui, rows: &[usize], acts: &mut Vec<Act>) 
                         let txt = if e.kind == Kind::MifareClassic { app.dumps.preview(&e.path).facts.iter().find(|f| f.0 == "pv-keys").map(|f| f.1.clone()).unwrap_or_default() } else { String::new() };
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(RichText::new(txt).monospace().small().color(t.muted)));
                     }
+                    "status" => {
+                        ui.label(RichText::new(format!("● {}", tr!(e.status.key()))).small().color(status_color(&t, e.status)));
+                    }
                     "dup" if dup.contains(&i) => {
                         ui.label(RichText::new(ic::COPY).color(t.warning)).on_hover_text(tr!("lib-dups"));
                     }
@@ -1874,6 +1914,290 @@ fn table(app: &mut App, ui: &mut egui::Ui, rows: &[usize], acts: &mut Vec<Act>) 
         }
         app.settings.save();
     }
+}
+
+/// Color del punto de cada estado.
+fn status_color(t: &Tokens, s: Status) -> egui::Color32 {
+    match s {
+        Status::Analyze => t.muted,
+        Status::NeedKeys => t.warning,
+        Status::Ready => t.accent,
+        Status::Cloned => t.success,
+    }
+}
+
+/// Título de una columna del tablero.
+fn kanban_title(by: KanbanBy, key: &str) -> String {
+    match by {
+        KanbanBy::Status => Status::from_id(key).map(|s| tr!(s.key())).unwrap_or_default(),
+        KanbanBy::Tag if key.is_empty() => tr!("lib-no-tag"),
+        KanbanBy::Folder if key.is_empty() => tr!("lib-root"),
+        _ => key.to_string(),
+    }
+}
+
+/// Tablero Kanban: columnas por estado, etiqueta o carpeta; arrastrar una
+/// tarjeta a otra columna cambia el estado, la etiqueta o la carpeta.
+fn kanban(app: &mut App, ui: &mut egui::Ui, rows: &[usize], acts: &mut Vec<Act>) {
+    let t = app.t.clone();
+    let root = root();
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(tr!("lib-kanban-by")).small().color(t.muted));
+        let p = &mut app.settings.library;
+        let mut changed = false;
+        for (v, k) in [(KanbanBy::Status, "lib-col-status"), (KanbanBy::Tag, "lib-group-tag"), (KanbanBy::Folder, "lib-group-folder")] {
+            changed |= ui.selectable_value(&mut p.kanban_by, v, tr!(k)).changed();
+        }
+        if changed {
+            app.settings.save();
+        }
+    });
+    ui.add_space(6.0);
+    let by = app.settings.library.kanban_by;
+    let tags = app.dumps.lib.all_tags();
+    let folders: Vec<PathBuf> = lib::folder_counts(&app.dumps.lib.entries, &root).into_iter().map(|x| x.0).collect();
+    let cols = lib::kanban_columns(&app.dumps.lib.entries, rows, by, &root, &tags, &folders);
+    let col_w = 212.0;
+    let col_h = (ui.available_height() - 18.0).max(200.0);
+    egui::ScrollArea::horizontal().id_salt("lib-kanban-h").auto_shrink([false, true]).show(ui, |ui| {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            for (key, ix) in &cols {
+                let frame = egui::Frame::new().fill(blend(t.bg, t.text, 0.03)).stroke(egui::Stroke::new(1.0, blend(t.bg, t.border, 0.6))).corner_radius(t.small_radius()).inner_margin(8);
+                let (_, payload) = ui.dnd_drop_zone::<Vec<PathBuf>, _>(frame, |ui| ui.vertical(|ui| {
+                    ui.set_width(col_w - 16.0);
+                    ui.set_height(col_h - 16.0);
+                    ui.horizontal(|ui| {
+                        let dot = match by {
+                            KanbanBy::Status => Status::from_id(key).map(|s| status_color(&t, s)).unwrap_or(t.muted),
+                            KanbanBy::Tag if !key.is_empty() => tag_color(&t, key),
+                            _ => t.muted,
+                        };
+                        ui.label(RichText::new("●").small().color(dot));
+                        ui.add(egui::Label::new(RichText::new(kanban_title(by, key)).strong().size(13.0).color(t.text)).truncate());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(RichText::new(ix.len().to_string()).small().color(t.muted)));
+                    });
+                    ui.add_space(4.0);
+                    egui::ScrollArea::vertical().id_salt(("lib-kanban-col", key.as_str())).auto_shrink([true, false]).max_width(col_w - 16.0).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        for &i in ix {
+                            let e = app.dumps.lib.entries[i].clone();
+                            kanban_card(app, ui, &t, &e, key, col_w - 16.0, acts);
+                        }
+                        if ix.is_empty() {
+                            ui.add_space(8.0);
+                            ui.vertical_centered(|ui| ui.label(RichText::new(tr!("lib-kanban-empty")).small().color(blend(t.muted, t.bg, 0.3))));
+                        }
+                    });
+                }));
+                if let Some(ps) = payload {
+                    let from = app.dumps.kanban_from.take().unwrap_or_default();
+                    acts.push(Act::KanbanDrop((*ps).clone(), from, key.clone()));
+                }
+            }
+        });
+    });
+}
+
+/// Tarjeta compacta del tablero: nombre, tipo, UID y favorito.
+fn kanban_card(app: &mut App, ui: &mut egui::Ui, t: &Tokens, e: &Entry, col: &str, w_: f32, acts: &mut Vec<Act>) {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w_, 54.0), egui::Sense::click_and_drag());
+    let selected = app.dumps.sel.contains(&e.path);
+    let p = ui.painter();
+    let fill = if selected { t.accent_soft } else if resp.hovered() { blend(t.surface, t.text, 0.05) } else { t.surface };
+    p.rect_filled(rect, t.small_radius(), fill);
+    let stroke = if app.dumps.focus.as_ref() == Some(&e.path) { egui::Stroke::new(1.0, if selected { t.accent } else { t.border }) } else { egui::Stroke::new(1.0, blend(t.surface, t.border, 0.5)) };
+    p.rect_stroke(rect, t.small_radius(), stroke, egui::StrokeKind::Inside);
+    if resp.drag_started() {
+        app.dumps.kanban_from = Some(col.to_string());
+    }
+    row_interact(app, &resp, e, acts);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(8.0, 5.0))).layout(egui::Layout::top_down(egui::Align::Min)));
+    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let ui = &mut child;
+    ui.spacing_mut().item_spacing = egui::vec2(6.0, 2.0);
+    ui.spacing_mut().interact_size.y = 18.0;
+    ui.spacing_mut().button_padding.y = 0.0;
+    ui.horizontal(|ui| {
+        if star(ui, t, e.fav).clicked() {
+            acts.push(Act::Fav(vec![e.path.clone()], !e.fav));
+        }
+        ui.add(egui::Label::new(hl(t, &lib::display_name(e), &app.dumps.query, t.text, false, 13.5)).truncate().selectable(false));
+    });
+    ui.horizontal(|ui| {
+        ui.add(egui::Label::new(RichText::new(&e.card).small().color(t.muted)).truncate().selectable(false));
+        if let Some(u) = e.uid.as_deref() {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(hl(t, u, &app.dumps.query, t.hex_uid, true, 11.5)));
+        }
+    });
+}
+
+/// Vista de árbol Carpeta → tipo → UID → volcados, con cuentas, plegable y
+/// con teclado (flechas para moverse y abrir/cerrar, Intro).
+fn tree(app: &mut App, ui: &mut egui::Ui, rows: &[usize], acts: &mut Vec<Act>) {
+    let t = app.t.clone();
+    let root = root();
+    let nodes = lib::build_tree(&app.dumps.lib.entries, rows, &root);
+    let mut flat = Vec::new();
+    lib::flatten_tree(&nodes, &app.settings.library.tree_open, &mut flat);
+    if flat.is_empty() {
+        return;
+    }
+    // Teclado.
+    let mut moved = false;
+    let free = !(ui.ctx().memory(|m| m.focused().is_some()) || app.dumps.renaming.is_some() || app.confirm.is_some());
+    if free {
+        let (up, down, left, right, enter, mods) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight), i.key_pressed(egui::Key::Enter), i.modifiers));
+        let leaf_key = app.dumps.focus.as_ref().map(|f| format!("d:{}", f.display()));
+        let cur = app.dumps.tree_cur.as_ref().and_then(|k| flat.iter().position(|n| n.key == *k)).or_else(|| leaf_key.and_then(|k| flat.iter().position(|n| n.key == k)));
+        let mut go: Option<usize> = None;
+        let mut toggle: Option<(String, bool)> = None;
+        match cur {
+            None if up || down => go = Some(0),
+            Some(c) => {
+                let n = flat[c];
+                let open = app.settings.library.tree_open.contains(&n.key);
+                if up {
+                    go = Some(c.saturating_sub(1));
+                } else if down {
+                    go = Some((c + 1).min(flat.len() - 1));
+                } else if right && !n.children.is_empty() {
+                    if open { go = Some((c + 1).min(flat.len() - 1)) } else { toggle = Some((n.key.clone(), true)) }
+                } else if left {
+                    if open && !n.children.is_empty() {
+                        toggle = Some((n.key.clone(), false));
+                    } else if let Some(par) = flat[..c].iter().rposition(|x| x.level < n.level) {
+                        go = Some(par);
+                    }
+                } else if enter {
+                    match n.row {
+                        Some(r) => acts.push(Act::Open(app.dumps.lib.entries[r].path.clone())),
+                        None => toggle = Some((n.key.clone(), !open)),
+                    }
+                }
+            }
+            None => {}
+        }
+        if let Some(g) = go {
+            let n = flat[g];
+            app.dumps.tree_cur = Some(n.key.clone());
+            if let Some(r) = n.row {
+                acts.push(Act::Click(app.dumps.lib.entries[r].path.clone(), egui::Modifiers { shift: mods.shift, ..Default::default() }));
+            }
+            moved = true;
+        }
+        if let Some((k, on)) = toggle {
+            tree_toggle(app, &k, on);
+        }
+    }
+    let flat: Vec<lib::TreeNode> = flat.into_iter().map(|n| lib::TreeNode { children: vec![], ..n.clone() }).collect();
+    let has_kids: HashSet<String> = {
+        let mut all = Vec::new();
+        lib::flatten_tree(&nodes, &[], &mut all);
+        all.iter().filter(|n| !n.children.is_empty()).map(|n| n.key.clone()).collect()
+    };
+    let row_h = 26.0;
+    let mut toggle: Option<String> = None;
+    egui::ScrollArea::vertical().id_salt("lib-tree").auto_shrink(false).show_rows(ui, row_h, flat.len(), |ui, range| {
+        for n in &flat[range] {
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), row_h), egui::Sense::click_and_drag());
+            let is_cur = app.dumps.tree_cur.as_deref() == Some(n.key.as_str());
+            let entry = n.row.map(|r| app.dumps.lib.entries[r].clone());
+            let selected = entry.as_ref().is_some_and(|e| app.dumps.sel.contains(&e.path));
+            let p = ui.painter();
+            if selected {
+                p.rect_filled(rect, t.small_radius(), t.accent_soft);
+            } else if resp.hovered() {
+                p.rect_filled(rect, t.small_radius(), blend(t.bg, t.text, 0.04));
+            }
+            if is_cur {
+                p.rect_stroke(rect, t.small_radius(), egui::Stroke::new(1.0, if selected { t.accent } else { t.border }), egui::StrokeKind::Inside);
+                if moved {
+                    ui.scroll_to_rect(rect, None);
+                }
+            }
+            let x = rect.left() + 6.0 + n.level as f32 * 18.0;
+            let cy = rect.center().y;
+            let font = egui::FontId::proportional(13.0);
+            let mut tx = x;
+            if has_kids.contains(&n.key) {
+                let open = app.settings.library.tree_open.contains(&n.key);
+                p.text(egui::pos2(x, cy), egui::Align2::LEFT_CENTER, if open { ic::CARET_DOWN } else { ic::CARET_RIGHT }, egui::FontId::proportional(12.0), t.muted);
+                tx += 16.0;
+            }
+            let (icon, icol, label, lcol, mono) = match n.level {
+                0 => (ic::FOLDER, t.accent, if n.label.is_empty() { tr!("lib-root") } else { n.label.clone() }, t.text, false),
+                1 => (ic::SIM_CARD, t.muted, n.label.clone(), t.text, false),
+                2 => (ic::IDENTIFICATION_CARD, t.muted, if n.label.is_empty() { tr!("lib-no-uid") } else { n.label.clone() }, if n.label.is_empty() { t.muted } else { t.hex_uid }, !n.label.is_empty()),
+                _ => (ic::FILE, entry.as_ref().map(|e| status_color(&t, e.status)).unwrap_or(t.muted), n.label.clone(), t.text, false),
+            };
+            p.text(egui::pos2(tx, cy), egui::Align2::LEFT_CENTER, icon, egui::FontId::proportional(13.0), icol);
+            let right = if n.row.is_none() {
+                let r = p.text(egui::pos2(rect.right() - 8.0, cy), egui::Align2::RIGHT_CENTER, n.count.to_string(), egui::FontId::proportional(11.5), t.muted);
+                r.left() - 8.0
+            } else if let Some(e) = &entry {
+                let r = p.text(egui::pos2(rect.right() - 8.0, cy), egui::Align2::RIGHT_CENTER, human(e.created), egui::FontId::proportional(11.5), t.muted);
+                r.left() - 8.0
+            } else {
+                rect.right() - 8.0
+            };
+            let lx = tx + 20.0;
+            let galley = ui.painter().layout(label, if mono { egui::FontId::monospace(12.5) } else { font }, lcol, f32::INFINITY);
+            let clip = egui::Rect::from_min_max(egui::pos2(lx, rect.top()), egui::pos2(right.max(lx), rect.bottom()));
+            ui.painter().with_clip_rect(clip.intersect(ui.clip_rect())).galley(egui::pos2(lx, cy - galley.size().y / 2.0), galley, lcol);
+            match &entry {
+                Some(e) => {
+                    if resp.clicked() || resp.double_clicked() {
+                        app.dumps.tree_cur = Some(n.key.clone());
+                    }
+                    row_interact(app, &resp, e, acts);
+                }
+                None => {
+                    if resp.clicked() {
+                        app.dumps.tree_cur = Some(n.key.clone());
+                        if resp.ctx.input(|i| i.modifiers.command) {
+                            let src = find_node(&nodes, &n.key);
+                            let mut rs = Vec::new();
+                            if let Some(s) = src {
+                                lib::tree_rows(s, &mut rs);
+                            }
+                            acts.push(Act::SelectAll(rs.into_iter().map(|r| app.dumps.lib.entries[r].path.clone()).collect()));
+                        } else {
+                            toggle = Some(n.key.clone());
+                        }
+                    }
+                    // Soltar volcados en una carpeta del árbol los mueve allí.
+                    if n.level == 0
+                        && let Some(ps) = resp.dnd_release_payload::<Vec<PathBuf>>()
+                    {
+                        acts.push(Act::Move((*ps).clone(), PathBuf::from(&n.label)));
+                    }
+                }
+            }
+        }
+    });
+    if let Some(k) = toggle {
+        let on = !app.settings.library.tree_open.contains(&k);
+        tree_toggle(app, &k, on);
+    }
+}
+
+fn find_node<'a>(nodes: &'a [lib::TreeNode], key: &str) -> Option<&'a lib::TreeNode> {
+    nodes.iter().find_map(|n| if n.key == key { Some(n) } else { find_node(&n.children, key) })
+}
+
+/// Despliega o pliega un nodo del árbol y lo recuerda.
+fn tree_toggle(app: &mut App, key: &str, open: bool) {
+    let v = &mut app.settings.library.tree_open;
+    v.retain(|k| k != key);
+    if open {
+        v.push(key.to_string());
+        // Tope para que la preferencia no crezca sin fin.
+        if v.len() > 500 {
+            v.drain(..v.len() - 500);
+        }
+    }
+    app.settings.save();
 }
 
 fn source_key(s: lib::Source) -> &'static str {
@@ -2517,6 +2841,31 @@ pub fn e2e_state(app: &mut App, state: &str) {
         }
         "lib-table" => p.view = View::Table,
         "lib-grid" => p.view = View::Grid,
+        "lib-kanban" | "lib-kanban-tag" | "lib-tree" => {
+            p.view = if state == "lib-tree" { View::Tree } else { View::Kanban };
+            if state == "lib-kanban-tag" {
+                p.kanban_by = KanbanBy::Tag;
+            }
+            for e in &mut app.dumps.lib.entries {
+                if e.label.starts_with("Garaje") {
+                    e.status = Status::Ready;
+                } else if e.label.starts_with("Tarjeta") {
+                    e.status = Status::Cloned;
+                }
+            }
+            let nodes = lib::build_tree(&app.dumps.lib.entries, &visible(app), &root);
+            let p = &mut app.settings.library;
+            p.tree_open = nodes.iter().map(|n| n.key.clone()).collect();
+            if let Some(n) = nodes.first().and_then(|n| n.children.first()) {
+                p.tree_open.push(n.key.clone());
+                p.tree_open.extend(n.children.iter().map(|u| u.key.clone()));
+            }
+            if let Some(f) = first(app) {
+                app.dumps.sel.insert(f.clone());
+                app.dumps.tree_cur = Some(format!("d:{}", f.display()));
+                app.dumps.focus = Some(f);
+            }
+        }
         "lib-search" => app.dumps.query = "3af7".into(),
         "lib-folder" => {
             app.dumps.scope = Scope::Folder("Oficina".into());

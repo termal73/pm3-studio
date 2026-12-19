@@ -398,6 +398,7 @@ fn apply_index(app: &mut App, ix: crate::library::Library) {
                 x.label = e.label;
                 x.notes = e.notes;
                 x.fav = e.fav;
+                x.status = e.status;
                 x.edited = e.edited;
                 x.tags = e.tags;
             }

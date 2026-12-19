@@ -1036,6 +1036,7 @@ mod tests {
             size: 1024,
             hash: None,
             edited: 0,
+            status: Default::default(),
         }
     }
 

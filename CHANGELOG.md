@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Kanban view** in the dumps library: columns by a new per-dump work status (To analyse / Missing keys / Ready to clone / Cloned), or by tag or folder (selector above the board). Dragging a card (or the selection) to another column changes its status, moves it between tags, or moves it to the folder with the same safe move as the sidebar (companion files included). Compact cards (name, type, UID, star), click to select and preview, column counts, search and filters respected, horizontal scroll when narrow.
+- **Tree view**: Folder → card type → UID → dumps, with counts at every level; arrows move, Right/Left expand and collapse, Enter opens a dump or toggles a group; Ctrl+click on a group selects all its dumps for bulk actions; expansion state is remembered.
+- **Work status** per dump: stored in the library index (now version 2; old indexes are migrated and the status is inferred: missing keys → "Missing keys", otherwise "To analyse"), new dumps get it on import, editable from the context menu, an optional "Status" table column, included in NAS sync (last writer wins with the `edited` timestamp; older snapshots without status don't count as a change) and in CSV/Excel/JSON/XML/YAML/SQLite listings.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added

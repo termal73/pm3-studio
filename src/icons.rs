@@ -79,3 +79,5 @@ pub const ARROWS_LEFT_RIGHT: &str = "\u{E0A0}";
 pub const CHART_BAR: &str = "\u{E150}";
 pub const CALENDAR_BLANK: &str = "\u{E10A}";
 pub const CARET_LEFT: &str = "\u{E138}";
+pub const KANBAN: &str = "\u{EB54}";
+pub const TREE_STRUCTURE: &str = "\u{E67C}";

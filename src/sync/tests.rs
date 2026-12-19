@@ -96,6 +96,7 @@ fn entry(path: &str, label: &str, fav: bool, tags: &[&str], edited: u64) -> Entr
         size: 1,
         hash: None,
         edited,
+        status: Default::default(),
     };
     e.notes.clear();
     e
@@ -105,9 +106,9 @@ fn entry(path: &str, label: &str, fav: bool, tags: &[&str], edited: u64) -> Entr
 fn index_merge_rules() {
     let ev = |ts, n: &str| crate::activity::Event { ts, kind: crate::activity::Kind::Added, name: n.into() };
     let mut snap = BTreeMap::new();
-    snap.insert("dumps/a.bin".to_string(), Meta { label: "A".into(), notes: String::new(), fav: false, edited: 10 });
-    snap.insert("dumps/b.bin".to_string(), Meta { label: "B".into(), notes: String::new(), fav: false, edited: 10 });
-    snap.insert("dumps/c.bin".to_string(), Meta { label: "C".into(), notes: String::new(), fav: false, edited: 10 });
+    snap.insert("dumps/a.bin".to_string(), Meta { label: "A".into(), notes: String::new(), fav: false, edited: 10, status: None });
+    snap.insert("dumps/b.bin".to_string(), Meta { label: "B".into(), notes: String::new(), fav: false, edited: 10, status: None });
+    snap.insert("dumps/c.bin".to_string(), Meta { label: "C".into(), notes: String::new(), fav: false, edited: 10, status: None });
     // a: cambiado solo allí. b: solo aquí. c: en los dos (el remoto más reciente).
     let local = Library {
         version: 1,
@@ -134,6 +135,33 @@ fn index_merge_rules() {
     l2.entries[2].edited = 70;
     let (m2, _) = merge_index(&l2, &remote, &snap, 100);
     assert_eq!(m2.entries.iter().find(|e| e.path == Path::new("dumps/c.bin")).unwrap().label, "C-local");
+}
+
+#[test]
+fn index_merge_status_last_writer_wins() {
+    use crate::library::Status;
+    let with = |st, ed| {
+        let mut e = entry("dumps/a.bin", "A", false, &[], ed);
+        e.status = st;
+        e
+    };
+    let lib = |e: Entry| Library { version: 2, entries: vec![e], log: vec![] };
+    let mut snap = BTreeMap::new();
+    snap.insert("dumps/a.bin".to_string(), Meta { label: "A".into(), notes: String::new(), fav: false, edited: 10, status: Some(Status::Analyze) });
+    // Cambiado solo en el remoto: gana el remoto.
+    let (m, meta) = merge_index(&lib(with(Status::Analyze, 10)), &lib(with(Status::Ready, 20)), &snap, 100);
+    assert_eq!((m.entries[0].status, meta["dumps/a.bin"].status), (Status::Ready, Some(Status::Ready)));
+    // Cambiado en los dos: el más reciente.
+    let (m, _) = merge_index(&lib(with(Status::Cloned, 30)), &lib(with(Status::Ready, 20)), &snap, 100);
+    assert_eq!(m.entries[0].status, Status::Cloned);
+    let (m, _) = merge_index(&lib(with(Status::Cloned, 15)), &lib(with(Status::Ready, 20)), &snap, 100);
+    assert_eq!(m.entries[0].status, Status::Ready);
+    // Instantánea antigua sin estado: no cuenta como cambio local.
+    snap.get_mut("dumps/a.bin").unwrap().status = None;
+    let mut r = with(Status::Analyze, 20);
+    r.label = "A2".into();
+    let (m, _) = merge_index(&lib(with(Status::NeedKeys, 10)), &lib(r), &snap, 100);
+    assert_eq!(m.entries[0].label, "A2");
 }
 
 /// Dos equipos sincronizando con la misma carpeta.
