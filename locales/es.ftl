@@ -578,8 +578,8 @@ map-no-location = { $n ->
    *[other] { $n } volcados sin lugar
 }
 map-off-title = Modo mapa desactivado
-map-off-body = El mapa sitúa tus volcados por lugar sobre OpenStreetMap. Al activarlo, la app descarga las teselas del mapa de los servidores de OpenStreetMap (solo las que se ven) y las guarda en una caché local.
-map-privacy = Los lugares y direcciones se guardan solo en este equipo: no van en los enlaces compartidos ni se sincronizan con el NAS. Una dirección solo se envía a Nominatim (OpenStreetMap) si pulsas «Buscar en el mapa».
+map-off-body = El mapa sitúa tus volcados por lugar sobre OpenStreetMap. Al activarlo, la app descarga de los servidores de OpenStreetMap las teselas de la zona que se ve (al abrirlo, la de tus lugares guardados, a escala de ciudad) y las guarda en una caché local.
+map-privacy = Los lugares y direcciones se guardan solo en este equipo: no van en los enlaces compartidos ni se sincronizan con el NAS (sí van en las copias de seguridad; sin cifrar si la copia no lleva contraseña). Ver el mapa descarga las teselas de la zona que se muestra, así que OpenStreetMap ve qué zona miras. Una dirección escrita solo se envía a Nominatim (OpenStreetMap) si pulsas «Buscar en el mapa».
 map-enable = Activar modo mapa
 map-off-local = Puedes poner lugares a los volcados aunque el mapa esté desactivado (menú contextual → Ubicación).
 map-offline = Sin conexión: cuadrícula de ejemplo en lugar del mapa

@@ -97,6 +97,11 @@ pub fn visible_tiles(center: (f64, f64), z: u8, size: (f64, f64)) -> Vec<TileId>
     v
 }
 
+/// Zoom máximo del encuadre automático: al abrir el mapa se descargan las
+/// teselas de la zona sin que nadie pulse nada; a nivel de ciudad no señalan
+/// una calle (el detalle llega solo si el usuario acerca).
+pub const FIT_MAX_ZOOM: u8 = 10;
+
 /// Centro y zoom para que todos los puntos quepan en la vista (con margen).
 pub fn fit(points: &[(f64, f64)], size: (f64, f64)) -> ((f64, f64), u8) {
     if points.is_empty() {
@@ -112,7 +117,7 @@ pub fn fit(points: &[(f64, f64)], size: (f64, f64)) -> ((f64, f64), u8) {
     }
     let center = ((a0 + a1) / 2.0, (o0 + o1) / 2.0);
     let (w, h) = ((size.0 - 80.0).max(64.0), (size.1 - 80.0).max(64.0));
-    let mut z = 16u8;
+    let mut z = FIT_MAX_ZOOM;
     while z > MIN_ZOOM {
         let (xa, ya) = project(a1, o0, z);
         let (xb, yb) = project(a0, o1, z);
@@ -278,8 +283,16 @@ impl TileSource for OsmTiles {
 /// Imagen RGBA decodificada (ancho, alto, píxeles).
 pub type Rgba = (usize, usize, Vec<u8>);
 
+/// Decodifica una tesela con límites antes de reservar memoria: una respuesta
+/// hostil (cabecera de 30000×30000) se rechaza sin descomprimirla.
 fn decode(b: &[u8]) -> Option<Rgba> {
-    let img = image::load_from_memory_with_format(b, image::ImageFormat::Png).ok()?.to_rgba8();
+    let mut r = image::ImageReader::with_format(std::io::Cursor::new(b), image::ImageFormat::Png);
+    let mut lim = image::Limits::default();
+    lim.max_image_width = Some(512);
+    lim.max_image_height = Some(512);
+    lim.max_alloc = Some(4 * 1024 * 1024);
+    r.limits(lim);
+    let img = r.decode().ok()?.to_rgba8();
     let (w, h) = img.dimensions();
     (w <= 512 && h <= 512).then(|| (w as usize, h as usize, img.into_raw()))
 }
@@ -363,19 +376,19 @@ fn worker(sh: &Shared, src: &dyn TileSource, cache: Option<&DiskCache>, tx: &Sen
         if !sh.inflight.lock().map(|mut s| s.insert(t)).unwrap_or(false) {
             continue;
         }
-        let bytes = match cache.and_then(|c| c.get(t)) {
-            Some(b) => Some(b),
-            None => match src.fetch(t) {
-                Ok(b) if decode(&b).is_some() => {
+        // Una sola decodificación por tesela (también para decidir si se guarda en caché).
+        let img = match cache.and_then(|c| c.get(t)) {
+            Some(b) => decode(&b),
+            None => match src.fetch(t).ok().and_then(|b| decode(&b).map(|i| (b, i))) {
+                Some((b, i)) => {
                     if let Some(c) = cache {
                         c.put(t, &b);
                     }
-                    Some(b)
+                    Some(i)
                 }
-                _ => cache.and_then(|c| c.get_stale(t)),
+                None => cache.and_then(|c| c.get_stale(t)).as_deref().and_then(decode),
             },
         };
-        let img = bytes.as_deref().and_then(decode);
         if let Ok(mut s) = sh.inflight.lock() {
             s.remove(&t);
         }
@@ -592,8 +605,10 @@ mod tests {
         // Ajuste: dos puntos cercanos dan un zoom alto, lejanos uno bajo; sin puntos, España.
         let (_, zc) = fit(&[(41.56, 2.00), (41.57, 2.01)], (800.0, 500.0));
         let (_, zf) = fit(&[(41.56, 2.00), (36.7, -4.4)], (800.0, 500.0));
-        assert!(zc > zf && zc <= 16 && zf >= MIN_ZOOM);
+        assert!(zc > zf && zc <= FIT_MAX_ZOOM && zf >= MIN_ZOOM);
         assert_eq!(fit(&[], (800.0, 500.0)).1, 5);
+        // Un solo lugar guardado: el encuadre automático no baja a nivel de calle.
+        assert_eq!(fit(&[(41.56, 2.00)], (800.0, 500.0)).1, FIT_MAX_ZOOM);
         assert!(user_agent().starts_with("PM3-Studio/") && !user_agent().contains(' '));
     }
 
@@ -689,5 +704,30 @@ mod tests {
         assert_eq!(g.search("Terrassa", "es", t0 + Duration::from_millis(1001)), Ok(()));
         assert!(wait(|| g.poll().is_some()));
         assert_eq!(geo.0.load(Ordering::SeqCst), 2);
+    }
+    fn png_of(w: u32, h: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        image::RgbaImage::new(w, h).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    }
+
+    #[test]
+    fn sec_map_tile_decode_limits() {
+        assert!(decode(&png_of(256, 256)).is_some_and(|(w, h, px)| w == 256 && h == 256 && px.len() == 256 * 256 * 4));
+        assert!(decode(&png_of(513, 1)).is_none());
+        // Cabecera que anuncia 30000×30000 (CRC correcto): se rechaza sin reservar ~3,6 GB.
+        let mut b = png_of(1, 1);
+        b[16..20].copy_from_slice(&30000u32.to_be_bytes());
+        b[20..24].copy_from_slice(&30000u32.to_be_bytes());
+        let crc = b[12..29].iter().fold(!0u32, |mut c, &x| {
+            c ^= x as u32;
+            for _ in 0..8 {
+                c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+            }
+            c
+        });
+        b[29..33].copy_from_slice(&(!crc).to_be_bytes());
+        assert!(decode(&b).is_none());
+        assert!(decode(b"not a png").is_none());
     }
 }

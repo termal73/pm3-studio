@@ -578,8 +578,8 @@ map-no-location = { $n ->
    *[other] { $n } dumps without a place
 }
 map-off-title = Map mode is off
-map-off-body = The map shows your dumps by place on OpenStreetMap. When you turn it on, the app downloads map tiles from the OpenStreetMap servers (only the visible ones) and keeps them in a local cache.
-map-privacy = Places and addresses are stored on this computer only: they are not included in share links and are not synced with the NAS. An address is sent to Nominatim (OpenStreetMap) only when you press "Find on map".
+map-off-body = The map shows your dumps by place on OpenStreetMap. When you turn it on, the app downloads from the OpenStreetMap servers the tiles of the area shown (when it opens, the area of your saved places, at city scale) and keeps them in a local cache.
+map-privacy = Places and addresses are stored on this computer only: they are not included in share links and are not synced with the NAS (they are included in backups; unencrypted if the backup has no password). Viewing the map downloads the tiles of the area shown, so OpenStreetMap sees which area you look at. A typed address is sent to Nominatim (OpenStreetMap) only when you press "Find on map".
 map-enable = Turn on map mode
 map-off-local = You can give dumps a place even with the map off (context menu → Location).
 map-offline = Offline: sample grid instead of the map
