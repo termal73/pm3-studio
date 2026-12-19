@@ -189,7 +189,9 @@ truncated), and is then renamed (WebDAV: PUT to a temporary name, then MOVE;
 only the expected HTTP status codes count as success, a 3xx is an error), so a cut connection never leaves a half-written
 dump. Sync never hard-deletes user data: a file deleted on one side goes to the
 OS trash on this computer, or to `.pm3-trash/<date>/` on the target. The only
-`DELETE` requests are for the app's own temporary and connection-test files.
+`DELETE` requests are for the app's own temporary and connection-test files,
+clear originals already encrypted and verified when NAS encryption is turned on,
+and a DSM share upload whose link could not be created (see Auditoría v0.4.0).
 A file changed on both sides is kept twice (the remote version as
 "name (conflict YYYY-MM-DD)", siblings renamed together). The first sync with a
 target, and any automatic sync that would delete more than 5 files, only shows
@@ -197,9 +199,8 @@ a preview and waits for confirmation. Per-target state
 (`sync-state-<id>.json` in the data folder) holds paths, sizes, dates and
 SHA-256 hashes, never file contents or credentials.
 
-**Not covered.** Files on the NAS are stored in clear (at-rest encryption on
-the NAS is deferred; use the encrypted backups, or encryption on the NAS
-itself, for that). Anyone with write access to the share or WebDAV folder can
+**Not covered.** Files on the NAS are stored in clear unless "Encrypt files on
+the NAS (age)" is on (v0.4.0; see Auditoría v0.4.0 for what it does not hide). Anyone with write access to the share or WebDAV folder can
 change what the other computers download; sync protects the integrity of the
 transfer (TLS) and the local file system, not the trustworthiness of the
 share's other users.
@@ -312,3 +313,55 @@ regression test (Unix-only tests are `#[cfg(unix)]` and were also run on Linux).
 - Diff exports include trailer keys in full (no "show keys" choice in that flow).
 - The 2000-key cap applies to share-link imports only, not to regular file
   imports.
+
+## Auditoría v0.4.0 (2026-12-20)
+
+Source review of the v0.4 changes (`25489e3..b439ea5`: NAS encryption, DSM
+share links, map view, work status) before release. Every fixed item has a
+regression test unless noted.
+
+| Severity | Area | Finding | Status |
+|---|---|---|---|
+| Medium | Sync (encryption) | Turning encryption on for a clear NAS moved the clear originals to `.pm3-trash`, where nothing purged them: dumps and keys stayed readable on the NAS | Fixed: each original is encrypted, the `.age` copy is read back and decrypted to the same bytes, then the clear file is deleted (not trashed); a one-time notice (es/en) says NAS snapshots / network recycle bin may still hold old copies — `crypt_migrates_plain_remote_and_dedupes_on_plaintext`, `sec_crypt_rejects_plain_injected_after_key` |
+| Medium | Sync (encryption) | With the key already on the NAS, clear files were still accepted (and re-encrypted by us): anyone with write access but no passphrase could inject dumps or an index | Fixed: once the key exists, a clear file is accepted only if it is one this computer last synced in clear (same path, size and stamp: an interrupted migration); any other is not downloaded or touched and is reported ("clear file on an encrypted target"); a clear copy shadowed by an encrypted one is never read and is deleted — `sec_crypt_rejects_plain_injected_after_key` |
+| Low | Sync (encryption) | scrypt cap on opening the key was 20 while the app always writes 18 | Fixed: cap = 18. No test (constant) |
+| Low | Sync (encryption) | Key creation race: two computers enabling encryption at once could overwrite each other's key (files encrypted with the losing key become unreadable) | Fixed: create-if-absent (`create_new` on folders; WebDAV PUT to a temporary + `MOVE` with `Overwrite: F`, 412 = exists); if it already exists, the other key is read and used — `sec_crypt_key_race_never_overwrites` |
+| Low | Sync (encryption) | File names, folders and sizes remain visible on the NAS | Documented in the encryption tip (es/en) and below (accepted) |
+| Low | Map | The first view auto-zoomed to 16 around stored places and downloaded those tiles without a click, while the texts said only a typed address leaves the computer | Fixed: automatic fit capped at zoom 10 (city scale); `map-off-body` / `map-privacy` (es/en) now say that viewing the map downloads the tiles of the area shown — `projection_round_trip_and_tiles` |
+| Low | Map | Tile PNG decoded before the size check (only the image crate's 512 MiB default `max_alloc`) and decoded twice | Fixed: `ImageReader` with `Limits` (≤ 512×512, `max_alloc` 4 MiB), decoded once — `sec_map_tile_decode_limits` |
+| Low | DSM | With NAS encryption on, the upload went through the encryption wrapper (`<name>.age`), the link for `<name>` failed and the file was orphaned | Fixed: DSM uploads always use the plain target (the recipient needs the file in clear); if the link cannot be created the uploaded file is deleted — `sec_dsm_upload_uses_plain_target` |
+| Low | DSM | The upload folder accepted the root and `dumps/…`, so a shared `.zip` (maybe with keys) could land in the synced tree on every computer | Fixed: empty folder and a first segment `dumps`, `library.json`, `.pm3-trash` or the key file (also `*.age`) are rejected — `dsm_prefs_host_and_paths` |
+| Low | DSM | Links accepted invisible/bidi characters; `http://` links were shown without warning | Fixed: U+200B–200F, U+202A–202E, U+2066–2069 and U+FEFF rejected; warning (es/en) under a non-HTTPS link — `dsm_prefs_host_and_paths` |
+| Info | DSM | A worker that ended without replying left the dialog busy forever | Fixed: a closed channel is a failure with a message. No test (UI) |
+| Info | DSM | `.zip` entry names included library folder names | Fixed: file names only, collisions renamed `name (2).ext` — `sec_dsm_zip_names_flat_and_unique` |
+| Info | Sync (encryption) | A file whose `.age` would exceed the 64 MiB cap was uploaded and then refused on download by every other computer | Fixed: rejected on upload ("too big") — `sec_crypt_upload_over_cap_rejected` |
+| Info | Library / Sync | A status from a newer version made the whole remote index fail to parse, and a failed parse was treated as an empty remote index and overwritten | Fixed: unknown status reads as the default one; an unreadable remote index stops the sync with a clear error and is not overwritten — `sec_sync_unreadable_remote_index_not_overwritten` |
+| Info | Map | Backups keep place names, addresses and coordinates (in clear if the backup has no password) | Documented in `map-privacy` (es/en) and below (accepted) |
+
+`cargo clippy --all-targets -- -D warnings`: clean. `cargo test`: 499 passed.
+`cargo audit` (600 crates): no vulnerabilities; 7 allowed "unmaintained"
+warnings, all in transitive Linux D-Bus / build dependencies with no fixed
+upgrade (`basic-toml` RUSTSEC-2026-0374, `zbus_names` RUSTSEC-2026-0371,
+`zvariant` RUSTSEC-2026-0370, `zvariant_derive` RUSTSEC-2026-0372).
+
+### Accepted risks (v0.4.0)
+
+- NAS encryption hides contents only: file names (with their library folders),
+  approximate sizes, dates and the number of files stay visible on the NAS.
+- Clear copies from before encryption may survive in NAS snapshots, the
+  network recycle bin or `.pm3-trash` folders written by older versions; the
+  app shows a one-time notice but cannot purge them.
+- After an interrupted migration, a second computer that never synced those
+  files in clear reports them as foreign until the first computer finishes.
+  A clear index left by an interrupted migration is reported once, not
+  migrated; it is deleted on the next sync, once the new encrypted index
+  shadows it.
+- Anyone with write access to an encrypted NAS can still delete or roll back
+  `.age` files or the key (integrity of each file is protected, completeness of
+  the set is not).
+- Viewing the map sends the visible tile coordinates (and so the area of the
+  stored places, at city scale on open) to tile.openstreetmap.org.
+- Backups (and the local library index) keep places, addresses and coordinates;
+  unencrypted backups store them in clear.
+- The DSM upload is deleted when link creation fails, but not if the app is
+  closed between the upload and the link request.
