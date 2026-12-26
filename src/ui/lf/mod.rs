@@ -380,84 +380,6 @@ pub fn last_output(app: &mut App, ui: &mut egui::Ui, owner: &str) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shared_context_panel_covers_lf_protocols() {
-        let cat = crate::commands::Catalog::bundled();
-        let acts = crate::hf::actions::panel_actions(&cat, "lf hid");
-        assert!(acts.iter().any(|(n, _)| n == "lf hid reader") && acts.iter().any(|(n, _)| n == "lf hid clone"), "{acts:?}");
-        assert!(acts.iter().all(|(n, _)| crate::hf::actions::in_family(n, "lf hid")));
-        assert!(!crate::hf::actions::in_family("lf hid clone", "lf em"));
-        assert!(crate::hf::actions::in_family("lf em 410x reader", "lf em 410x"));
-        // Los atajos llevan lo decodificado a la orden de clonado.
-        let p = crate::lf::by_prefix("lf hid").unwrap();
-        let (out, _) = crate::lf::mock::respond("lf hid reader", "lf hid reader").unwrap();
-        let d = p.parse(&crate::ansi::to_plain_lines(&out)).unwrap();
-        assert!(!d.values.is_empty());
-        let line = proto::clone_line(p, &d.values, proto::Target::Em4305);
-        assert!(line.starts_with("lf hid clone ") && line.ends_with("--em"), "{line}");
-    }
-
-    /// Claves que se pasan por variable (etiquetas de campo, descripciones,
-    /// notas, formatos impresos, roles…): todas existen en los dos idiomas.
-    #[test]
-    fn dynamic_keys_resolve() {
-        use crate::i18n::{Lang, translate_in};
-        let dirs = [concat!(env!("CARGO_MANIFEST_DIR"), "/src/lf"), concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui/lf")];
-        let mut keys = std::collections::BTreeSet::new();
-        for d in dirs {
-            for e in std::fs::read_dir(d).unwrap().flatten() {
-                let text = std::fs::read_to_string(e.path()).unwrap();
-                for part in text.split('"').skip(1).step_by(2) {
-                    if (part.starts_with("lf-") || part.starts_with("flp-")) && !part.ends_with('-') && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
-                        keys.insert(part.to_string());
-                    }
-                }
-            }
-        }
-        assert!(keys.len() > 200, "{}", keys.len());
-        for k in keys {
-            for l in [Lang::Es, Lang::En] {
-                assert_ne!(translate_in(l, &k, &[]), k, "{k} ({l:?})");
-            }
-        }
-    }
-
-    /// Cada subárbol LF con órdenes de tarjeta tiene panel: destacado, chip o "no disponible".
-    #[test]
-    fn every_lf_subtree_has_a_panel() {
-        let cat = Catalog::bundled();
-        let panels = panel_prefixes(&cat);
-        for name in cat.commands.keys().filter(|n| n.starts_with("lf ")) {
-            let (prefix, last) = name.rsplit_once(' ').unwrap();
-            if prefix == "lf" || prefix == "lf em" || last == "help" {
-                continue;
-            }
-            assert!(panels.iter().any(|p| p == prefix), "{name} sin panel");
-        }
-        let (ids, chips, _) = entries(&cat);
-        assert_eq!(ids[0].key, "lf hid");
-        assert_eq!(chips.len(), CHIPS.len());
-    }
-
-    #[test]
-    fn search_identifies_protocol() {
-        let mut s = LfState::default();
-        s.load_demo();
-        assert_eq!(s.hit.as_ref().map(|h| h.0.as_str()), Some("lf em 410x"));
-        assert!(s.decoded.contains_key("lf em 410x"));
-    }
-
-    #[test]
-    fn guardall_is_searchable() {
-        let p = crate::lf::by_prefix("lf gproxii").unwrap();
-        assert!(p.aliases().iter().any(|a| a.contains("Guardall")));
-    }
-}
-
 /// Qué hace un atajo de la pestaña "Atajos" del panel contextual.
 #[derive(Clone, Debug, PartialEq)]
 enum Effect {
@@ -568,4 +490,82 @@ fn identified(app: &mut App, ui: &mut egui::Ui) {
     }
     ui.add_space(6.0);
     crate::ui::context::panel(app, ui, p.prefix(), Some(shortcuts_tab));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_context_panel_covers_lf_protocols() {
+        let cat = crate::commands::Catalog::bundled();
+        let acts = crate::hf::actions::panel_actions(&cat, "lf hid");
+        assert!(acts.iter().any(|(n, _)| n == "lf hid reader") && acts.iter().any(|(n, _)| n == "lf hid clone"), "{acts:?}");
+        assert!(acts.iter().all(|(n, _)| crate::hf::actions::in_family(n, "lf hid")));
+        assert!(!crate::hf::actions::in_family("lf hid clone", "lf em"));
+        assert!(crate::hf::actions::in_family("lf em 410x reader", "lf em 410x"));
+        // Los atajos llevan lo decodificado a la orden de clonado.
+        let p = crate::lf::by_prefix("lf hid").unwrap();
+        let (out, _) = crate::lf::mock::respond("lf hid reader", "lf hid reader").unwrap();
+        let d = p.parse(&crate::ansi::to_plain_lines(&out)).unwrap();
+        assert!(!d.values.is_empty());
+        let line = proto::clone_line(p, &d.values, proto::Target::Em4305);
+        assert!(line.starts_with("lf hid clone ") && line.ends_with("--em"), "{line}");
+    }
+
+    /// Claves que se pasan por variable (etiquetas de campo, descripciones,
+    /// notas, formatos impresos, roles…): todas existen en los dos idiomas.
+    #[test]
+    fn dynamic_keys_resolve() {
+        use crate::i18n::{Lang, translate_in};
+        let dirs = [concat!(env!("CARGO_MANIFEST_DIR"), "/src/lf"), concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui/lf")];
+        let mut keys = std::collections::BTreeSet::new();
+        for d in dirs {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                let text = std::fs::read_to_string(e.path()).unwrap();
+                for part in text.split('"').skip(1).step_by(2) {
+                    if (part.starts_with("lf-") || part.starts_with("flp-")) && !part.ends_with('-') && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+                        keys.insert(part.to_string());
+                    }
+                }
+            }
+        }
+        assert!(keys.len() > 200, "{}", keys.len());
+        for k in keys {
+            for l in [Lang::Es, Lang::En] {
+                assert_ne!(translate_in(l, &k, &[]), k, "{k} ({l:?})");
+            }
+        }
+    }
+
+    /// Cada subárbol LF con órdenes de tarjeta tiene panel: destacado, chip o "no disponible".
+    #[test]
+    fn every_lf_subtree_has_a_panel() {
+        let cat = Catalog::bundled();
+        let panels = panel_prefixes(&cat);
+        for name in cat.commands.keys().filter(|n| n.starts_with("lf ")) {
+            let (prefix, last) = name.rsplit_once(' ').unwrap();
+            if prefix == "lf" || prefix == "lf em" || last == "help" {
+                continue;
+            }
+            assert!(panels.iter().any(|p| p == prefix), "{name} sin panel");
+        }
+        let (ids, chips, _) = entries(&cat);
+        assert_eq!(ids[0].key, "lf hid");
+        assert_eq!(chips.len(), CHIPS.len());
+    }
+
+    #[test]
+    fn search_identifies_protocol() {
+        let mut s = LfState::default();
+        s.load_demo();
+        assert_eq!(s.hit.as_ref().map(|h| h.0.as_str()), Some("lf em 410x"));
+        assert!(s.decoded.contains_key("lf em 410x"));
+    }
+
+    #[test]
+    fn guardall_is_searchable() {
+        let p = crate::lf::by_prefix("lf gproxii").unwrap();
+        assert!(p.aliases().iter().any(|a| a.contains("Guardall")));
+    }
 }
