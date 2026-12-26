@@ -187,7 +187,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     crate::platform::open_external(&UpdateState::compare_url(old, &latest.sha));
                 }
                 if w::primary(ui, &t, &tr!("update-to", date = latest.date_str()), app.fw.download.is_none()).clicked() {
-                    let installed = crate::builds::build_dir(latest).exists();
+                    let installed = crate::builds::is_installed(&crate::builds::build_dir(latest));
                     if installed {
                         app.settings.client_path = crate::platform::detect_client(Some(&crate::builds::build_dir(latest))).map(|c| c.exe);
                         app.settings.save();
@@ -241,7 +241,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             w::kv(ui, &t, "Commit", b.short_sha(), true);
                             w::kv(ui, &t, &tr!("file"), &format!("rrg_other-{}-{}.7z", b.date_str().replace('-', ""), b.short_sha()), true);
                         });
-                        let installed = crate::builds::build_dir(b).exists();
+                        let installed = crate::builds::is_installed(&crate::builds::build_dir(b));
                         ui.add_space(6.0);
                         if installed {
                             w::badge(ui, &t, &tr!("downloaded"), t.success);

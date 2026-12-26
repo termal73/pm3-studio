@@ -321,7 +321,13 @@ pub fn extract(archive: &Path, out: &Path, cancel: &Arc<AtomicBool>, progress: P
     if tmp.exists() {
         std::fs::remove_dir_all(&tmp).map_err(|e| e.to_string())?;
     }
-    let r = extract_into(archive, &tmp, cancel, progress).and_then(|()| std::fs::rename(&tmp, out).map_err(|e| e.to_string()));
+    let r = extract_into(archive, &tmp, cancel, progress).and_then(|()| {
+        // Resto incompleto de una versión anterior.
+        if out.exists() {
+            std::fs::remove_dir_all(out).map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&tmp, out).map_err(|e| e.to_string())
+    });
     if r.is_err() {
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -367,6 +373,12 @@ pub fn fetch_commands_json(sha: &str, out: &Path) -> Result<(), String> {
 /// Carpeta de un build ya extraído.
 pub fn build_dir(b: &BuildRef) -> PathBuf {
     crate::platform::builds_dir().join(&b.name)
+}
+
+/// Un build cuenta como instalado si tiene las dos imágenes y el cliente (los builds son de Windows):
+/// las versiones anteriores podían dejar una carpeta a medias.
+pub fn is_installed(dir: &Path) -> bool {
+    crate::platform::firmware_in(dir).is_some() && [dir.to_path_buf(), dir.join("client")].iter().any(|d| d.join("proxmark3.exe").is_file())
 }
 
 /// Lee el SHA del nombre de una carpeta de build (`rrg_other-YYYYMMDD-<sha>`).
@@ -501,6 +513,16 @@ mod tests {
         extract(&archive, &out, &go, &|_, _| {}).unwrap();
         assert!(out.join("client/a.txt").is_file() && out.join("client/b.txt").is_file());
         assert!(!out.join("viejo.txt").exists() && !partial.exists());
+        // Una carpeta a medias de una versión anterior no cuenta y se sustituye.
+        assert!(!is_installed(&out));
+        std::fs::write(out.join("viejo.txt"), "x").unwrap();
+        extract(&archive, &out, &go, &|_, _| {}).unwrap();
+        assert!(!out.join("viejo.txt").exists());
+        for f in ["bootrom.elf", "fullimage.elf", "proxmark3.exe"] {
+            assert!(!is_installed(&out), "{f}");
+            std::fs::write(out.join("client").join(f), "x").unwrap();
+        }
+        assert!(is_installed(&out));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

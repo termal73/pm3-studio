@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- A failed or cancelled extraction of a downloaded build no longer counts as installed: it is extracted to `<name>.partial` and renamed only when complete; leftovers and the damaged archive are deleted.
+- A failed or cancelled extraction of a downloaded build no longer counts as installed: it is extracted to `<name>.partial` and renamed only when complete; leftovers and the damaged archive are deleted. A build counts as installed only with both firmware images and the client, so folders left half-done by older versions are downloaded again.
 - `--unlock-bootloader` is passed only when flashing the bootrom image, not the full image.
 
 ## [0.4.0] - 2026-12-20
