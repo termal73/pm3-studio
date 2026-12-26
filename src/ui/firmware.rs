@@ -106,7 +106,10 @@ fn start_download(app: &mut App, b: BuildRef) {
             if !archive.exists() {
                 crate::builds::download(&b, &archive, &cancel, &|p, t| send(DlMsg::Progress(p * 0.8, t.to_string())))?;
             }
-            crate::builds::extract(&archive, &dir, &cancel, &|p, t| send(DlMsg::Progress(0.8 + p * 0.2, t.to_string())))?;
+            crate::builds::extract(&archive, &dir, &cancel, &|p, t| send(DlMsg::Progress(0.8 + p * 0.2, t.to_string()))).inspect_err(|_| {
+                // Dañado o a medias: el próximo intento lo descarga de nuevo.
+                let _ = std::fs::remove_file(&archive);
+            })?;
             let _ = crate::builds::fetch_commands_json(&b.sha, &dir);
             let _ = std::fs::remove_file(&archive);
             Ok(dir)

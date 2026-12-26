@@ -69,8 +69,14 @@ pub fn classify_line(l: &str) -> LineKind {
     }
 }
 
-pub fn flash_args(port: &str, image: &std::path::Path) -> Vec<String> {
-    vec![port.into(), "--flash".into(), "--unlock-bootloader".into(), "--image".into(), image.to_string_lossy().into()]
+/// `unlock` permite escribir en la zona del bootloader: solo para la imagen bootrom.
+pub fn flash_args(port: &str, image: &std::path::Path, unlock: bool) -> Vec<String> {
+    let mut a: Vec<String> = vec![port.into(), "--flash".into()];
+    if unlock {
+        a.push("--unlock-bootloader".into());
+    }
+    a.extend(["--image".into(), image.to_string_lossy().into()]);
+    a
 }
 
 pub struct Flasher {
@@ -150,8 +156,9 @@ fn flash_one(
     cancel: &AtomicBool,
     child: &Mutex<Option<std::process::Child>>,
 ) -> Result<(), String> {
+    let args = flash_args(port, image, image == plan.bootrom);
     if plan.dry_run {
-        send(FlashMsg::Log(format!("(dry-run) {} {}", plan.client.exe.display(), flash_args(port, image).join(" "))));
+        send(FlashMsg::Log(format!("(dry-run) {} {}", plan.client.exe.display(), args.join(" "))));
         for l in mock.lines() {
             if cancel.load(Ordering::SeqCst) {
                 return Err("cancel".into());
@@ -162,7 +169,7 @@ fn flash_one(
         return Ok(());
     }
     let mut c = plan.client.command();
-    c.args(flash_args(port, image)).stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
+    c.args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
     let mut ch = c.spawn().map_err(|e| e.to_string())?;
     let stdout = ch.stdout.take().ok_or("stdout")?;
     let stderr = ch.stderr.take();
@@ -257,8 +264,6 @@ mod tests {
         assert!(MOCK_FULL.lines().any(|l| classify_line(l) == LineKind::AllDone));
         assert_eq!(classify_line("[=] Available memory on this board: 256K bytes"), LineKind::SmallMemory);
         assert_eq!(classify_line("[=] Available memory on this board: 512K bytes"), LineKind::Normal);
-        let a = flash_args("COM6", std::path::Path::new("bootrom.elf"));
-        assert_eq!(a, vec!["COM6", "--flash", "--unlock-bootloader", "--image", "bootrom.elf"]);
     }
 
     #[test]
@@ -273,9 +278,11 @@ mod tests {
         };
         let _f = Flasher::start(plan, tx, Arc::new(|| {}));
         let mut steps = vec![];
+        let mut orders = vec![];
         loop {
             match rx.recv_timeout(Duration::from_secs(30)).unwrap() {
                 FlashMsg::Step(s) => steps.push(s),
+                FlashMsg::Log(l) if l.starts_with("(dry-run)") => orders.push(l),
                 FlashMsg::Done(r) => {
                     assert_eq!(r, Ok("COM6".to_string()));
                     break;
@@ -284,5 +291,13 @@ mod tests {
             }
         }
         assert_eq!(steps, vec![FlashStep::Bootrom, FlashStep::WaitPort, FlashStep::Fullimage, FlashStep::Verify]);
+        // La zona del bootloader solo se desbloquea al escribir el bootrom.
+        assert_eq!(
+            orders,
+            [
+                "(dry-run) proxmark3.exe COM6 --flash --unlock-bootloader --image bootrom.elf",
+                "(dry-run) proxmark3.exe COM6 --flash --image fullimage.elf"
+            ]
+        );
     }
 }

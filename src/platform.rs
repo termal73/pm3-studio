@@ -296,7 +296,7 @@ pub fn installed_builds() -> Vec<InstalledBuild> {
     let mut v: Vec<InstalledBuild> = std::fs::read_dir(builds_dir())
         .map(|rd| {
             rd.flatten()
-                .filter(|e| e.path().is_dir())
+                .filter(|e| e.path().is_dir() && !e.file_name().to_string_lossy().ends_with(crate::builds::PARTIAL))
                 .map(|e| InstalledBuild { name: e.file_name().to_string_lossy().to_string(), path: e.path() })
                 .collect()
         })

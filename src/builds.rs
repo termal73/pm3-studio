@@ -312,8 +312,26 @@ pub fn download(build: &BuildRef, dest: &Path, cancel: &Arc<AtomicBool>, progres
     std::fs::rename(&tmp, dest).map_err(|e| e.to_string())
 }
 
-/// Extrae el .7z en `out` (carpeta versionada).
+/// Extrae el .7z en `out` (carpeta versionada). Se extrae en `<out>.partial` y solo al terminar pasa a
+/// llamarse `out`: una extracción fallida o cancelada no deja un build que parezca instalado.
 pub fn extract(archive: &Path, out: &Path, cancel: &Arc<AtomicBool>, progress: ProgressFn) -> Result<(), String> {
+    let mut tmp = out.as_os_str().to_owned();
+    tmp.push(PARTIAL);
+    let tmp = PathBuf::from(tmp);
+    if tmp.exists() {
+        std::fs::remove_dir_all(&tmp).map_err(|e| e.to_string())?;
+    }
+    let r = extract_into(archive, &tmp, cancel, progress).and_then(|()| std::fs::rename(&tmp, out).map_err(|e| e.to_string()));
+    if r.is_err() {
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+    r
+}
+
+/// Sufijo de la carpeta de una extracción a medias (también queda si la aplicación se cierra).
+pub const PARTIAL: &str = ".partial";
+
+fn extract_into(archive: &Path, out: &Path, cancel: &Arc<AtomicBool>, progress: ProgressFn) -> Result<(), String> {
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let total = std::fs::metadata(archive).map(|m| m.len()).unwrap_or(1).max(1) as f32;
     let mut done = 0f32;
@@ -450,6 +468,40 @@ mod tests {
         assert!(matches!(evaluate(None, false, Some(OLD), Some(&latest())), UpdateState::Available { .. }));
         assert!(matches!(evaluate(None, false, Some(CUR), None), UpdateState::Offline { .. }));
         assert_eq!(UpdateState::compare_url("3f5e8b2a1", "da509461b"), "https://github.com/RfidResearchGroup/proxmark3/compare/3f5e8b2a1...da509461b");
+    }
+
+    #[test]
+    fn sec_failed_extraction_is_not_installed() {
+        let dir = std::env::temp_dir().join(format!("pm3partial-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (archive, out, partial) = (dir.join("b.7z"), dir.join("b"), dir.join("b.partial"));
+        {
+            let mut w = sevenz_rust2::ArchiveWriter::create(&archive).unwrap();
+            for name in ["client/a.txt", "client/b.txt"] {
+                w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(name), Some(&b"x"[..])).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        // Cancelada tras el primer fichero.
+        let cancel = Arc::new(AtomicBool::new(false));
+        let r = extract(&archive, &out, &cancel, &|_, _| cancel.store(true, Ordering::SeqCst));
+        assert_eq!(r, Err("cancel".into()));
+        assert!(!out.exists() && !partial.exists());
+        // Archivo dañado.
+        let good = std::fs::read(&archive).unwrap();
+        std::fs::write(&archive, &good[..good.len() - 4]).unwrap();
+        let go = Arc::new(AtomicBool::new(false));
+        assert!(extract(&archive, &out, &go, &|_, _| {}).is_err());
+        assert!(!out.exists() && !partial.exists());
+        // Restos de un cierre a medias: se descartan y el build queda completo.
+        std::fs::create_dir_all(&partial).unwrap();
+        std::fs::write(partial.join("viejo.txt"), "x").unwrap();
+        std::fs::write(&archive, &good).unwrap();
+        extract(&archive, &out, &go, &|_, _| {}).unwrap();
+        assert!(out.join("client/a.txt").is_file() && out.join("client/b.txt").is_file());
+        assert!(!out.join("viejo.txt").exists() && !partial.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

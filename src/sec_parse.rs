@@ -80,9 +80,9 @@ fn sec_7z_garbage_and_traversal_rejected() {
         std::fs::write(&a, &d).unwrap();
         let _ = crate::builds::extract(&a, &dir.join("out"), &cancel, &|_, _| {});
     }
-    // Nada fuera de `out` (aparte del propio archivo).
+    // Ni restos ni un build a medias: solo queda el propio archivo.
     let names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
-    assert_eq!(names.len(), 2, "{names:?}");
+    assert_eq!(names, ["x.7z"], "{names:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
